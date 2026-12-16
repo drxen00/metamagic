@@ -26,6 +26,7 @@ import {
   type ArrKind,
 } from "./arr.js";
 import { recordActivity } from "./activity.js";
+import { upstreamStatus } from "./security.js";
 
 const settings = (): ArrSettings => ({
   radarr: getArrPublic("radarr"),
@@ -65,7 +66,7 @@ export function registerArrRoutes(app: FastifyInstance): void {
       const { version } = await arrTest(input.kind, cfg);
       return { ok: true, version };
     } catch (err) {
-      const status = err instanceof ArrError ? err.status : 502;
+      const status = err instanceof ArrError ? upstreamStatus(err.status) : 502;
       return reply.status(status).send({ error: err instanceof Error ? err.message : "Connection failed." });
     }
   });
@@ -81,7 +82,7 @@ export function registerArrRoutes(app: FastifyInstance): void {
       ]);
       return { rootFolders, qualityProfiles };
     } catch (err) {
-      const status = err instanceof ArrError ? err.status : 502;
+      const status = err instanceof ArrError ? upstreamStatus(err.status) : 502;
       return reply.status(status).send({ error: err instanceof Error ? err.message : "Failed to load options." });
     }
   });
@@ -104,7 +105,7 @@ export function registerArrRoutes(app: FastifyInstance): void {
       });
       return { ok: true, result };
     } catch (err) {
-      const status = err instanceof ArrError ? err.status : 502;
+      const status = err instanceof ArrError ? upstreamStatus(err.status) : 502;
       return reply.status(status).send({ error: err instanceof Error ? err.message : "Request failed." });
     }
   });

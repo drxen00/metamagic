@@ -1,10 +1,12 @@
 import crypto from "node:crypto";
+import { promisify } from "node:util";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { credentialsSchema, changePasswordSchema } from "@metamagic/shared";
 import type { AuthStatus } from "@metamagic/shared";
 import {
   createSession,
   createUser,
+  deleteOtherSessions,
   deleteSession,
   getSessionUserId,
   getUserById,
@@ -12,30 +14,46 @@ import {
   updateUserPassword,
   userCount,
 } from "./db.js";
+import { clearLoginFailures, clientIp, loginRetryAfter, recordLoginFailure } from "./security.js";
 
 export const SESSION_COOKIE = "metamagic_session";
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const SCRYPT_PARAMS = { N: 16384, r: 8, p: 1 };
 const KEY_LEN = 64;
 
-function hashPassword(password: string): string {
+// Async scrypt: the sync version blocks the event loop (~25ms per attempt), so
+// a burst of login attempts would stall every other request.
+const scrypt = promisify(crypto.scrypt) as (
+  password: string,
+  salt: Buffer,
+  keylen: number,
+  options: crypto.ScryptOptions,
+) => Promise<Buffer>;
+
+async function hashPassword(password: string): Promise<string> {
   const salt = crypto.randomBytes(16);
-  const hash = crypto.scryptSync(password, salt, KEY_LEN, SCRYPT_PARAMS);
+  const hash = await scrypt(password, salt, KEY_LEN, SCRYPT_PARAMS);
   return `scrypt$${SCRYPT_PARAMS.N}$${SCRYPT_PARAMS.r}$${SCRYPT_PARAMS.p}$${salt.toString("hex")}$${hash.toString("hex")}`;
 }
 
-function verifyPassword(password: string, stored: string): boolean {
+async function verifyPassword(password: string, stored: string): Promise<boolean> {
   const parts = stored.split("$");
   if (parts.length !== 6 || parts[0] !== "scrypt") return false;
   const [, n, r, p, saltHex, hashHex] = parts;
   const expected = Buffer.from(hashHex, "hex");
-  const actual = crypto.scryptSync(password, Buffer.from(saltHex, "hex"), expected.length, {
+  const actual = await scrypt(password, Buffer.from(saltHex, "hex"), expected.length, {
     N: Number(n),
     r: Number(r),
     p: Number(p),
   });
   return crypto.timingSafeEqual(actual, expected);
 }
+
+/**
+ * Checked when the username doesn't exist, so a wrong username takes as long
+ * as a wrong password and response timing can't reveal which names are valid.
+ */
+const DUMMY_HASH = hashPassword(crypto.randomBytes(16).toString("hex"));
 
 function hashToken(token: string): string {
   return crypto.createHash("sha256").update(token).digest("hex");
@@ -66,7 +84,8 @@ export function registerAuth(app: FastifyInstance): void {
     const url = req.url.split("?")[0];
     if (PUBLIC_PATHS.some((p) => (p.endsWith("/") ? url.startsWith(p) : url === p))) return;
     if (sessionUserId(req) === undefined) {
-      return reply.status(401).send({ error: "Not authenticated" });
+      // `code` lets the web app tell "your session ended" apart from any other 401.
+      return reply.status(401).send({ error: "Not authenticated", code: "unauthenticated" });
     }
   });
 
@@ -81,23 +100,42 @@ export function registerAuth(app: FastifyInstance): void {
     };
   });
 
-  app.post("/api/auth/setup", async (req, reply) => {
+  // Credentials are tiny; don't parse megabytes on unauthenticated routes.
+  const authBody = { bodyLimit: 16 * 1024 };
+
+  app.post("/api/auth/setup", authBody, async (req, reply) => {
     if (userCount() > 0) {
       return reply.status(403).send({ error: "Setup has already been completed." });
     }
     const input = credentialsSchema.parse(req.body);
-    createUser(input.username, hashPassword(input.password));
+    const passHash = await hashPassword(input.password);
+    // Re-check after the await: two racing setup requests must not both win.
+    if (userCount() > 0) {
+      return reply.status(403).send({ error: "Setup has already been completed." });
+    }
+    createUser(input.username, passHash);
     const user = getUserByName(input.username)!;
     issueSession(reply, user.id);
     return { ok: true };
   });
 
-  app.post("/api/auth/login", async (req, reply) => {
+  app.post("/api/auth/login", authBody, async (req, reply) => {
+    const ip = clientIp(req);
+    const retryAfter = loginRetryAfter(ip);
+    if (retryAfter > 0) {
+      reply.header("Retry-After", String(retryAfter));
+      return reply.status(429).send({
+        error: `Too many failed sign-in attempts. Try again in ${Math.ceil(retryAfter / 60)} minute(s).`,
+      });
+    }
     const input = credentialsSchema.parse(req.body);
     const user = getUserByName(input.username);
-    if (!user || !verifyPassword(input.password, user.pass_hash)) {
+    const ok = await verifyPassword(input.password, user?.pass_hash ?? (await DUMMY_HASH));
+    if (!user || !ok) {
+      recordLoginFailure(ip);
       return reply.status(401).send({ error: "Wrong username or password." });
     }
+    clearLoginFailures(ip);
     issueSession(reply, user.id);
     return { ok: true };
   });
@@ -109,15 +147,20 @@ export function registerAuth(app: FastifyInstance): void {
     return { ok: true };
   });
 
-  app.post("/api/auth/password", async (req, reply) => {
+  app.post("/api/auth/password", authBody, async (req, reply) => {
     const userId = sessionUserId(req);
-    if (userId === undefined) return reply.status(401).send({ error: "Not authenticated" });
+    if (userId === undefined) {
+      return reply.status(401).send({ error: "Not authenticated", code: "unauthenticated" });
+    }
     const input = changePasswordSchema.parse(req.body);
     const user = getUserById(userId)!;
-    if (!verifyPassword(input.currentPassword, user.pass_hash)) {
+    if (!(await verifyPassword(input.currentPassword, user.pass_hash))) {
       return reply.status(403).send({ error: "Current password is incorrect." });
     }
-    updateUserPassword(userId, hashPassword(input.newPassword));
+    updateUserPassword(userId, await hashPassword(input.newPassword));
+    // Sign out every other browser: a password change should cut off anyone
+    // who had the old one. This browser stays signed in.
+    deleteOtherSessions(userId, hashToken(req.cookies[SESSION_COOKIE]!));
     return { ok: true };
   });
 }

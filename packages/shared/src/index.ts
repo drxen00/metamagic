@@ -1,5 +1,18 @@
 import { z } from "zod";
 
+/**
+ * An optional http(s) URL; "" clears the setting. Anything else (a typo, a
+ * file:// or javascript: URL) is rejected before the server ever calls it.
+ */
+const optionalHttpUrl = z
+  .string()
+  .trim()
+  .refine(
+    (v) => v === "" || (/^https?:\/\//i.test(v) && URL.canParse(v)),
+    "Must be an http:// or https:// URL",
+  )
+  .optional();
+
 // ---------- Plex connection ----------
 
 export const plexConnectionInputSchema = z.object({
@@ -85,11 +98,12 @@ export const libraryQuerySchema = z.object({
   sort: z.string().optional(),
   genre: z.string().optional(),
   year: z.coerce.number().int().optional(),
-  unwatched: z.coerce.boolean().optional(),
+  // stringbool, not coerce.boolean: coercion turns the string "false" into true.
+  unwatched: z.stringbool().optional(),
   /** Only items added to Plex within this many days (e.g. 30 for "New"). */
   addedWithinDays: z.coerce.number().int().min(1).max(3650).optional(),
   /** Drop collections from the listing (they have no quality attributes). */
-  excludeCollections: z.coerce.boolean().optional(),
+  excludeCollections: z.stringbool().optional(),
 });
 export type LibraryQuery = z.infer<typeof libraryQuerySchema>;
 
@@ -130,13 +144,19 @@ export interface DashboardData {
 
 export const credentialsSchema = z.object({
   username: z.string().min(1, "Username is required").max(64),
-  password: z.string().min(8, "Password must be at least 8 characters"),
+  password: z
+    .string()
+    .min(8, "Password must be at least 8 characters")
+    .max(256, "Password must be at most 256 characters"),
 });
 export type CredentialsInput = z.infer<typeof credentialsSchema>;
 
 export const changePasswordSchema = z.object({
-  currentPassword: z.string().min(1),
-  newPassword: z.string().min(8, "Password must be at least 8 characters"),
+  currentPassword: z.string().min(1).max(256),
+  newPassword: z
+    .string()
+    .min(8, "Password must be at least 8 characters")
+    .max(256, "Password must be at most 256 characters"),
 });
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 
@@ -545,7 +565,7 @@ export type AutoAddExistingInput = z.infer<typeof autoAddExistingSchema>;
 
 export const automationSettingsSchema = z.object({
   paused: z.boolean().optional(),
-  discordWebhookUrl: z.string().optional(),
+  discordWebhookUrl: optionalHttpUrl,
 });
 export type AutomationSettingsInput = z.infer<typeof automationSettingsSchema>;
 
@@ -585,7 +605,7 @@ export const discordEventsSchema = z.object({
 });
 
 export const discordSettingsInputSchema = z.object({
-  webhookUrl: z.string().optional(),
+  webhookUrl: optionalHttpUrl,
   events: discordEventsSchema.partial().optional(),
 });
 export type DiscordSettingsInput = z.infer<typeof discordSettingsInputSchema>;
@@ -619,7 +639,7 @@ export interface ArrOptions {
 
 export const arrConfigInputSchema = z.object({
   kind: z.enum(["radarr", "sonarr"]),
-  url: z.string().optional(),
+  url: optionalHttpUrl,
   apiKey: z.string().optional(),
   rootFolder: z.string().optional(),
   qualityProfileId: z.number().int().positive().optional(),
@@ -628,7 +648,7 @@ export type ArrConfigInput = z.infer<typeof arrConfigInputSchema>;
 
 export const arrTestSchema = z.object({
   kind: z.enum(["radarr", "sonarr"]),
-  url: z.string().optional(),
+  url: optionalHttpUrl,
   apiKey: z.string().optional(),
 });
 
