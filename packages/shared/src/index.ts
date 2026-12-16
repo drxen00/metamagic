@@ -687,6 +687,16 @@ export interface CompanyOption {
   movieCount?: number;
 }
 
+/** An owned film listed in a library-scan suggestion. */
+export interface ScanFilm {
+  ratingKey: string;
+  title: string;
+  year?: number;
+  thumb?: string;
+  /** Library the film is in — a collection can only hold one library's items. */
+  sectionId?: string;
+}
+
 /** An actor with several lead roles in your library — from the suggestions scan. */
 export interface ActorSuggestion {
   personId: number;
@@ -696,7 +706,7 @@ export interface ActorSuggestion {
   /** Owned films (unique by TMDb id) where they're top-3 billed. */
   leadCount: number;
   /** Those films, most recent first. */
-  films: { ratingKey: string; title: string; year?: number; thumb?: string }[];
+  films: ScanFilm[];
   /** Already in the actor automation (filled in live, not stored). */
   configured?: boolean;
   /** A Plex collection with their name already exists (but isn't auto-synced). */
@@ -944,7 +954,7 @@ export interface DiscoveredCollection {
   name: string;
   posterUrl?: string;
   /** Library items already owned that belong to this collection */
-  owned: { ratingKey: string; title: string; year?: number; thumb?: string }[];
+  owned: ScanFilm[];
   totalParts: number;
   sectionId: string;
   /**
@@ -954,6 +964,29 @@ export interface DiscoveredCollection {
    */
   existing?: { ratingKey: string; title: string; ownedCount: number };
 }
+
+/** A production company you own several films from — from the library scan. */
+export interface StudioSuggestion {
+  /** TMDb production company id (what the studio automation keys on). */
+  companyId: number;
+  name: string;
+  logoUrl?: string;
+  /** Owned films (unique by TMDb id) TMDb credits to this company, most recent first. */
+  films: ScanFilm[];
+  /** Already in the studio automation. */
+  configured?: boolean;
+  /** A Plex collection with this name already exists. */
+  existingCollection?: string;
+}
+
+/**
+ * One result of the "Collections you could create" scan. A single pass over
+ * the library yields every collection type MetaMagic can automate.
+ */
+export type LibraryScanResult =
+  | ({ kind: "franchise" } & DiscoveredCollection)
+  | ({ kind: "actor" } & ActorSuggestion)
+  | ({ kind: "studio" } & StudioSuggestion);
 
 // ---------- API error envelope ----------
 

@@ -195,6 +195,9 @@ function ensureColumn(table: string, column: string, ddl: string): void {
   if (!cols.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
 }
 ensureColumn("activity_events", "url", "url TEXT");
+// Production companies ride along with the cached movie → collection lookup
+// (same TMDb call), for the library scan's studio suggestions.
+ensureColumn("tmdb_movie_cache", "companies_json", "companies_json TEXT");
 ensureColumn("mediux_watches", "created_at", "created_at INTEGER");
 ensureColumn("mediux_watches", "thumb", "thumb TEXT");
 // A show can track a second MediUX set just for episode title cards.
@@ -965,31 +968,55 @@ export function listActivityEvents(limit = 100): ActivityEvent[] {
 
 const TMDB_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
-export function getCachedMovieCollection(
+export function getCachedMovieCollection<C = unknown>(
   tmdbId: string,
-): { collectionId: number | null; collectionName: string | null } | undefined {
+):
+  | {
+      collectionId: number | null;
+      collectionName: string | null;
+      /** undefined = cached before companies were stored; refetch to fill in. */
+      companies?: C[];
+    }
+  | undefined {
   const row = db
-    .prepare("SELECT collection_id, collection_name, fetched_at FROM tmdb_movie_cache WHERE tmdb_id = ?")
+    .prepare(
+      "SELECT collection_id, collection_name, companies_json, fetched_at FROM tmdb_movie_cache WHERE tmdb_id = ?",
+    )
     .get(tmdbId) as
-    | { collection_id: number | null; collection_name: string | null; fetched_at: number }
+    | {
+        collection_id: number | null;
+        collection_name: string | null;
+        companies_json: string | null;
+        fetched_at: number;
+      }
     | undefined;
   if (!row || Date.now() - row.fetched_at > TMDB_CACHE_TTL_MS) return undefined;
-  return { collectionId: row.collection_id, collectionName: row.collection_name };
+  let companies: C[] | undefined;
+  if (row.companies_json) {
+    try {
+      companies = JSON.parse(row.companies_json) as C[];
+    } catch {
+      companies = undefined;
+    }
+  }
+  return { collectionId: row.collection_id, collectionName: row.collection_name, companies };
 }
 
 export function cacheMovieCollection(
   tmdbId: string,
   collectionId: number | null,
   collectionName: string | null,
+  companies: unknown[],
 ): void {
   db.prepare(
-    `INSERT INTO tmdb_movie_cache (tmdb_id, collection_id, collection_name, fetched_at)
-     VALUES (?, ?, ?, ?)
+    `INSERT INTO tmdb_movie_cache (tmdb_id, collection_id, collection_name, companies_json, fetched_at)
+     VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(tmdb_id) DO UPDATE SET
        collection_id = excluded.collection_id,
        collection_name = excluded.collection_name,
+       companies_json = excluded.companies_json,
        fetched_at = excluded.fetched_at`,
-  ).run(tmdbId, collectionId, collectionName, Date.now());
+  ).run(tmdbId, collectionId, collectionName, JSON.stringify(companies), Date.now());
 }
 
 const CAST_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;

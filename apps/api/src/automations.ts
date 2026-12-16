@@ -106,12 +106,15 @@ export async function runFranchiseAutoCreate(
     if (s.existing || s.owned.length < cfg.minMovies) continue;
     const section = sections.find((sec) => sec.id === s.sectionId);
     if (!section) continue;
+    // A collection can only hold items from its own library.
+    const members = s.owned.filter((o) => !o.sectionId || o.sectionId === s.sectionId);
+    if (members.length < cfg.minMovies) continue;
     try {
       await client.createCollection(
         s.sectionId,
         section.type,
         s.name,
-        s.owned.map((o) => o.ratingKey),
+        members.map((o) => o.ratingKey),
       );
       created++;
       opts.report?.log(`✓ created “${s.name}” (${s.owned.length} films)`);
