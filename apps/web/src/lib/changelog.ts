@@ -13,6 +13,20 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.37.0",
+    title: "Scan for every kind of collection",
+    date: "2026-12-15",
+    added: [
+      "“Scan my library” on the Collections page now also suggests actor & actress and studio collections, not just franchises — each in its own section with its own “Min films owned” filter. Actors and studios start collapsed so the list stays short.",
+      "Create any suggestion as a collection right away, or hit Automate to add an actor or studio to its automation so the collection keeps itself up to date.",
+      "The scan also refreshes the actor suggestions on the Automations page, so both places always agree.",
+    ],
+    fixed: [
+      "Rescanning keeps your open sections and filters, and the previous results stay on screen until the new ones are ready.",
+      "If some movies can't be looked up on TMDb, the scan now says so instead of quietly showing fewer results.",
+    ],
+  },
+  {
     version: "0.36.1",
     title: "Security hardening",
     date: "2026-12-15",

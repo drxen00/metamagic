@@ -398,6 +398,43 @@ export async function discoverByKeyword(
 
 interface TmdbMovieDetail {
   belongs_to_collection?: { id: number; name: string } | null;
+  production_companies?: { id: number; name: string; logo_path?: string | null }[];
+}
+
+/** A production company credited on a movie. */
+export interface MovieCompany {
+  id: number;
+  name: string;
+  logoPath?: string;
+}
+
+/**
+ * A movie's TMDb collection (franchise) and production companies — one
+ * `/movie/{id}` call, cached for 30 days.
+ */
+export async function movieDetails(
+  tmdbMovieId: string,
+): Promise<{ collection?: { id: number; name: string }; companies: MovieCompany[] }> {
+  const cached = getCachedMovieCollection<MovieCompany>(tmdbMovieId);
+  // Rows cached before companies were stored lack them: refetch once to fill in.
+  if (cached?.companies) {
+    return {
+      collection:
+        cached.collectionId && cached.collectionName
+          ? { id: cached.collectionId, name: cached.collectionName }
+          : undefined,
+      companies: cached.companies,
+    };
+  }
+  const data = await tmdbFetch<TmdbMovieDetail>(`/movie/${tmdbMovieId}`);
+  const collection = data.belongs_to_collection ?? undefined;
+  const companies: MovieCompany[] = (data.production_companies ?? []).map((c) => ({
+    id: c.id,
+    name: c.name,
+    logoPath: c.logo_path ?? undefined,
+  }));
+  cacheMovieCollection(tmdbMovieId, collection?.id ?? null, collection?.name ?? null, companies);
+  return { collection, companies };
 }
 
 /** The TMDb collection a specific movie belongs to, if any (30-day cached). */
@@ -410,10 +447,7 @@ export async function movieCollection(
       ? { id: cached.collectionId, name: cached.collectionName }
       : undefined;
   }
-  const data = await tmdbFetch<TmdbMovieDetail>(`/movie/${tmdbMovieId}`);
-  const belongs = data.belongs_to_collection ?? undefined;
-  cacheMovieCollection(tmdbMovieId, belongs?.id ?? null, belongs?.name ?? null);
-  return belongs;
+  return (await movieDetails(tmdbMovieId)).collection;
 }
 
 export function collectionPosterUrl(posterPath?: string | null): string | undefined {

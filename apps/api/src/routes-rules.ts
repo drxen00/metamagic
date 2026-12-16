@@ -18,7 +18,7 @@ import {
   type PersonOption,
   type DiscordEvents,
   type DiscordSettings,
-  type DiscoveredCollection,
+  type LibraryScanResult,
   type MediuxMatch,
   type MediuxSyncState,
   type MediuxTrackedSets,
@@ -76,7 +76,7 @@ import {
   setFranchiseAutoCreate,
   setStudioAutomation,
 } from "./automations.js";
-import { discoverCollections } from "./discover.js";
+import { scanLibrary } from "./discover.js";
 import { getActorSuggestions, scanActorSuggestions } from "./actor-suggest.js";
 import {
   companyMovieStats,
@@ -192,8 +192,8 @@ export function registerRuleRoutes(app: FastifyInstance): void {
 
   app.post("/api/discover/collections", async () => {
     const client = requirePlex();
-    const job = startJob<DiscoveredCollection>("discover", async (report) => {
-      await discoverCollections(client, report);
+    const job = startJob<LibraryScanResult>("discover", async (report) => {
+      await scanLibrary(client, report);
     });
     return { jobId: job.id };
   });
