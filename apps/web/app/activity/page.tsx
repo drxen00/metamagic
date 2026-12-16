@@ -165,7 +165,7 @@ export default function ActivityPage() {
   return (
     <main>
       <Topbar title="Activity" />
-      <div className="space-y-4 p-6">
+      <div className="space-y-4 p-4 md:p-6">
         {pending.length > 0 && (
           <p className="text-sm text-muted-foreground">
             {pending.length} run{pending.length === 1 ? "" : "s"} waiting for your approval.

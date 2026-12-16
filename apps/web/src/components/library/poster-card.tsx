@@ -55,7 +55,7 @@ export function PosterCard({ item, selected, selectionMode, onClick, onToggleSel
           "absolute left-2 top-2 flex h-6 w-6 items-center justify-center rounded-full border transition-all",
           selected
             ? "border-primary bg-primary text-primary-foreground"
-            : "border-white/50 bg-black/50 text-transparent opacity-0 backdrop-blur group-hover:opacity-100",
+            : "border-white/50 bg-black/50 text-transparent opacity-0 backdrop-blur group-hover:opacity-100 [@media(hover:none)]:opacity-100",
           selectionMode && "opacity-100",
         )}
       >

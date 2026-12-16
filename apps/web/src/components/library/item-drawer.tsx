@@ -159,7 +159,7 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
             </button>
           </div>
 
-          <div className="relative -mt-20 space-y-5 p-6">
+          <div className="relative -mt-20 space-y-5 p-4 sm:p-6">
             <div className="flex gap-4">
               <div className="relative shrink-0">
                 <button

@@ -90,7 +90,7 @@ export default function RulesPage() {
   return (
     <main>
       <Topbar title="Automations" />
-      <div className="space-y-4 p-6">
+      <div className="space-y-4 p-4 md:p-6">
         <MediuxSyncPanel />
         <PresetAutomations />
 

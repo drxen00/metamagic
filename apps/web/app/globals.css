@@ -431,11 +431,17 @@
     border-color: hsl(var(--border));
   }
 
+  /* Phones: the sidebar is an overlay drawer, so content takes the full width. */
   :root {
-    --sidebar-w: 15rem;
+    --sidebar-w: 0px;
   }
-  [data-sidebar="collapsed"] {
-    --sidebar-w: 4.25rem;
+  @media (min-width: 768px) {
+    :root {
+      --sidebar-w: 15rem;
+    }
+    [data-sidebar="collapsed"] {
+      --sidebar-w: 4.25rem;
+    }
   }
 
   body {

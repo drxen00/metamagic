@@ -207,11 +207,11 @@ export default function CollectionsPage() {
           </Button>
         }
       />
-      <div className="space-y-6 p-6 pb-24">
+      <div className="space-y-6 p-4 pb-24 md:p-6 md:pb-24">
         <DiscoverPanel />
 
         {isLoading ? (
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(180px,1fr))] sm:gap-4">
             {Array.from({ length: 8 }).map((_, i) => (
               <Skeleton key={i} className="aspect-[2/3] rounded-lg" />
             ))}
@@ -228,7 +228,7 @@ export default function CollectionsPage() {
             }
           />
         ) : (
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(180px,1fr))] sm:gap-4">
             {collections.map((c) => {
               const isSelected = selected.has(c.ratingKey);
               const selectionMode = selected.size > 0;
@@ -281,7 +281,7 @@ export default function CollectionsPage() {
                       "absolute left-2 top-2 flex h-6 w-6 items-center justify-center rounded-full border transition-all",
                       isSelected
                         ? "border-primary bg-primary text-primary-foreground"
-                        : "border-white/50 bg-black/50 text-transparent opacity-0 backdrop-blur group-hover:opacity-100",
+                        : "border-white/50 bg-black/50 text-transparent opacity-0 backdrop-blur group-hover:opacity-100 [@media(hover:none)]:opacity-100",
                       selectionMode && "opacity-100",
                     )}
                   >
@@ -295,7 +295,7 @@ export default function CollectionsPage() {
       </div>
 
       {selected.size > 0 && (
-        <div className="fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-full border border-border bg-popover/90 py-2 pl-5 pr-2 shadow-xl backdrop-blur-xl">
+        <div className="fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] left-1/2 z-50 flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full sm:gap-3 border border-border bg-popover/90 py-2 pl-5 pr-2 shadow-xl backdrop-blur-xl">
           <span className="text-sm font-medium">{selected.size} selected</span>
           <Button size="sm" variant="destructive" onClick={() => setConfirmMassDelete(true)}>
             <Trash2 className="h-4 w-4" /> Delete
@@ -313,7 +313,7 @@ export default function CollectionsPage() {
 
       <Sheet open={!!open} onClose={() => setOpenKey(null)}>
         {open && (
-          <div className="space-y-5 p-6">
+          <div className="space-y-5 p-4 sm:p-6">
             <div className="flex items-start gap-4 pr-8">
               <button
                 onClick={() => setPickerOpen(true)}
@@ -343,13 +343,13 @@ export default function CollectionsPage() {
                 ) : (
                   <h2 className="text-xl font-bold">{open.title}</h2>
                 )}
-                <div className="mt-1.5 flex items-center gap-2">
+                <div className="mt-1.5 flex flex-wrap items-center gap-2">
                   <Badge variant="secondary">
                     {open.childCount} item{open.childCount === 1 ? "" : "s"}
                   </Badge>
                   {open.sectionTitle && <Badge variant="outline">{open.sectionTitle}</Badge>}
                 </div>
-                <div className="mt-3 flex items-center gap-2">
+                <div className="mt-3 flex flex-wrap items-center gap-2">
                   {editing ? (
                     <>
                       <Button
@@ -629,7 +629,7 @@ export default function CollectionsPage() {
                       aria-label={`Remove ${item.title}`}
                       disabled={removeItem.isPending}
                       onClick={() => removeItem.mutate(item.ratingKey)}
-                      className="absolute right-1.5 top-1.5 rounded-full bg-black/60 p-1 text-white/80 opacity-0 backdrop-blur transition-opacity hover:bg-destructive hover:text-white group-hover:opacity-100"
+                      className="absolute right-1.5 top-1.5 rounded-full bg-black/60 p-1 text-white/80 opacity-0 backdrop-blur transition-opacity hover:bg-destructive hover:text-white group-hover:opacity-100 [@media(hover:none)]:opacity-100"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>

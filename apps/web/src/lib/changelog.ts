@@ -13,6 +13,12 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.37.1",
+    title: "Donation link UI update",
+    date: "2026-12-16",
+    added: ["The donation link has a fresh new look."],
+  },
+  {
     version: "0.37.0",
     title: "Scan for every kind of collection",
     date: "2026-12-15",
