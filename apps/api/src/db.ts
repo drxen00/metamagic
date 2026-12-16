@@ -314,6 +314,11 @@ export function deleteSession(tokenHash: string): void {
   db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(tokenHash);
 }
 
+/** Revoke every session for a user except the one making the request. */
+export function deleteOtherSessions(userId: number, keepTokenHash: string): void {
+  db.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?").run(userId, keepTokenHash);
+}
+
 // ---------- Collection ↔ TMDb collection links ----------
 
 export interface CollectionLinkRow {

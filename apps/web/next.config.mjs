@@ -5,6 +5,22 @@ const nextConfig = {
   // /_next/image endpoint as an attack surface entirely.
   images: { unoptimized: true },
   transpilePackages: ["@metamagic/shared"],
+  poweredByHeader: false,
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          // No framing: stops another site overlaying the UI to trick clicks
+          // on buttons like "Delete collection" or "Restore originals".
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "same-origin" },
+        ],
+      },
+    ];
+  },
   async rewrites() {
     return [
       {

@@ -20,6 +20,8 @@ import { startScheduler } from "./scheduler.js";
 import { recordActivity } from "./activity.js";
 import { TmdbError } from "./tmdb.js";
 import { MediuxError } from "./mediux.js";
+import { ArrError } from "./arr.js";
+import { registerRequestGuards, upstreamStatus } from "./security.js";
 
 const app = Fastify({ logger: { level: "info" }, bodyLimit: 20 * 1024 * 1024 });
 
@@ -42,15 +44,14 @@ app.addContentTypeParser(/^image\//, { parseAs: "buffer" }, (_req, body, done) =
 });
 
 app.setErrorHandler((err: unknown, _req, reply) => {
-  if (err instanceof PlexError || err instanceof TmdbError) {
-    return reply.status(err.status && err.status >= 400 ? err.status : 502).send({
-      error: err.message,
-    });
+  if (err instanceof PlexError || err instanceof TmdbError || err instanceof ArrError) {
+    return reply.status(upstreamStatus(err.status)).send({ error: err.message });
   }
   const e = err as {
     validation?: unknown;
     name?: string;
     message?: string;
+    statusCode?: number;
     issues?: { message: string; path?: (string | number)[] }[];
   };
   if (e.validation || e.name === "ZodError") {
@@ -68,10 +69,16 @@ app.setErrorHandler((err: unknown, _req, reply) => {
   if (err instanceof MediuxError) {
     return reply.status(400).send({ error: err.message });
   }
+  // Fastify's own client errors (malformed JSON, empty body, too large,
+  // unsupported content type) carry a 4xx statusCode — keep it, don't 500.
+  if (typeof e.statusCode === "number" && e.statusCode >= 400 && e.statusCode < 500) {
+    return reply.status(e.statusCode).send({ error: e.message ?? "Bad request" });
+  }
   app.log.error(err);
   return reply.status(500).send({ error: "Internal server error" });
 });
 
+registerRequestGuards(app);
 registerAuth(app);
 registerEditingRoutes(app);
 registerRuleRoutes(app);
@@ -253,15 +260,35 @@ app.get<{ Querystring: { path?: string; w?: string; h?: string } }>(
     const { path: imagePath, w, h } = req.query;
     // Must be a Plex-relative path. Reject protocol-relative ("//host") and any
     // absolute URL so the proxy can't be pointed at another host.
-    if (!imagePath || !imagePath.startsWith("/") || imagePath.startsWith("//")) {
+    // Backslashes are rejected too: URL parsers treat "/\host" like "//host".
+    if (
+      !imagePath ||
+      !imagePath.startsWith("/") ||
+      imagePath.startsWith("//") ||
+      imagePath.includes("\\")
+    ) {
       return reply.status(400).send({ error: "Missing or invalid image path" });
     }
+    // Plex is asked to upscale, so an unbounded size would make it render a
+    // gigantic image. Clamp to something sane (posters are ≤ ~1000px wide).
+    const size = (v: string | undefined, fallback: number) => {
+      const n = Math.round(Number(v ?? fallback));
+      return Number.isFinite(n) ? Math.min(Math.max(n, 16), 2000) : fallback;
+    };
     const client = requirePlex();
-    const url = client.imageUrl(imagePath, Number(w ?? 300), Number(h ?? 450));
+    const url = client.imageUrl(imagePath, size(w, 300), size(h, 450));
     const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
-    if (!res.ok) return reply.status(res.status).send({ error: "Image fetch failed" });
-    reply.header("Content-Type", res.headers.get("content-type") ?? "image/jpeg");
-    reply.header("Cache-Control", "public, max-age=86400");
+    if (!res.ok) {
+      return reply.status(upstreamStatus(res.status)).send({ error: "Image fetch failed" });
+    }
+    const type = res.headers.get("content-type") ?? "image/jpeg";
+    if (!type.startsWith("image/")) {
+      return reply.status(502).send({ error: "Plex did not return an image" });
+    }
+    reply.header("Content-Type", type);
+    reply.header("X-Content-Type-Options", "nosniff");
+    // private: these come from a signed-in session; shared caches must not keep them.
+    reply.header("Cache-Control", "private, max-age=86400");
     return reply.send(Buffer.from(await res.arrayBuffer()));
   },
 );

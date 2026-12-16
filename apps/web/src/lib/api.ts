@@ -23,6 +23,9 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
       ...init,
       signal,
       headers: {
+        // The API refuses mutations without this (or a JSON/image body): a
+        // custom header can't be sent cross-site without a CORS preflight.
+        "X-MetaMagic": "1",
         ...(init?.body ? { "Content-Type": "application/json" } : {}),
         ...init?.headers,
       },
@@ -37,20 +40,24 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     );
   }
   if (!res.ok) {
+    let message = `Request failed (${res.status})`;
+    let code: string | undefined;
+    try {
+      const body = (await res.json()) as { error?: string; code?: string };
+      if (body.error) message = body.error;
+      code = body.code;
+    } catch {
+      // non-JSON error body
+    }
+    // Only MetaMagic's own "no session" 401 means signed out. Any other 401
+    // (an upstream service rejecting a key) must not bounce the user to /login.
     if (
       res.status === 401 &&
-      !path.startsWith("/api/auth/") &&
+      code === "unauthenticated" &&
       typeof window !== "undefined" &&
       window.location.pathname !== "/login"
     ) {
       window.location.href = "/login";
-    }
-    let message = `Request failed (${res.status})`;
-    try {
-      const body = (await res.json()) as { error?: string };
-      if (body.error) message = body.error;
-    } catch {
-      // non-JSON error body
     }
     throw new ApiRequestError(message, res.status);
   }

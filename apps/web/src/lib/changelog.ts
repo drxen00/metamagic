@@ -13,6 +13,17 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.36.1",
+    title: "Security hardening",
+    date: "2026-12-15",
+    fixed: [
+      "A wrong or expired Plex token, TMDb key, or Radarr/Sonarr API key no longer signs you out of MetaMagic — you now get a clear error where you entered it.",
+      "Sign-in is now rate-limited against password guessing, and changing your password signs out every other browser.",
+      "Other web pages can no longer trigger MetaMagic actions behind your back, or embed MetaMagic in a frame to trick clicks.",
+      "Webhook and Radarr/Sonarr addresses must be real http(s) URLs, and a few malformed requests now get a helpful error instead of “Internal server error”.",
+    ],
+  },
+  {
     version: "0.36.0",
     title: "“New” library filter",
     date: "2026-11-22",
