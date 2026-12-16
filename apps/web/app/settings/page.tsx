@@ -2,7 +2,9 @@
 
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Coffee, Server, Unplug, XCircle } from "lucide-react";
+import { CheckCircle2, Server, Unplug, XCircle } from "lucide-react";
+import { GoldDollar } from "@/components/shell/gold-dollar";
+import { DONATE_URL } from "@/components/shell/sidebar";
 import type {
   AutomationSettings,
   ConnectionStatus,
@@ -70,7 +72,7 @@ export default function SettingsPage() {
   return (
     <main>
       <Topbar title="Settings" />
-      <div className="max-w-2xl space-y-6 p-6">
+      <div className="max-w-2xl space-y-6 p-4 md:p-6">
         {connection?.connected && (
           <Card className="border-success/30">
             <CardContent className="flex items-center justify-between gap-4 p-5">
@@ -197,10 +199,10 @@ export default function SettingsPage() {
 
 function SupportCard() {
   return (
-    <Card className="border-warning/30 bg-warning/5">
+    <Card className="border-[#d4a017]/35 bg-[#d4a017]/5">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <Coffee className="h-4 w-4 text-warning" /> Support MetaMagic
+          <GoldDollar className="h-5 w-5" /> Support MetaMagic
         </CardTitle>
         <CardDescription>
           MetaMagic is built and maintained by one person, and it&apos;s free. If it&apos;s made
@@ -208,9 +210,9 @@ function SupportCard() {
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <a href="https://buymeacoffee.com/drxen00" target="_blank" rel="noreferrer">
+        <a href={DONATE_URL} target="_blank" rel="noreferrer">
           <Button variant="outline">
-            <Coffee className="h-4 w-4" /> Buy me a coffee
+            <GoldDollar className="h-4 w-4" /> Buy me a coffee
           </Button>
         </a>
       </CardContent>

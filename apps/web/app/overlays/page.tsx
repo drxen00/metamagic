@@ -389,7 +389,7 @@ export default function OverlaysPage() {
         }
       />
 
-      <div className="grid gap-6 p-6 lg:grid-cols-[1fr_420px]">
+      <div className="grid gap-6 p-4 md:p-6 lg:grid-cols-[1fr_420px]">
         {/* Designer */}
         <div className="space-y-4">
           <Card>

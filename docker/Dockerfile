@@ -29,6 +29,8 @@ RUN apt-get update \
 WORKDIR /app
 COPY --from=build /app/apps/web/.next/standalone ./web
 COPY --from=build /app/apps/web/.next/static ./web/apps/web/.next/static
+# Next standalone output leaves out public/ (logo, icons) — copy it in by hand.
+COPY --from=build /app/apps/web/public ./web/apps/web/public
 COPY --from=build /out/api ./api
 COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh

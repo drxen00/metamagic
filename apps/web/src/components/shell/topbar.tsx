@@ -1,8 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { Palette } from "lucide-react";
+import { Menu, Palette } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useMobileNav } from "./mobile-nav";
 
 const THEMES = [
   { id: "blue", label: "Blue", swatch: "bg-[#3b82f6]" },
@@ -37,6 +38,7 @@ const FONT_KEY = "metamagic-font";
 
 export function Topbar({ title, actions }: { title: string; actions?: React.ReactNode }) {
   const [open, setOpen] = React.useState(false);
+  const nav = useMobileNav();
   const [theme, setTheme] = React.useState("blue");
   const [font, setFont] = React.useState("inter");
 
@@ -76,9 +78,18 @@ export function Topbar({ title, actions }: { title: string; actions?: React.Reac
   );
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 items-center justify-between bg-background/70 px-6 shadow-[0_8px_24px_-12px_rgba(0,0,0,0.4)] backdrop-blur-xl">
-      <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
-      <div className="flex items-center gap-2">
+    <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 bg-background/70 px-3 shadow-[0_8px_24px_-12px_rgba(0,0,0,0.4)] backdrop-blur-xl md:h-16 md:px-6">
+      <div className="flex min-w-0 items-center gap-1.5">
+        <button
+          onClick={() => nav.setOpen(true)}
+          aria-label="Open menu"
+          className="-ml-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground md:hidden"
+        >
+          <Menu className="h-5 w-5" />
+        </button>
+        <h1 className="truncate text-lg font-semibold tracking-tight md:text-xl">{title}</h1>
+      </div>
+      <div className="flex shrink-0 items-center gap-1.5 md:gap-2">
         {actions}
         <div className="relative">
           <button

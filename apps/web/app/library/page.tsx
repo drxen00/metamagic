@@ -142,7 +142,7 @@ function LibraryPageInner() {
         }
       />
 
-      <div className="space-y-4 p-6 pb-24">
+      <div className="space-y-4 p-4 pb-24 md:p-6 md:pb-24">
         {notConnected ? (
           <EmptyState
             icon={LibraryIcon}
@@ -171,13 +171,13 @@ function LibraryPageInner() {
 
             {/* Filter bar */}
             <div className="flex flex-wrap items-center gap-2">
-              <div className="relative">
+              <div className="relative w-full sm:w-auto">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   placeholder="Search titles…"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="w-64 pl-9"
+                  className="w-full pl-9 sm:w-64"
                 />
               </div>
               <NativeSelect value={sort} onChange={(e) => setSort(e.target.value)}>
@@ -222,7 +222,7 @@ function LibraryPageInner() {
 
             {/* Grid */}
             {query.isLoading ? (
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-4">
+              <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(140px,1fr))] sm:gap-4">
                 {Array.from({ length: 18 }).map((_, i) => (
                   <Skeleton key={i} className="aspect-[2/3] rounded-lg" />
                 ))}
@@ -240,7 +240,7 @@ function LibraryPageInner() {
                 description="Try a different search or clear the filters."
               />
             ) : (
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-4">
+              <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(140px,1fr))] sm:gap-4">
                 {items.map((item) => (
                   <PosterCard
                     key={item.ratingKey}
@@ -265,7 +265,7 @@ function LibraryPageInner() {
 
       {/* Bulk action bar */}
       {selected.size > 0 && sectionId && (
-        <div className="fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-full border border-border bg-popover/90 py-2 pl-5 pr-2 shadow-xl backdrop-blur-xl">
+        <div className="fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] left-1/2 z-50 flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full sm:gap-3 border border-border bg-popover/90 py-2 pl-5 pr-2 shadow-xl backdrop-blur-xl">
           <span className="text-sm font-medium">
             {selected.size} selected
           </span>
