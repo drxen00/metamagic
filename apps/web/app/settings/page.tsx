@@ -4,7 +4,7 @@ import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Server, Unplug, XCircle } from "lucide-react";
 import { GoldDollar } from "@/components/shell/gold-dollar";
-import { DONATE_URL } from "@/components/shell/sidebar";
+import { DONATE_URL } from "@/components/shell/app-bar";
 import type {
   AutomationSettings,
   ConnectionStatus,

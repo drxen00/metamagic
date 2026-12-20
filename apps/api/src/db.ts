@@ -683,6 +683,13 @@ export function listOriginalArtwork(): OriginalArtworkRow[] {
   ).map((r) => ({ ratingKey: r.rating_key, fileName: r.file_name, contentType: r.content_type }));
 }
 
+export function countCuratedPosters(): number {
+  const row = db
+    .prepare("SELECT COUNT(*) AS n FROM artwork_sources WHERE kind = 'poster'")
+    .get() as { n: number };
+  return row.n;
+}
+
 export function countOriginalArtwork(): number {
   const row = db.prepare("SELECT COUNT(*) AS n FROM original_artwork").get() as { n: number };
   return row.n;

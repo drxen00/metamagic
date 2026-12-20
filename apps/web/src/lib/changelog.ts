@@ -13,6 +13,16 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.39.0",
+    title: "Gotham",
+    date: "2026-12-20",
+    added: [
+      "A darker look with three accents: signal yellow for actions, ember for what needs attention and steel for the rest.",
+      "The sections moved from the sidebar to a bar of pills along the top. On phones and tablets they open from the menu button.",
+      "The dashboard has a gauge showing how much of your library has posters set through MetaMagic, cards for new titles, your library, collections and automations, and a chart of titles added each week.",
+    ],
+  },
+  {
     version: "0.38.1",
     title: "Motion",
     date: "2026-12-20",

@@ -8,7 +8,14 @@ import {
 } from "@metamagic/shared";
 import type { ConnectionStatus, DashboardData } from "@metamagic/shared";
 import { HOST, PORT } from "./env.js";
-import { deleteConnection, getConnection, saveConnection } from "./db.js";
+import {
+  countCuratedPosters,
+  deleteConnection,
+  getConnection,
+  listRules,
+  listRuns,
+  saveConnection,
+} from "./db.js";
 import { PlexClient, PlexError } from "./plex.js";
 import { plexClient, requirePlex } from "./client-store.js";
 import { registerAuth } from "./auth.js";
@@ -134,17 +141,71 @@ app.delete("/api/settings/connection", async () => {
 
 // ---------- Dashboard ----------
 
+const WEEKS = 52;
+const WEEK_S = 7 * 86400;
+
+/** Buckets Plex addedAt times (seconds) into weekly counts, oldest first; the last bucket ends now. */
+function weeklyCounts(addedAt: number[], nowS: number, weeks = WEEKS): number[] {
+  const out = new Array<number>(weeks).fill(0);
+  for (const t of addedAt) {
+    const ago = Math.floor((nowS - t) / WEEK_S);
+    if (ago >= 0 && ago < weeks) out[weeks - 1 - ago]++;
+  }
+  return out;
+}
+
+// Paging a year of additions is the slow part of the dashboard, so it's reused for a while.
+let addedCache: { key: string; at: number; weeks: number[] } | undefined;
+const ADDED_TTL_MS = 10 * 60_000;
+// shortcut: stops after this many titles per library, enough for a year of additions on any home server.
+const ADDED_MAX_PER_SECTION = 5000;
+
+async function addedByWeek(
+  client: PlexClient,
+  key: string,
+  sectionIds: string[],
+): Promise<number[]> {
+  if (addedCache?.key === key && Date.now() - addedCache.at < ADDED_TTL_MS) return addedCache.weeks;
+  const times: number[] = [];
+  for (const id of sectionIds) {
+    for (let offset = 0; offset < ADDED_MAX_PER_SECTION; offset += 500) {
+      const page = await client.sectionItems(id, {
+        offset,
+        limit: 500,
+        sort: "addedAt:desc",
+        addedWithinDays: WEEKS * 7,
+        excludeCollections: true,
+      });
+      for (const it of page.items) if (it.addedAt) times.push(it.addedAt);
+      if (offset + page.items.length >= page.totalSize || page.items.length === 0) break;
+    }
+  }
+  const weeks = weeklyCounts(times, Math.floor(Date.now() / 1000));
+  addedCache = { key, at: Date.now(), weeks };
+  return weeks;
+}
+
 app.get("/api/dashboard", async (): Promise<DashboardData> => {
   const client = plexClient();
   const conn = getConnection();
   if (!client || !conn) return { connected: false, sections: [], collectionCount: 0 };
 
   const sections = await client.sections();
-  const [counts, collections] = await Promise.all([
+  const [counts, collections, added] = await Promise.all([
     Promise.all(sections.map((s) => client.sectionCount(s.id).catch(() => 0))),
     client.collections().catch(() => []),
+    addedByWeek(
+      client,
+      conn.url,
+      sections.map((s) => s.id),
+    ).catch(() => undefined),
   ]);
+  const rules = listRules();
   return {
+    curatedCount: countCuratedPosters(),
+    rules: { enabled: rules.filter((r) => r.enabled).length, total: rules.length },
+    recentRuns: listRuns(24).map((r) => ({ status: r.status, startedAt: r.startedAt })),
+    addedByWeek: added,
     connected: true,
     server: conn.serverName
       ? {

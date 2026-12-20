@@ -18,9 +18,9 @@ const variants: Record<Variant, string> = {
 };
 
 const sizes: Record<Size, string> = {
-  sm: "h-8 px-3 text-[13px]",
-  md: "h-9 px-4 text-sm",
-  lg: "h-11 px-5 text-sm",
+  sm: "h-8 px-3.5 text-[13px]",
+  md: "h-9 px-4.5 text-sm",
+  lg: "h-11 px-6 text-sm",
   icon: "h-9 w-9",
 };
 
@@ -36,7 +36,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       ref={ref}
       disabled={disabled || loading}
       className={cn(
-        "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg font-medium",
+        "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full font-medium",
         // Press sinks fast; release springs back.
         "transition-[background-color,border-color,color,box-shadow,filter,transform] duration-300 ease-[var(--spring)]",
         "active:scale-[0.97] active:duration-75 active:ease-out disabled:pointer-events-none disabled:opacity-50",
