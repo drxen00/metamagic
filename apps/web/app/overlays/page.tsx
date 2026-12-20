@@ -167,7 +167,7 @@ function DraggableBadges({
               fontSize: `${Math.max(7, Math.min(22, box.h * layerHeight * 0.5))}px`,
             }}
             className={cn(
-              "pointer-events-auto absolute flex cursor-grab touch-none select-none items-center justify-center overflow-hidden text-center font-bold uppercase leading-none text-white opacity-90 shadow-lg ring-2 ring-white/70 active:cursor-grabbing",
+              "pointer-events-auto absolute flex cursor-grab touch-none select-none items-center justify-center overflow-hidden text-center font-medium uppercase leading-none text-white opacity-90 shadow-lg ring-2 ring-white/70 active:cursor-grabbing",
               box.imageUrl ? "rounded-[22%]" : "rounded-md",
             )}
           >
@@ -389,7 +389,7 @@ export default function OverlaysPage() {
         }
       />
 
-      <div className="grid gap-6 p-4 md:p-6 lg:grid-cols-[1fr_420px]">
+      <div className="grid gap-6 p-4 md:p-8 lg:grid-cols-[1fr_420px]">
         {/* Designer */}
         <div className="space-y-4">
           <Card>
@@ -650,7 +650,7 @@ export default function OverlaysPage() {
               <div className="relative">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
-                  placeholder="Preview on a different title…"
+                  placeholder="Preview another title"
                   value={previewSearch}
                   onChange={(e) => setPreviewSearch(e.target.value)}
                   className="pl-9"
@@ -715,7 +715,7 @@ export default function OverlaysPage() {
                     />
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    <span className="font-semibold text-primary">Tip:</span> Drag a badge on the
+                    <span className="font-medium text-primary">Tip:</span> Drag a badge on the
                     poster to place it exactly. Changing its{" "}
                     <span className="text-foreground/80">Position</span> snaps it back to a corner.
                     If this title doesn&apos;t have an attribute (e.g. no 4K), the preview shows a

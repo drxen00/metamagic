@@ -4,11 +4,11 @@ import { cn } from "@/lib/utils";
 type Variant = "default" | "secondary" | "outline" | "success" | "destructive";
 
 const variants: Record<Variant, string> = {
-  default: "bg-primary/15 text-primary border-primary/30",
+  default: "bg-primary/12 text-primary border-transparent",
   secondary: "bg-secondary text-secondary-foreground border-transparent",
-  outline: "text-foreground border-border",
-  success: "bg-success/15 text-success border-success/30",
-  destructive: "bg-destructive/15 text-destructive border-destructive/30",
+  outline: "text-muted-foreground border-border",
+  success: "bg-success/12 text-success border-transparent",
+  destructive: "bg-destructive/12 text-destructive border-transparent",
 };
 
 export function Badge({
@@ -19,7 +19,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium",
+        "inline-flex h-5 items-center gap-1 whitespace-nowrap rounded-md border px-1.5 text-xs font-medium",
         variants[variant],
         className,
       )}

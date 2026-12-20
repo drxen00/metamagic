@@ -55,7 +55,7 @@ function LibraryPageInner() {
   const [sort, setSort] = React.useState(SORTS[0].id);
   const [genre, setGenre] = React.useState("");
   const [unwatched, setUnwatched] = React.useState(false);
-  const [recent, setRecent] = React.useState(false);
+  const [recent, setRecent] = React.useState(() => params.get("new") === "1");
   const [openItem, setOpenItem] = React.useState<string | null>(null);
   const [selected, setSelected] = React.useState<Set<string>>(new Set());
   const [bulkOpen, setBulkOpen] = React.useState(false);
@@ -142,7 +142,7 @@ function LibraryPageInner() {
         }
       />
 
-      <div className="space-y-4 p-4 pb-24 md:p-6 md:pb-24">
+      <div className="space-y-4 p-4 pb-24 md:p-8 md:pb-24">
         {notConnected ? (
           <EmptyState
             icon={LibraryIcon}
@@ -152,16 +152,16 @@ function LibraryPageInner() {
         ) : (
           <>
             {/* Section pills */}
-            <div className="flex flex-wrap gap-2">
+            <div className="inline-flex flex-wrap gap-1 rounded-xl border border-border bg-card p-1">
               {sections?.map((s) => (
                 <button
                   key={s.id}
                   onClick={() => router.replace(`/library?section=${s.id}`)}
                   className={cn(
-                    "rounded-full border px-4 py-1.5 text-sm font-medium transition-colors",
+                    "h-8 rounded-lg px-3.5 text-sm transition-colors",
                     s.id === sectionId
-                      ? "border-primary bg-primary/15 text-primary"
-                      : "border-border text-muted-foreground hover:border-primary/40 hover:text-foreground",
+                      ? "bg-secondary text-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
+                      : "text-muted-foreground hover:text-foreground",
                   )}
                 >
                   {s.title}
@@ -174,7 +174,7 @@ function LibraryPageInner() {
               <div className="relative w-full sm:w-auto">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
-                  placeholder="Search titles…"
+                  placeholder="Search"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   className="w-full pl-9 sm:w-64"
@@ -198,9 +198,9 @@ function LibraryPageInner() {
               <button
                 onClick={() => setUnwatched((v) => !v)}
                 className={cn(
-                  "h-9 rounded-md border px-3 text-sm font-medium transition-colors",
+                  "h-9 rounded-lg border px-3 text-sm transition-colors",
                   unwatched
-                    ? "border-primary bg-primary/15 text-primary"
+                    ? "border-primary/60 bg-primary/10 text-foreground"
                     : "border-border text-muted-foreground hover:text-foreground",
                 )}
               >
@@ -210,9 +210,9 @@ function LibraryPageInner() {
                 onClick={() => setRecent((v) => !v)}
                 title={`Added in the last ${RECENT_DAYS} days — handy for spotting titles that may still need a custom poster`}
                 className={cn(
-                  "h-9 rounded-md border px-3 text-sm font-medium transition-colors",
+                  "h-9 rounded-lg border px-3 text-sm transition-colors",
                   recent
-                    ? "border-primary bg-primary/15 text-primary"
+                    ? "border-primary/60 bg-primary/10 text-foreground"
                     : "border-border text-muted-foreground hover:text-foreground",
                 )}
               >
@@ -265,7 +265,7 @@ function LibraryPageInner() {
 
       {/* Bulk action bar */}
       {selected.size > 0 && sectionId && (
-        <div className="fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] left-1/2 z-50 flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full sm:gap-3 border border-border bg-popover/90 py-2 pl-5 pr-2 shadow-xl backdrop-blur-xl">
+        <div className="fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] left-1/2 z-50 flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-xl sm:gap-3 border border-border bg-popover py-2 pl-4 pr-2 shadow-[0_12px_32px_rgba(0,0,0,0.35)]">
           <span className="text-sm font-medium">
             {selected.size} selected
           </span>

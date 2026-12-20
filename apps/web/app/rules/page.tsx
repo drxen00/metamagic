@@ -90,7 +90,7 @@ export default function RulesPage() {
   return (
     <main>
       <Topbar title="Automations" />
-      <div className="space-y-4 p-4 md:p-6">
+      <div className="space-y-4 p-4 md:p-8">
         <MediuxSyncPanel />
         <PresetAutomations />
 
@@ -154,7 +154,7 @@ export default function RulesPage() {
                 <CardContent className="flex flex-wrap items-center gap-4 p-4">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="font-semibold">{rule.name}</p>
+                      <p className="font-medium">{rule.name}</p>
                       {!rule.enabled && <Badge variant="outline">disabled</Badge>}
                       {rule.requireApproval && <Badge variant="secondary">asks first</Badge>}
                       {rule.removeStrays && <Badge variant="outline">prunes strays</Badge>}

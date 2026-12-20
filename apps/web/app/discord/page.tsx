@@ -56,11 +56,11 @@ export default function DiscordPage() {
   return (
     <main>
       <Topbar title="Discord" />
-      <div className="max-w-3xl space-y-6 p-4 md:p-6">
+      <div className="max-w-3xl space-y-6 p-4 md:p-8">
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <MessageSquare className="h-4 w-4 text-primary" /> Discord webhook
+              <MessageSquare className="h-4 w-4 text-muted-foreground" /> Discord webhook
             </CardTitle>
             <CardDescription>
               Paste a channel webhook URL (Server Settings → Integrations → Webhooks) and MetaMagic

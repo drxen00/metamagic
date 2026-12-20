@@ -20,7 +20,7 @@ export default function Error({
         <AlertTriangle className="h-8 w-8 text-destructive" />
       </div>
       <div>
-        <h2 className="text-lg font-semibold">Something went wrong on this page</h2>
+        <h2 className="text-lg font-medium">Something went wrong on this page</h2>
         <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
           {error.message || "An unexpected error occurred."}
         </p>

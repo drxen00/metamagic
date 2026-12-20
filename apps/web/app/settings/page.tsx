@@ -72,7 +72,7 @@ export default function SettingsPage() {
   return (
     <main>
       <Topbar title="Settings" />
-      <div className="max-w-2xl space-y-6 p-4 md:p-6">
+      <div className="max-w-2xl space-y-6 p-4 md:p-8">
         {connection?.connected && (
           <Card className="border-success/30">
             <CardContent className="flex items-center justify-between gap-4 p-5">
@@ -81,7 +81,7 @@ export default function SettingsPage() {
                   <Server className="h-5 w-5 text-success" />
                 </div>
                 <div>
-                  <p className="font-semibold">{connection.server?.name ?? "Plex Server"}</p>
+                  <p className="font-medium">{connection.server?.name ?? "Plex Server"}</p>
                   <p className="text-xs text-muted-foreground">
                     {connection.url} · v{connection.server?.version}
                   </p>
@@ -252,7 +252,7 @@ function IntegrationsCard() {
       <CardHeader>
         <CardTitle>Integrations</CardTitle>
         <CardDescription>
-          Keys are encrypted at rest. A free TMDb API key unlocks the TMDb tab in the poster
+          Keys are encrypted at rest. A free TMDb API key turns on the TMDb tab in the poster
           picker —{" "}
           <a
             href="https://www.themoviedb.org/settings/api"

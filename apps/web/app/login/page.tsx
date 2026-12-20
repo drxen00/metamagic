@@ -44,22 +44,21 @@ export default function LoginPage() {
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-background p-4">
       <div className="w-full max-w-sm space-y-6">
-        <div className="flex flex-col items-center gap-3">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.svg" alt="" className="h-16 w-auto" />
-          <span className="gradient-text text-2xl font-bold tracking-tight">MetaMagic</span>
+        <div className="flex items-center justify-center gap-2.5">
+          <span aria-hidden className="logo-mark h-7 w-8" />
+          <span className="text-xl font-medium">MetaMagic</span>
         </div>
 
         {isLoading ? (
           <Skeleton className="h-64" />
         ) : (
-          <Card className="glass shadow-primary-glow">
+          <Card className="shadow-[0_24px_64px_-24px_rgba(0,0,0,0.6)]">
             <CardHeader>
               <CardTitle>{setupMode ? "Create your admin account" : "Sign in"}</CardTitle>
               <CardDescription>
                 {setupMode
-                  ? "First run — choose the credentials you'll use to access MetaMagic."
-                  : "Enter your MetaMagic credentials."}
+                  ? "First run. Choose the username and password you'll sign in with"
+                  : "Posters, collections and overlays for your Plex library"}
               </CardDescription>
             </CardHeader>
             <CardContent>

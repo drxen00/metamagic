@@ -153,7 +153,7 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
             <div className="absolute inset-0 bg-gradient-to-t from-card via-card/60 to-transparent" />
             <button
               onClick={() => setPickerKind("art")}
-              className="absolute right-12 top-4 inline-flex items-center gap-1.5 rounded-md border border-border/60 bg-background/70 px-2.5 py-1.5 text-xs text-muted-foreground backdrop-blur transition-colors hover:border-primary/60 hover:text-foreground"
+              className="absolute right-12 top-4 inline-flex items-center gap-1.5 rounded-md border border-border/60 bg-background/85 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-primary/60 hover:text-foreground"
             >
               <ImageIcon className="h-3.5 w-3.5" /> Change background
             </button>
@@ -198,16 +198,16 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
                   <Input
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
-                    className="text-lg font-bold"
+                    className="text-lg font-medium"
                   />
                 ) : (
-                  <h2 className="text-xl font-bold leading-tight">{item.title}</h2>
+                  <h2 className="text-xl font-medium leading-tight">{item.title}</h2>
                 )}
                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
                   {item.year && <Badge variant="secondary">{item.year}</Badge>}
                   {item.contentRating && <Badge variant="outline">{item.contentRating}</Badge>}
                   {item.videoResolution && (
-                    <Badge variant="outline" className="uppercase">
+                    <Badge variant="outline">
                       {item.videoResolution}
                     </Badge>
                   )}
@@ -299,7 +299,7 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
 
             {item.type === "show" && seasons && seasons.length > 0 && (
               <div className="space-y-2 pt-2">
-                <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+                <h3 className="text-sm font-medium text-muted-foreground">
                   Season posters
                 </h3>
                 <div className="flex gap-3 overflow-x-auto pb-2">
@@ -310,7 +310,7 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
                       className="group/season w-20 shrink-0 text-left"
                       title={`Change poster — ${season.title}`}
                     >
-                      <div className="relative aspect-[2/3] overflow-hidden rounded-md border border-border/60 bg-secondary/40 transition-all group-hover/season:border-primary/60 group-hover/season:shadow-primary-glow">
+                      <div className="relative aspect-[2/3] overflow-hidden rounded-md border border-border/60 bg-secondary/40 transition-colors group-hover/season:border-foreground/25">
                         {season.thumb ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img
@@ -338,7 +338,7 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
             {item.type === "show" && completeness && completeness.missing.length > 0 && (
               <div className="space-y-2 rounded-lg border border-warning/40 bg-warning/5 p-3">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold uppercase tracking-wide text-warning">
+                  <h3 className="text-sm font-medium text-warning">
                     Missing {completeness.missing.length === 1 ? "season" : "seasons"}
                   </h3>
                   {completeness.sonarrConfigured && completeness.tvdbId && (
@@ -364,7 +364,7 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
 
             <div className="space-y-2 pt-2">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+                <h3 className="text-sm font-medium text-muted-foreground">
                   Collections
                 </h3>
                 <Button variant="outline" size="sm" onClick={() => setAddOpen(true)}>
@@ -474,7 +474,7 @@ function TagEditor({
 
   return (
     <div className="space-y-2">
-      <h3 className="flex items-center gap-1.5 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+      <h3 className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
         {icon}
         {heading}
       </h3>

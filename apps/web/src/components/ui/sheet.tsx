@@ -31,7 +31,7 @@ export function Sheet({ open, onClose, children, className }: SheetProps) {
       >
       <div
         className={cn(
-          "absolute inset-0 bg-black/60 backdrop-blur-sm transition-opacity duration-300",
+          "absolute inset-0 bg-black/60 transition-opacity duration-300",
           open ? "opacity-100" : "opacity-0",
         )}
         onClick={onClose}
@@ -39,15 +39,15 @@ export function Sheet({ open, onClose, children, className }: SheetProps) {
       />
       <div
         className={cn(
-          "absolute inset-y-0 right-0 w-full max-w-lg overflow-y-auto bg-card shadow-[-8px_0_40px_rgba(0,0,0,0.45)]",
-          "transition-transform duration-300 ease-out",
+          "absolute inset-y-0 right-0 w-full max-w-lg overflow-y-auto border-l border-border bg-card shadow-[-8px_0_32px_rgba(0,0,0,0.3)]",
+          "transition-transform duration-300 ease-[var(--ease)]",
           open ? "translate-x-0" : "translate-x-full",
           className,
         )}
       >
         <button
           onClick={onClose}
-          className="absolute right-4 top-4 z-10 rounded-md bg-background/60 p-1.5 text-muted-foreground backdrop-blur hover:text-foreground"
+          className="absolute right-4 top-4 z-10 rounded-lg bg-background/80 p-1.5 text-muted-foreground transition-colors hover:text-foreground"
           aria-label="Close"
         >
           <X className="h-4 w-4" />

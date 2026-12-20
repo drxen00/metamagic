@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Download, ExternalLink, Images, Pencil, Plus, Search, Shuffle, Sparkles, SquareStack, Trash2, X } from "lucide-react";
+import { Check, Download, ExternalLink, Images, ImagePlus, Pencil, Plus, Search, Shuffle, SquareStack, Trash2, X } from "lucide-react";
 import type {
   ArrSettings,
   CollectionCompleteness,
@@ -207,7 +207,7 @@ export default function CollectionsPage() {
           </Button>
         }
       />
-      <div className="space-y-6 p-4 pb-24 md:p-6 md:pb-24">
+      <div className="space-y-6 p-4 pb-24 md:p-8 md:pb-24">
         <DiscoverPanel />
 
         {isLoading ? (
@@ -242,10 +242,10 @@ export default function CollectionsPage() {
                   >
                     <div
                       className={cn(
-                        "aspect-[2/3] overflow-hidden rounded-lg border bg-secondary/40 transition-all",
+                        "aspect-[2/3] overflow-hidden rounded-lg border bg-secondary/40 shadow-[0_8px_20px_-10px_rgba(0,0,0,0.55)] transition-colors",
                         isSelected
                           ? "border-primary ring-2 ring-primary"
-                          : "border-border/60 group-hover:border-primary/50 group-hover:shadow-primary-glow",
+                          : "border-border/60 group-hover:border-foreground/25",
                       )}
                     >
                       {c.thumb ? (
@@ -255,8 +255,7 @@ export default function CollectionsPage() {
                           alt=""
                           loading="lazy"
                           className={cn(
-                            "h-full w-full object-cover transition-transform duration-200",
-                            !selectionMode && "group-hover:scale-[1.03]",
+                            "h-full w-full object-cover transition-opacity",
                             isSelected && "opacity-80",
                           )}
                         />
@@ -267,8 +266,8 @@ export default function CollectionsPage() {
                       )}
                     </div>
                     <div className="mt-2 px-0.5">
-                      <p className="truncate font-medium leading-tight">{c.title}</p>
-                      <p className="text-xs text-muted-foreground">
+                      <p className="truncate leading-tight">{c.title}</p>
+                      <p className="mt-0.5 font-mono text-xs tabular-nums text-muted-foreground">
                         {c.childCount} item{c.childCount === 1 ? "" : "s"}
                         {c.sectionTitle ? ` · ${c.sectionTitle}` : ""}
                       </p>
@@ -278,10 +277,10 @@ export default function CollectionsPage() {
                     onClick={() => toggleSelect(c.ratingKey)}
                     aria-label={isSelected ? "Deselect" : "Select"}
                     className={cn(
-                      "absolute left-2 top-2 flex h-6 w-6 items-center justify-center rounded-full border transition-all",
+                      "absolute left-2 top-2 flex h-6 w-6 items-center justify-center rounded-full border transition-[background-color,border-color,opacity]",
                       isSelected
                         ? "border-primary bg-primary text-primary-foreground"
-                        : "border-white/50 bg-black/50 text-transparent opacity-0 backdrop-blur group-hover:opacity-100 [@media(hover:none)]:opacity-100",
+                        : "border-white/50 bg-black/50 text-transparent opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100",
                       selectionMode && "opacity-100",
                     )}
                   >
@@ -295,7 +294,7 @@ export default function CollectionsPage() {
       </div>
 
       {selected.size > 0 && (
-        <div className="fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] left-1/2 z-50 flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full sm:gap-3 border border-border bg-popover/90 py-2 pl-5 pr-2 shadow-xl backdrop-blur-xl">
+        <div className="fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] left-1/2 z-50 flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-xl sm:gap-3 border border-border bg-popover py-2 pl-4 pr-2 shadow-[0_12px_32px_rgba(0,0,0,0.35)]">
           <span className="text-sm font-medium">{selected.size} selected</span>
           <Button size="sm" variant="destructive" onClick={() => setConfirmMassDelete(true)}>
             <Trash2 className="h-4 w-4" /> Delete
@@ -341,7 +340,7 @@ export default function CollectionsPage() {
                 {editing ? (
                   <Input value={title} onChange={(e) => setTitle(e.target.value)} />
                 ) : (
-                  <h2 className="text-xl font-bold">{open.title}</h2>
+                  <h2 className="text-xl font-medium">{open.title}</h2>
                 )}
                 <div className="mt-1.5 flex flex-wrap items-center gap-2">
                   <Badge variant="secondary">
@@ -379,7 +378,7 @@ export default function CollectionsPage() {
                         <Pencil className="h-3.5 w-3.5" /> Edit
                       </Button>
                       <Button size="sm" variant="outline" onClick={() => setGenOpen(true)}>
-                        <Sparkles className="h-3.5 w-3.5" /> Generate poster
+                        <ImagePlus className="h-3.5 w-3.5" /> Generate poster
                       </Button>
                       <Button
                         size="sm"
@@ -413,13 +412,13 @@ export default function CollectionsPage() {
 
             {/* Add items */}
             <div className="space-y-2 pt-2">
-              <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+              <h3 className="text-sm font-medium text-muted-foreground">
                 Add items
               </h3>
               <div className="relative">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
-                  placeholder="Search this library…"
+                  placeholder="Search this library"
                   value={addSearch}
                   onChange={(e) => setAddSearch(e.target.value)}
                   className="pl-9"
@@ -465,7 +464,7 @@ export default function CollectionsPage() {
             {completeness && (
               <div className="space-y-2 pt-2">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+                  <h3 className="text-sm font-medium text-muted-foreground">
                     Missing from this collection
                   </h3>
                   <button
@@ -505,9 +504,9 @@ export default function CollectionsPage() {
                     <button
                       onClick={() => setHideUnreleased((v) => !v)}
                       className={cn(
-                        "rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors",
+                        "rounded-lg border px-2.5 py-0.5 text-xs transition-colors",
                         hideUnreleased
-                          ? "border-primary bg-primary/15 text-primary"
+                          ? "border-primary/60 bg-primary/10 text-foreground"
                           : "border-border text-muted-foreground hover:text-foreground",
                       )}
                     >
@@ -516,9 +515,9 @@ export default function CollectionsPage() {
                     <button
                       onClick={() => setHideNotInLibrary((v) => !v)}
                       className={cn(
-                        "rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors",
+                        "rounded-lg border px-2.5 py-0.5 text-xs transition-colors",
                         hideNotInLibrary
-                          ? "border-primary bg-primary/15 text-primary"
+                          ? "border-primary/60 bg-primary/10 text-foreground"
                           : "border-border text-muted-foreground hover:text-foreground",
                       )}
                     >
@@ -611,7 +610,7 @@ export default function CollectionsPage() {
                   <div key={item.ratingKey} className="group relative">
                     <button
                       onClick={() => setOpenItem(item.ratingKey)}
-                      className="block w-full overflow-hidden rounded-md border border-border/60 bg-secondary/40 transition-all hover:border-primary/50"
+                      className="block w-full overflow-hidden rounded-md border border-border/60 bg-secondary/40 transition-colors hover:border-primary/50"
                     >
                       <div className="aspect-[2/3]">
                         {item.thumb && (
@@ -629,7 +628,7 @@ export default function CollectionsPage() {
                       aria-label={`Remove ${item.title}`}
                       disabled={removeItem.isPending}
                       onClick={() => removeItem.mutate(item.ratingKey)}
-                      className="absolute right-1.5 top-1.5 rounded-full bg-black/60 p-1 text-white/80 opacity-0 backdrop-blur transition-opacity hover:bg-destructive hover:text-white group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+                      className="absolute right-1.5 top-1.5 rounded-full bg-black/70 p-1 text-white/80 opacity-0 transition-opacity hover:bg-destructive hover:text-white group-hover:opacity-100 [@media(hover:none)]:opacity-100"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -818,7 +817,7 @@ function LinkCollectionDialog({
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             autoFocus
-            placeholder="Search TMDb collections…"
+            placeholder="Search TMDb"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             className="pl-9"
@@ -979,9 +978,9 @@ function GeneratePosterDialog({
 
   const chip = (active: boolean) =>
     cn(
-      "rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-40",
+      "rounded-lg border px-2.5 py-1 text-xs transition-colors disabled:opacity-40",
       active
-        ? "border-primary bg-primary/15 text-primary"
+        ? "border-primary/60 bg-primary/10 text-foreground"
         : "border-border text-muted-foreground hover:text-foreground",
     );
 
@@ -1044,7 +1043,7 @@ function GeneratePosterDialog({
                       onClick={() => pickSource(m.ratingKey)}
                       title={`Use ${m.title}'s artwork`}
                       className={cn(
-                        "relative h-20 w-[3.4rem] shrink-0 overflow-hidden rounded border transition-all",
+                        "relative h-20 w-[3.4rem] shrink-0 overflow-hidden rounded border transition-colors",
                         source === m.ratingKey
                           ? "border-primary ring-2 ring-primary"
                           : "border-border/60 hover:border-primary/60",
@@ -1081,7 +1080,7 @@ function GeneratePosterDialog({
               Regenerate
             </Button>
             <Button loading={applying} disabled={!src || loading} onClick={apply}>
-              <Sparkles className="h-4 w-4" /> Apply to collection
+              <Check className="h-4 w-4" /> Apply to collection
             </Button>
           </div>
         </div>
@@ -1191,9 +1190,9 @@ function NewCollectionDialog({
                 key={s.id}
                 onClick={() => setSectionId(s.id)}
                 className={cn(
-                  "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                  "rounded-lg border px-3 py-1 text-xs transition-colors",
                   s.id === sectionId
-                    ? "border-primary bg-primary/15 text-primary"
+                    ? "border-primary/60 bg-primary/10 text-foreground"
                     : "border-border text-muted-foreground hover:text-foreground",
                 )}
               >
@@ -1209,7 +1208,7 @@ function NewCollectionDialog({
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               id="nc-search"
-              placeholder="Search this library…"
+              placeholder="Search this library"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="pl-9"

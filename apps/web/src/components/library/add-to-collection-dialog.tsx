@@ -74,7 +74,7 @@ export function AddToCollectionDialog({
       <div className="space-y-4">
         <div className="flex gap-2">
           <Input
-            placeholder="New collection name…"
+            placeholder="New collection name"
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && newName.trim() && createNew.mutate()}
@@ -91,7 +91,7 @@ export function AddToCollectionDialog({
 
         {collections && collections.length > 0 && (
           <div className="space-y-1">
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               Or pick an existing collection
             </p>
             <div className="max-h-64 space-y-1 overflow-y-auto pr-1">
