@@ -50,9 +50,17 @@ export function Sidebar() {
   // The icon-only layout only makes sense docked; the phone drawer is always full.
   const collapsed = collapsedPref && desktop;
 
+  // The active highlight only slides once the first position is painted,
+  // so a page load doesn't show it travelling from the top.
+  const [slide, setSlide] = React.useState(false);
   React.useEffect(() => {
     setCollapsedPref(document.documentElement.dataset.sidebar === "collapsed");
+    const id = requestAnimationFrame(() => setSlide(true));
+    return () => cancelAnimationFrame(id);
   }, []);
+  const activeIndex = NAV.findIndex(({ href }) =>
+    href === "/" ? pathname === "/" : pathname.startsWith(href),
+  );
 
   // Close the drawer after navigating, and if the screen grows past phone size.
   React.useEffect(() => setOpen(false), [pathname, setOpen]);
@@ -140,8 +148,9 @@ export function Sidebar() {
 
         <nav
           className={cn(
-            "flex-1 space-y-0.5 overflow-y-auto overflow-x-hidden pt-2",
-            collapsed ? "px-3" : "px-3",
+            "relative flex-1 space-y-0.5 overflow-y-auto overflow-x-hidden px-3 pt-2",
+            // Row height, shared by the links and the sliding highlight.
+            collapsed ? "[--row:36px]" : "[--row:44px] md:[--row:36px]",
           )}
         >
           {NAV.map(({ href, label, icon: Icon }) => {
@@ -153,17 +162,17 @@ export function Sidebar() {
                 title={collapsed ? label : undefined}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "group flex items-center gap-2.5 rounded-lg transition-colors",
+                  "group relative z-10 flex items-center gap-2.5 rounded-lg transition-colors",
                   // Bigger tap targets in the phone drawer.
                   collapsed ? "h-9 justify-center px-0 text-sm" : "h-11 px-3 text-[15px] md:h-9 md:px-2.5 md:text-sm",
                   active
-                    ? "bg-sidebar-accent text-sidebar-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
-                    : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground",
+                    ? "text-sidebar-foreground"
+                    : "text-muted-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-foreground",
                 )}
               >
                 <Icon
                   className={cn(
-                    "h-[18px] w-[18px] shrink-0 md:h-4 md:w-4",
+                    "h-[18px] w-[18px] shrink-0 transition-colors duration-300 md:h-4 md:w-4",
                     active && "text-sidebar-primary",
                   )}
                 />
@@ -171,6 +180,15 @@ export function Sidebar() {
               </Link>
             );
           })}
+          <span
+            aria-hidden
+            className={cn(
+              "absolute inset-x-3 top-2 h-[var(--row)] rounded-lg bg-sidebar-accent shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]",
+              slide && "transition-[transform,opacity] duration-500 ease-[var(--spring)]",
+              activeIndex < 0 && "opacity-0",
+            )}
+            style={{ transform: `translateY(calc(${Math.max(activeIndex, 0)} * (var(--row) + 2px)))` }}
+          />
         </nav>
 
         <div

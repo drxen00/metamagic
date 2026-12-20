@@ -90,6 +90,9 @@
     --sidebar-border: 240 3% 13%;
     --radius: 0.625rem;
     --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    /* A gently under-damped spring (~4% overshoot): things settle into place
+       instead of stopping on a fixed curve. */
+    --spring: linear(0, 0.049, 0.166, 0.314, 0.467, 0.609, 0.732, 0.831, 0.907, 0.962, 1, 1.022, 1.034, 1.038, 1.037, 1.033, 1.028, 1.022, 1.016, 1.011, 1.007, 1.004, 1.002, 1, 1);
   }
 
   /* Accent options. Unknown ids (themes from older versions) fall back to the default. */
@@ -176,6 +179,37 @@
     stroke-width: 1.75;
   }
 
+  /* Icons that point somewhere show it on hover: arrows lean in the direction
+     they go, "add" turns a quarter, refresh turns once. */
+  svg.lucide-arrow-right,
+  svg.lucide-chevron-right,
+  svg.lucide-external-link,
+  svg.lucide-plus,
+  svg.lucide-rotate-cw,
+  svg.lucide-refresh-cw {
+    transition: transform 0.45s var(--spring);
+  }
+  :is(a, button):hover > svg.lucide-arrow-right,
+  :is(a, button):hover > svg.lucide-chevron-right {
+    transform: translateX(2px);
+  }
+  :is(a, button):hover > svg.lucide-external-link {
+    transform: translate(1px, -1px);
+  }
+  :is(a, button):hover > svg.lucide-plus {
+    transform: rotate(90deg);
+  }
+  :is(a, button):hover > :is(svg.lucide-rotate-cw, svg.lucide-refresh-cw) {
+    transform: rotate(180deg);
+  }
+
+  /* Theme switches crossfade instead of snapping (View Transitions). */
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 0.35s;
+    animation-timing-function: var(--ease);
+  }
+
   *:focus-visible {
     outline: 2px solid hsl(var(--ring));
     outline-offset: 2px;
@@ -247,11 +281,78 @@
     animation: fade-in 0.2s var(--ease) both;
   }
 
+  /* Text arrives: a short rise that comes into focus. */
+  @keyframes rise-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+      filter: blur(4px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+      filter: none;
+    }
+  }
+  .animate-rise-in {
+    animation: rise-in 0.55s var(--spring) both;
+  }
+  /* Children enter one after another, at most six steps. */
+  .stagger > * {
+    animation: rise-in 0.55s var(--spring) both;
+  }
+  .stagger > :nth-child(2) { animation-delay: 50ms; }
+  .stagger > :nth-child(3) { animation-delay: 100ms; }
+  .stagger > :nth-child(4) { animation-delay: 150ms; }
+  .stagger > :nth-child(5) { animation-delay: 200ms; }
+  .stagger > :nth-child(n + 6) { animation-delay: 250ms; }
+
+  /* Dashboard poster fan: cards deal out from a stack to their slot (--to). */
+  @keyframes fan-out {
+    from {
+      opacity: 0;
+      transform: translateX(-50%) translateY(20px) scale(0.94);
+    }
+    to {
+      opacity: 1;
+      transform: var(--to);
+    }
+  }
+  .animate-fan-out {
+    animation: fan-out 0.8s var(--spring) both;
+  }
+  /* Bars fill from the left (transform, not width). */
+  @keyframes grow-x {
+    from {
+      transform: scaleX(0);
+    }
+  }
+  .animate-grow-x {
+    transform-origin: left;
+    animation: grow-x 0.9s var(--ease) both;
+  }
+
+  /* Floating control layer (sticky bars over scrolling content). */
+  .glass-bar {
+    background-color: hsl(var(--background) / 0.72);
+    backdrop-filter: blur(16px) saturate(160%);
+    -webkit-backdrop-filter: blur(16px) saturate(160%);
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    .glass-bar {
+      background-color: hsl(var(--background));
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
-    .animate-fade-in-up,
-    .animate-zoom-in,
-    .animate-fade-in {
-      animation: none;
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-delay: 0ms !important;
+      transition-duration: 0.01ms !important;
     }
   }
 }

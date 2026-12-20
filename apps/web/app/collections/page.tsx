@@ -242,7 +242,7 @@ export default function CollectionsPage() {
                   >
                     <div
                       className={cn(
-                        "aspect-[2/3] overflow-hidden rounded-lg border bg-secondary/40 shadow-[0_8px_20px_-10px_rgba(0,0,0,0.55)] transition-colors",
+                        "aspect-[2/3] overflow-hidden rounded-lg border bg-secondary/40 shadow-[0_8px_20px_-10px_rgba(0,0,0,0.55)] transition-[border-color,box-shadow] duration-300 hover:shadow-[0_16px_32px_-12px_rgba(0,0,0,0.7)]",
                         isSelected
                           ? "border-primary ring-2 ring-primary"
                           : "border-border/60 group-hover:border-foreground/25",
@@ -277,9 +277,9 @@ export default function CollectionsPage() {
                     onClick={() => toggleSelect(c.ratingKey)}
                     aria-label={isSelected ? "Deselect" : "Select"}
                     className={cn(
-                      "absolute left-2 top-2 flex h-6 w-6 items-center justify-center rounded-full border transition-[background-color,border-color,opacity]",
+                      "absolute left-2 top-2 flex h-6 w-6 items-center justify-center rounded-full border transition-[background-color,border-color,opacity,transform] duration-300 ease-[var(--spring)]",
                       isSelected
-                        ? "border-primary bg-primary text-primary-foreground"
+                        ? "scale-110 border-primary bg-primary text-primary-foreground"
                         : "border-white/50 bg-black/50 text-transparent opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100",
                       selectionMode && "opacity-100",
                     )}
@@ -294,7 +294,7 @@ export default function CollectionsPage() {
       </div>
 
       {selected.size > 0 && (
-        <div className="fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] left-1/2 z-50 flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-xl sm:gap-3 border border-border bg-popover py-2 pl-4 pr-2 shadow-[0_12px_32px_rgba(0,0,0,0.35)]">
+        <div className="animate-rise-in fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] left-1/2 z-50 flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 items-center gap-2 whitespace-nowrap glass-bar rounded-xl sm:gap-3 border border-border py-2 pl-4 pr-2 shadow-[0_12px_32px_rgba(0,0,0,0.35)]">
           <span className="text-sm font-medium">{selected.size} selected</span>
           <Button size="sm" variant="destructive" onClick={() => setConfirmMassDelete(true)}>
             <Trash2 className="h-4 w-4" /> Delete

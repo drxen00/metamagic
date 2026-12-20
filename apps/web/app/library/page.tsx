@@ -158,7 +158,7 @@ function LibraryPageInner() {
                   key={s.id}
                   onClick={() => router.replace(`/library?section=${s.id}`)}
                   className={cn(
-                    "h-8 rounded-lg px-3.5 text-sm transition-colors",
+                    "h-8 rounded-lg px-3.5 text-sm transition-[background-color,color,transform] duration-300 ease-[var(--spring)] active:scale-[0.97] active:duration-75",
                     s.id === sectionId
                       ? "bg-secondary text-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
                       : "text-muted-foreground hover:text-foreground",
@@ -198,7 +198,7 @@ function LibraryPageInner() {
               <button
                 onClick={() => setUnwatched((v) => !v)}
                 className={cn(
-                  "h-9 rounded-lg border px-3 text-sm transition-colors",
+                  "h-9 rounded-lg border px-3 text-sm transition-[background-color,border-color,color,transform] duration-300 ease-[var(--spring)] active:scale-[0.97] active:duration-75",
                   unwatched
                     ? "border-primary/60 bg-primary/10 text-foreground"
                     : "border-border text-muted-foreground hover:text-foreground",
@@ -210,7 +210,7 @@ function LibraryPageInner() {
                 onClick={() => setRecent((v) => !v)}
                 title={`Added in the last ${RECENT_DAYS} days — handy for spotting titles that may still need a custom poster`}
                 className={cn(
-                  "h-9 rounded-lg border px-3 text-sm transition-colors",
+                  "h-9 rounded-lg border px-3 text-sm transition-[background-color,border-color,color,transform] duration-300 ease-[var(--spring)] active:scale-[0.97] active:duration-75",
                   recent
                     ? "border-primary/60 bg-primary/10 text-foreground"
                     : "border-border text-muted-foreground hover:text-foreground",
@@ -265,7 +265,7 @@ function LibraryPageInner() {
 
       {/* Bulk action bar */}
       {selected.size > 0 && sectionId && (
-        <div className="fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] left-1/2 z-50 flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-xl sm:gap-3 border border-border bg-popover py-2 pl-4 pr-2 shadow-[0_12px_32px_rgba(0,0,0,0.35)]">
+        <div className="animate-rise-in fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] left-1/2 z-50 flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 items-center gap-2 whitespace-nowrap glass-bar rounded-xl sm:gap-3 border border-border py-2 pl-4 pr-2 shadow-[0_12px_32px_rgba(0,0,0,0.35)]">
           <span className="text-sm font-medium">
             {selected.size} selected
           </span>

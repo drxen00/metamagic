@@ -6,6 +6,7 @@ import { ArrowRight, Plug } from "lucide-react";
 import type { DashboardData, LibrarySection, MediaItem, PagedResult } from "@metamagic/shared";
 import { api } from "@/lib/api";
 import { imageUrl } from "@/lib/utils";
+import { useCountUp } from "@/lib/use-count-up";
 import { Topbar } from "@/components/shell/topbar";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -69,13 +70,13 @@ function RecentlyAdded({ section }: { section?: LibrarySection }) {
   });
 
   const posters = (latest?.items ?? []).filter((i) => i.thumb);
-  const count = recent?.totalSize;
+  const count = useCountUp(recent?.totalSize);
 
   return (
     <Card className="overflow-hidden lg:col-span-2">
       <div className="grid h-full gap-8 p-6 md:grid-cols-[minmax(0,1fr)_auto] md:p-8">
         <div className="flex min-w-0 flex-col justify-between gap-8">
-          <div>
+          <div className="stagger">
             <p className="text-sm text-muted-foreground">
               Added in the last {RECENT_DAYS} days
             </p>
@@ -86,7 +87,7 @@ function RecentlyAdded({ section }: { section?: LibrarySection }) {
               {section ? `${section.title} · ${section.count ?? 0} total` : "No movie library"}
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="animate-rise-in flex flex-wrap gap-2 [animation-delay:200ms]">
             {section && (
               <Link href={`/library?section=${section.id}&new=1`}>
                 <Button>
@@ -122,16 +123,20 @@ function PosterFan({ items }: { items: MediaItem[] }) {
     <div className="relative h-[180px] w-full max-w-[340px] [--spread:34px] md:h-[230px] md:w-[340px] md:[--spread:52px]">
       {items.map((it, i) => {
         const off = FAN_SLOTS[i] ?? 0;
+        const to = `translateX(calc(-50% + ${off} * var(--spread))) rotate(${off * 6}deg) translateY(${Math.abs(off) * 6}px)`;
         return (
           // eslint-disable-next-line @next/next/no-img-element
           <img
             key={it.ratingKey}
             src={imageUrl(it.thumb, 240, 360)}
             alt={it.title}
-            className="absolute bottom-2 left-1/2 aspect-[2/3] w-[92px] origin-bottom rounded-lg border border-white/10 object-cover shadow-[0_18px_36px_-14px_rgba(0,0,0,0.75)] md:w-[120px]"
+            className="animate-fan-out absolute bottom-2 left-1/2 aspect-[2/3] w-[92px] origin-bottom rounded-lg border border-white/10 object-cover shadow-[0_18px_36px_-14px_rgba(0,0,0,0.75)] md:w-[120px]"
             style={{
-              transform: `translateX(calc(-50% + ${off} * var(--spread))) rotate(${off * 6}deg) translateY(${Math.abs(off) * 6}px)`,
+              ["--to" as string]: to,
+              transform: to,
               zIndex: 10 - Math.abs(off),
+              // Front card lands first, the rest deal out behind it.
+              animationDelay: `${150 + i * 70}ms`,
             }}
           />
         );
@@ -163,12 +168,12 @@ function ServerCard({ data }: { data: DashboardData }) {
                   {s.title}
                 </span>
                 <span className="font-mono text-xs tabular-nums text-muted-foreground">
-                  {(s.count ?? 0).toLocaleString()}
+                  <CountUp value={s.count ?? 0} />
                 </span>
               </div>
               <div className="mt-2 h-1 overflow-hidden rounded-full bg-secondary">
                 <div
-                  className="h-full rounded-full bg-foreground/35 transition-colors group-hover:bg-foreground/60"
+                  className="animate-grow-x h-full rounded-full bg-foreground/35 transition-colors group-hover:bg-foreground/60"
                   style={{ width: `${((s.count ?? 0) / max) * 100}%` }}
                 />
               </div>
@@ -184,9 +189,13 @@ function ServerCard({ data }: { data: DashboardData }) {
       >
         <span>Collections</span>
         <span className="font-mono text-xs tabular-nums text-muted-foreground">
-          {data.collectionCount.toLocaleString()}
+          <CountUp value={data.collectionCount} />
         </span>
       </Link>
     </Card>
   );
+}
+
+function CountUp({ value }: { value: number }) {
+  return <>{(useCountUp(value) ?? 0).toLocaleString()}</>;
 }
