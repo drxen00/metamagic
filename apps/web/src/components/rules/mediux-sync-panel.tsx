@@ -11,7 +11,6 @@ import {
   Plus,
   RotateCw,
   Settings,
-  Sparkles,
   Trash2,
   Tv,
   X,
@@ -190,7 +189,7 @@ export function MediuxSyncPanel() {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <CardTitle className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-primary" /> MediUX Auto-Sync
+                <RotateCw className="h-4 w-4 text-muted-foreground" /> MediUX auto-sync
               </CardTitle>
               <CardDescription className="mt-1 max-w-2xl">
                 When you apply a MediUX set to a collection or show, MetaMagic remembers it. Turn this
@@ -222,7 +221,7 @@ export function MediuxSyncPanel() {
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-            <span className={cn("inline-flex h-2 w-2 shrink-0 rounded-full", enabled ? "animate-pulse bg-success" : "bg-muted-foreground/40")} />
+            <span className={cn("inline-flex h-2 w-2 shrink-0 rounded-full", enabled ? "bg-success" : "bg-muted-foreground/40")} />
             <span className="text-muted-foreground">{statusLine}</span>
           </div>
 

@@ -68,7 +68,7 @@ function ArrKindCard({ kind, label, icon: Icon }: { kind: Kind; label: string; i
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <Icon className="h-4 w-4 text-primary" /> {label}
+          <Icon className="h-4 w-4 text-muted-foreground" /> {label}
           {configured && <Badge variant="success">connected</Badge>}
         </CardTitle>
         <CardDescription>

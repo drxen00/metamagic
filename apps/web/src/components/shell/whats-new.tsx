@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { usePathname } from "next/navigation";
-import { Check, Plus, Sparkles, Wrench } from "lucide-react";
+import { Check, Plus, Wrench } from "lucide-react";
 import { CHANGELOG, CURRENT_VERSION, type ChangelogEntry } from "@/lib/changelog";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -47,13 +47,10 @@ export function WhatsNew() {
   return (
     <Dialog open onClose={dismiss} title="" className="max-w-lg">
       <div className="space-y-5">
-        <div className="flex items-center gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
-            <Sparkles className="h-5 w-5" />
-          </span>
+        <div>
           <div>
-            <h2 className="text-lg font-bold tracking-tight">What&apos;s new</h2>
-            <p className="text-xs text-muted-foreground">
+            <h2 className="text-lg font-medium">What&apos;s new</h2>
+            <p className="mt-1 font-mono text-xs text-muted-foreground">
               MetaMagic {CURRENT_VERSION} · thanks for updating
             </p>
           </div>
@@ -63,7 +60,7 @@ export function WhatsNew() {
           {entries.map((entry) => (
             <div key={entry.version} className="space-y-3">
               <div className="flex items-baseline justify-between gap-2">
-                <h3 className="font-semibold">{entry.title}</h3>
+                <h3 className="font-medium">{entry.title}</h3>
                 <span className="shrink-0 text-xs text-muted-foreground">v{entry.version}</span>
               </div>
               {entry.added && entry.added.length > 0 && (
@@ -80,7 +77,7 @@ export function WhatsNew() {
                 <ul className="space-y-1.5">
                   {entry.fixed.map((line, i) => (
                     <li key={i} className="flex gap-2 text-sm">
-                      <Wrench className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+                      <Wrench className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                       <span className="text-muted-foreground">{line}</span>
                     </li>
                   ))}

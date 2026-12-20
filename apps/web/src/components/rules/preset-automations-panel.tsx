@@ -12,7 +12,7 @@ import {
   RotateCw,
   Search,
   Settings,
-  Sparkles,
+  Lightbulb,
   Trash2,
   UserRound,
 } from "lucide-react";
@@ -122,7 +122,7 @@ export function PresetAutomations() {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <CardTitle className="flex items-center gap-2">
-                <FolderPlus className="h-4 w-4 text-primary" /> Auto-create franchise collections
+                <FolderPlus className="h-4 w-4 text-muted-foreground" /> Auto-create franchise collections
               </CardTitle>
               <CardDescription className="mt-1 max-w-2xl">
                 As new movies arrive, automatically create a Plex collection for any TMDb franchise
@@ -178,7 +178,7 @@ export function PresetAutomations() {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <CardTitle className="flex items-center gap-2">
-                <Layers className="h-4 w-4 text-primary" /> Auto-add new movies to existing collections
+                <Layers className="h-4 w-4 text-muted-foreground" /> Auto-add new movies to existing collections
               </CardTitle>
               <CardDescription className="mt-1 max-w-2xl">
                 When a movie that belongs to a collection you already have shows up in Plex, add it
@@ -318,7 +318,7 @@ function StudioCard() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <CardTitle className="flex items-center gap-2">
-              <Building2 className="h-4 w-4 text-primary" /> Studio collections
+              <Building2 className="h-4 w-4 text-muted-foreground" /> Studio collections
             </CardTitle>
             <CardDescription className="mt-1 max-w-2xl">
               Keep a collection of everything you own from a studio — e.g. DreamWorks, A24, Pixar.
@@ -377,7 +377,7 @@ function StudioCard() {
                           <span className="flex items-center gap-1.5">
                             <span className="truncate font-medium">{c.name}</span>
                             {c.originCountry && (
-                              <span className="shrink-0 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                              <span className="shrink-0 font-mono text-xs text-muted-foreground">
                                 {c.originCountry}
                               </span>
                             )}
@@ -399,7 +399,7 @@ function StudioCard() {
                           )}
                         </span>
                         {added ? (
-                          <span className="shrink-0 text-[10px] font-medium uppercase text-muted-foreground">
+                          <span className="shrink-0 font-mono text-xs text-muted-foreground">
                             added
                           </span>
                         ) : (
@@ -581,7 +581,7 @@ function ActorCard() {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <CardTitle className="flex items-center gap-2">
-                <UserRound className="h-4 w-4 text-primary" /> Actor collections
+                <UserRound className="h-4 w-4 text-muted-foreground" /> Actor collections
               </CardTitle>
               <CardDescription className="mt-1 max-w-2xl">
                 Keep a collection of the movies you own where an actor plays a main character —
@@ -592,7 +592,7 @@ function ActorCard() {
             <div className="flex items-center gap-1.5">
               {suggestions.length > 0 && !show && (
                 <Button size="sm" variant="ghost" onClick={() => setShow(true)}>
-                  <Sparkles className="h-3.5 w-3.5 text-primary" /> {suggestions.length} suggested
+                  <Lightbulb className="h-3.5 w-3.5 text-muted-foreground" /> {suggestions.length} suggested
                 </Button>
               )}
               {actorRun.button}
@@ -668,7 +668,7 @@ function ActorCard() {
                             )}
                           </span>
                           {added ? (
-                            <span className="shrink-0 text-[10px] font-medium uppercase text-muted-foreground">
+                            <span className="shrink-0 font-mono text-xs text-muted-foreground">
                               added
                             </span>
                           ) : (
@@ -736,8 +736,8 @@ function ActorCard() {
             <div className="space-y-2 border-t border-border/60 pt-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <p className="flex items-center gap-1.5 text-sm font-semibold">
-                    <Sparkles className="h-3.5 w-3.5 text-primary" /> Suggested from your library
+                  <p className="flex items-center gap-1.5 text-sm font-medium">
+                    <Lightbulb className="h-3.5 w-3.5 text-muted-foreground" /> Suggested from your library
                   </p>
                   <p className="text-[11px] text-muted-foreground">
                     {scanning

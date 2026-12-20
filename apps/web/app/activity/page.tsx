@@ -18,7 +18,7 @@ import {
   Minus,
   Pencil,
   Plus,
-  Sparkles,
+  RefreshCw,
   X,
 } from "lucide-react";
 import type { ActivityEvent, ActivityKind, RuleRun } from "@metamagic/shared";
@@ -51,8 +51,8 @@ const STATUS: Record<string, { label: string; variant: "default" | "secondary" |
   dismissed: { label: "dismissed", variant: "outline" },
 };
 
-const EVENT_META: Record<ActivityKind, { icon: typeof Sparkles; label: string }> = {
-  "mediux-sync": { icon: Sparkles, label: "MediUX auto-sync" },
+const EVENT_META: Record<ActivityKind, { icon: typeof RefreshCw; label: string }> = {
+  "mediux-sync": { icon: RefreshCw, label: "MediUX auto-sync" },
   "mediux-apply": { icon: ImageIcon, label: "MediUX set applied" },
   "overlay-apply": { icon: Layers, label: "Overlay applied" },
   "overlay-restore": { icon: History, label: "Posters restored" },
@@ -74,7 +74,7 @@ function EventCard({ event }: { event: ActivityEvent }) {
     <Card>
       <CardContent className="flex flex-wrap items-center gap-3 p-4">
         <Icon
-          className={cn("h-4 w-4 shrink-0", event.status === "error" ? "text-destructive" : "text-primary")}
+          className={cn("h-4 w-4 shrink-0", event.status === "error" ? "text-destructive" : "text-muted-foreground")}
         />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -165,7 +165,7 @@ export default function ActivityPage() {
   return (
     <main>
       <Topbar title="Activity" />
-      <div className="space-y-4 p-4 md:p-6">
+      <div className="space-y-4 p-4 md:p-8">
         {pending.length > 0 && (
           <p className="text-sm text-muted-foreground">
             {pending.length} run{pending.length === 1 ? "" : "s"} waiting for your approval.

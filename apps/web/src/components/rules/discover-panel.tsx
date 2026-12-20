@@ -10,7 +10,7 @@ import {
   ChevronRight,
   Loader2,
   Plus,
-  Sparkles,
+  ScanSearch,
   UserRound,
   Wand2,
 } from "lucide-react";
@@ -217,7 +217,7 @@ export function DiscoverPanel() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-primary" /> Collections you could create
+            <ScanSearch className="h-4 w-4 text-muted-foreground" /> Collections you could create
           </CardTitle>
           <CardDescription>
             Scans your movie libraries for franchises, actors &amp; actresses, and studios you own

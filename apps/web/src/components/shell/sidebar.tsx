@@ -108,34 +108,31 @@ export function Sidebar() {
         aria-hidden
         onClick={() => setOpen(false)}
         className={cn(
-          "fixed inset-0 z-40 bg-black/60 backdrop-blur-sm transition-opacity duration-300 md:hidden",
+          "fixed inset-0 z-40 bg-black/60 transition-opacity duration-300 md:hidden",
           open ? "opacity-100" : "pointer-events-none opacity-0",
         )}
       />
       <aside
         aria-label="Main navigation"
         className={cn(
-          "fixed inset-y-0 left-0 z-50 flex w-[17rem] max-w-[85vw] flex-col overflow-hidden bg-sidebar text-sidebar-foreground shadow-[1px_0_24px_rgba(0,0,0,0.35)] transition-[width,transform] duration-300 ease-out md:z-40 md:w-[var(--sidebar-w)] md:max-w-none md:translate-x-0",
+          "fixed inset-y-0 left-0 z-50 flex w-[17rem] max-w-[85vw] flex-col overflow-hidden border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width,transform] duration-300 ease-[var(--ease)] md:z-40 md:w-[var(--sidebar-w)] md:max-w-none md:translate-x-0",
           open ? "translate-x-0" : "-translate-x-full",
         )}
       >
         <div
           className={cn(
-            "flex h-16 shrink-0 items-center gap-2.5",
+            "flex h-14 shrink-0 items-center gap-2.5 md:h-16",
             collapsed ? "justify-center px-0" : "px-5",
           )}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.svg" alt="" className="h-9 w-auto shrink-0" />
+          <span aria-hidden className="logo-mark h-6 w-7 shrink-0" />
           {!collapsed && (
-            <span className="gradient-text flex-1 truncate text-lg font-bold tracking-tight">
-              MetaMagic
-            </span>
+            <span className="flex-1 truncate text-base font-medium">MetaMagic</span>
           )}
           <button
             onClick={() => setOpen(false)}
             aria-label="Close menu"
-            className="-mr-2 flex h-10 w-10 items-center justify-center rounded-md text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-foreground md:hidden"
+            className="-mr-2 flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground md:hidden"
           >
             <X className="h-5 w-5" />
           </button>
@@ -143,8 +140,8 @@ export function Sidebar() {
 
         <nav
           className={cn(
-            "flex-1 space-y-1 overflow-y-auto overflow-x-hidden",
-            collapsed ? "px-2.5 py-3" : "p-3",
+            "flex-1 space-y-0.5 overflow-y-auto overflow-x-hidden pt-2",
+            collapsed ? "px-3" : "px-3",
           )}
         >
           {NAV.map(({ href, label, icon: Icon }) => {
@@ -156,15 +153,20 @@ export function Sidebar() {
                 title={collapsed ? label : undefined}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "flex items-center gap-3 rounded-md font-medium transition-all duration-200",
+                  "group flex items-center gap-2.5 rounded-lg transition-colors",
                   // Bigger tap targets in the phone drawer.
-                  collapsed ? "justify-center px-0 py-2.5 text-sm" : "px-3 py-2.5 text-base md:py-2 md:text-sm",
+                  collapsed ? "h-9 justify-center px-0 text-sm" : "h-11 px-3 text-[15px] md:h-9 md:px-2.5 md:text-sm",
                   active
-                    ? "bg-sidebar-primary/15 text-sidebar-primary"
-                    : "text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground",
+                    ? "bg-sidebar-accent text-sidebar-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
+                    : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground",
                 )}
               >
-                <Icon className="h-5 w-5 shrink-0 md:h-4 md:w-4" />
+                <Icon
+                  className={cn(
+                    "h-[18px] w-[18px] shrink-0 md:h-4 md:w-4",
+                    active && "text-sidebar-primary",
+                  )}
+                />
                 {!collapsed && <span className="truncate">{label}</span>}
               </Link>
             );
@@ -184,16 +186,16 @@ export function Sidebar() {
                 ? (connection.server?.name ?? "Connected to Plex")
                 : "Not connected"
             }
-            className="flex min-w-0 items-center gap-2.5 text-xs"
+            className="flex min-w-0 items-center gap-2 rounded-md text-xs"
           >
             <span
               className={cn(
                 "h-2 w-2 shrink-0 rounded-full transition-colors",
-                connection?.connected ? "bg-success" : "bg-muted-foreground/40",
+                connection?.connected ? "bg-success" : "bg-muted-foreground/50",
               )}
             />
             {!collapsed && (
-              <span className="truncate text-sidebar-foreground/70">
+              <span className="truncate font-mono text-muted-foreground">
                 {connection?.connected
                   ? (connection.server?.name ?? "Connected to Plex")
                   : "Not connected"}
@@ -207,7 +209,7 @@ export function Sidebar() {
               rel="noreferrer"
               aria-label="Support MetaMagic"
               title="Support MetaMagic"
-              className="shrink-0 rounded-md p-2 transition-colors hover:bg-[#d4a017]/15 md:p-1.5"
+              className="shrink-0 rounded-lg p-2 transition-colors hover:bg-[#d4a017]/15 md:p-1.5"
             >
               <GoldDollar className="h-5 w-5 md:h-4.5 md:w-4.5" />
             </a>
@@ -215,7 +217,7 @@ export function Sidebar() {
               onClick={() => logout.mutate()}
               aria-label="Sign out"
               title="Sign out"
-              className="shrink-0 rounded-md p-2 text-sidebar-foreground/50 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground md:p-1.5"
+              className="shrink-0 rounded-lg p-2 text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground md:p-1.5"
             >
               <LogOut className="h-5 w-5 md:h-4 md:w-4" />
             </button>
@@ -223,7 +225,7 @@ export function Sidebar() {
               onClick={toggle}
               aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
               title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-              className="hidden shrink-0 rounded-md p-1.5 text-sidebar-foreground/50 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground md:inline-flex"
+              className="hidden shrink-0 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground md:inline-flex"
             >
               {collapsed ? (
                 <PanelLeftOpen className="h-4 w-4" />

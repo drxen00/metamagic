@@ -176,9 +176,9 @@ export function RuleDialog({ open, onClose, rule, initial }: RuleDialogProps) {
                   setQuery("");
                 }}
                 className={cn(
-                  "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                  "rounded-lg border px-3 py-1 text-xs transition-colors",
                   sourceTab === t.id
-                    ? "border-primary bg-primary/15 text-primary"
+                    ? "border-primary/60 bg-primary/10 text-foreground"
                     : "border-border text-muted-foreground hover:text-foreground",
                 )}
               >
@@ -320,9 +320,9 @@ export function RuleDialog({ open, onClose, rule, initial }: RuleDialogProps) {
           <button
             onClick={() => setRemoveStrays((v) => !v)}
             className={cn(
-              "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+              "rounded-lg border px-3 py-1 text-xs transition-colors",
               removeStrays
-                ? "border-primary bg-primary/15 text-primary"
+                ? "border-primary/60 bg-primary/10 text-foreground"
                 : "border-border text-muted-foreground hover:text-foreground",
             )}
           >
@@ -331,9 +331,9 @@ export function RuleDialog({ open, onClose, rule, initial }: RuleDialogProps) {
           <button
             onClick={() => setRequireApproval((v) => !v)}
             className={cn(
-              "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+              "rounded-lg border px-3 py-1 text-xs transition-colors",
               requireApproval
-                ? "border-primary bg-primary/15 text-primary"
+                ? "border-primary/60 bg-primary/10 text-foreground"
                 : "border-border text-muted-foreground hover:text-foreground",
             )}
           >

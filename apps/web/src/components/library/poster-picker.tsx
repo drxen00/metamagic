@@ -175,9 +175,9 @@ export function PosterPicker({
               key={t.id}
               onClick={() => setTab(t.id)}
               className={cn(
-                "rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors",
+                "rounded-lg border px-3.5 py-1.5 text-sm transition-colors",
                 tab === t.id
-                  ? "border-primary bg-primary/15 text-primary"
+                  ? "border-primary/60 bg-primary/10 text-foreground"
                   : "border-border text-muted-foreground hover:text-foreground",
               )}
             >
@@ -277,11 +277,11 @@ export function PosterPicker({
                     disabled={apply.isPending}
                     onClick={() => apply.mutate(o.applyUrl)}
                     className={cn(
-                      "group relative overflow-hidden rounded-md border transition-all duration-200 ease-out hover:-translate-y-1",
+                      "group relative overflow-hidden rounded-md border transition-colors",
                       kind === "poster" ? "aspect-[2/3]" : "aspect-video",
                       o.selected
                         ? "border-primary ring-2 ring-primary"
-                        : "border-border/60 hover:border-primary/60 hover:shadow-primary-glow",
+                        : "border-border/60 hover:border-foreground/25",
                       apply.isPending && "opacity-50",
                     )}
                   >
@@ -292,7 +292,7 @@ export function PosterPicker({
                       loading="lazy"
                       className="h-full w-full object-cover"
                     />
-                    <span className="absolute bottom-0 left-0 right-0 bg-black/60 px-1.5 py-0.5 text-[10px] text-white/80 backdrop-blur-sm">
+                    <span className="absolute bottom-0 left-0 right-0 bg-black/70 px-1.5 py-0.5 text-[11px] text-white/85">
                       {o.provider}
                     </span>
                     {o.selected && (
@@ -387,7 +387,7 @@ export function PosterPicker({
 
             <div className="flex items-center gap-3">
               <div className="h-px flex-1 bg-border" />
-              <span className="text-xs uppercase tracking-wide text-muted-foreground">or</span>
+              <span className="text-xs text-muted-foreground">or</span>
               <div className="h-px flex-1 bg-border" />
             </div>
             <input
@@ -465,7 +465,7 @@ function ShowMediuxSets({
     <div className="space-y-6">
       <section className="space-y-2">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="text-sm font-semibold">Show &amp; season posters</h3>
+          <h3 className="text-sm font-medium">Show &amp; season posters</h3>
           {trackedLine(tracked?.main)}
         </div>
         <p className="text-xs text-muted-foreground">
@@ -479,7 +479,7 @@ function ShowMediuxSets({
 
       <section className="space-y-2 border-t border-border/60 pt-5">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="text-sm font-semibold">Episode title cards</h3>
+          <h3 className="text-sm font-medium">Episode title cards</h3>
           {trackedLine(tracked?.episodes)}
         </div>
         <p className="text-xs text-muted-foreground">

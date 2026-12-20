@@ -13,6 +13,19 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.38.0",
+    title: "A new look",
+    date: "2026-12-20",
+    added: [
+      "MetaMagic has been redesigned: calmer graphite surfaces, an amber accent and a new typeface.",
+      "The dashboard shows what was added in the last 30 days, with the latest posters and a one-click jump to review them.",
+      "Pick an accent in the theme menu (Amber, Cobalt, Sage or Rose), or switch to Daylight for a light version.",
+    ],
+    fixed: [
+      "The novelty themes and the font picker have been retired. If you used one, MetaMagic switches to the new default.",
+    ],
+  },
+  {
     version: "0.37.1",
     title: "Donation link UI update",
     date: "2026-12-16",
