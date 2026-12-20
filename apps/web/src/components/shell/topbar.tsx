@@ -36,13 +36,22 @@ export function Topbar({ title, actions }: { title: string; actions?: React.Reac
   }, [open]);
 
   const applyTheme = (id: string) => {
-    document.documentElement.dataset.theme = id;
-    localStorage.setItem(THEME_KEY, id);
-    setTheme(id);
+    const set = () => {
+      document.documentElement.dataset.theme = id;
+      localStorage.setItem(THEME_KEY, id);
+      setTheme(id);
+    };
+    // Crossfade the whole app where the browser supports it; snap otherwise.
+    const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
+    if (doc.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      doc.startViewTransition(set);
+    } else {
+      set();
+    }
   };
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-border/60 bg-background px-3 md:h-16 md:px-8">
+    <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 glass-bar border-b border-border/60 px-3 md:h-16 md:px-8">
       <div className="flex min-w-0 items-center gap-1">
         <button
           onClick={() => nav.setOpen(true)}
@@ -51,7 +60,9 @@ export function Topbar({ title, actions }: { title: string; actions?: React.Reac
         >
           <Menu className="h-5 w-5" />
         </button>
-        <h1 className="truncate text-lg font-medium md:text-xl">{title}</h1>
+        <h1 key={title} className="animate-rise-in truncate text-lg font-medium md:text-xl">
+          {title}
+        </h1>
       </div>
       <div className="flex shrink-0 items-center gap-2">
         {actions}
@@ -68,7 +79,7 @@ export function Topbar({ title, actions }: { title: string; actions?: React.Reac
           {open && (
             <>
               <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} aria-hidden />
-              <div className="animate-zoom-in absolute right-0 top-11 z-50 w-56 rounded-xl border border-border bg-popover p-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.25)]">
+              <div className="animate-zoom-in absolute right-0 top-11 z-50 w-56 origin-top-right rounded-xl border border-border bg-popover p-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.25)]">
                 <p className="px-2.5 pb-1.5 pt-1 text-xs text-muted-foreground">Theme</p>
                 {THEMES.map((t) => (
                   <button

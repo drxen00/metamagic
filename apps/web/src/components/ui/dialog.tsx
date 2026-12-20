@@ -34,7 +34,7 @@ export function Dialog({ open, onClose, title, children, className }: DialogProp
         role="dialog"
         aria-modal
         className={cn(
-          "animate-zoom-in relative w-full max-w-md rounded-2xl border border-border bg-popover p-6 shadow-[0_24px_64px_rgba(0,0,0,0.4)] max-sm:p-5",
+          "animate-zoom-in relative w-full [animation-timing-function:var(--spring)] [animation-duration:0.4s] max-w-md rounded-2xl border border-border bg-popover p-6 shadow-[0_24px_64px_rgba(0,0,0,0.4)] max-sm:p-5",
           className,
         )}
       >

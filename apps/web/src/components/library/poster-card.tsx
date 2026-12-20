@@ -19,7 +19,7 @@ export function PosterCard({ item, selected, selectionMode, onClick, onToggleSel
       <button
         onClick={() => (selectionMode ? onToggleSelect() : onClick())}
         className={cn(
-          "block w-full overflow-hidden rounded-lg border bg-secondary/40 shadow-[0_8px_20px_-10px_rgba(0,0,0,0.55)] transition-colors",
+          "block w-full overflow-hidden rounded-lg border bg-secondary/40 shadow-[0_8px_20px_-10px_rgba(0,0,0,0.55)] transition-[border-color,box-shadow] duration-300 hover:shadow-[0_16px_32px_-12px_rgba(0,0,0,0.7)]",
           "aspect-[2/3]",
           selected
             ? "border-primary ring-2 ring-primary"
@@ -51,9 +51,9 @@ export function PosterCard({ item, selected, selectionMode, onClick, onToggleSel
         }}
         aria-label={selected ? "Deselect" : "Select"}
         className={cn(
-          "absolute left-2 top-2 flex h-6 w-6 items-center justify-center rounded-full border transition-[background-color,border-color,opacity]",
+          "absolute left-2 top-2 flex h-6 w-6 items-center justify-center rounded-full border transition-[background-color,border-color,opacity,transform] duration-300 ease-[var(--spring)]",
           selected
-            ? "border-primary bg-primary text-primary-foreground"
+            ? "scale-110 border-primary bg-primary text-primary-foreground"
             : "border-white/50 bg-black/50 text-transparent opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100",
           selectionMode && "opacity-100",
         )}

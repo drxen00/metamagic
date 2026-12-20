@@ -9,7 +9,7 @@ type Size = "sm" | "md" | "lg" | "icon";
 
 const variants: Record<Variant, string> = {
   default:
-    "bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] hover:bg-primary/90",
+    "bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_1px_2px_rgba(0,0,0,0.2)] hover:brightness-[1.06] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_6px_16px_-6px_rgba(0,0,0,0.5)]",
   secondary:
     "border border-border bg-secondary text-secondary-foreground hover:bg-secondary/70",
   outline: "border border-border bg-transparent hover:bg-secondary",
@@ -37,8 +37,9 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       disabled={disabled || loading}
       className={cn(
         "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg font-medium",
-        "transition-[background-color,border-color,color,transform] duration-150 ease-[var(--ease)]",
-        "active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50",
+        // Press sinks fast; release springs back.
+        "transition-[background-color,border-color,color,box-shadow,filter,transform] duration-300 ease-[var(--spring)]",
+        "active:scale-[0.97] active:duration-75 active:ease-out disabled:pointer-events-none disabled:opacity-50",
         variants[variant],
         sizes[size],
         className,

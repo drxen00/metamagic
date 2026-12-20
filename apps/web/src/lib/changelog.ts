@@ -13,6 +13,17 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.38.1",
+    title: "Motion",
+    date: "2026-12-20",
+    added: [
+      "Buttons press in and spring back, and arrows and icons move when you hover them.",
+      "The sidebar highlight slides to the page you pick, and page titles and content rise in as you move between pages.",
+      "On the dashboard the posters deal out, the numbers count up and the library bars fill in.",
+      "Changing the theme crossfades instead of snapping. If your device has Reduce Motion turned on, all of this stays still.",
+    ],
+  },
+  {
     version: "0.38.0",
     title: "A new look",
     date: "2026-12-20",
