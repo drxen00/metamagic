@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Providers } from "./providers";
-import { Sidebar } from "@/components/shell/sidebar";
+import { AppBar } from "@/components/shell/app-bar";
 import { WhatsNew } from "@/components/shell/whats-new";
 
 const sans = Geist({ subsets: ["latin"], variable: "--font-geist" });
@@ -17,9 +17,6 @@ const themeInit = `
 try {
   var t = localStorage.getItem("metamagic-theme");
   if (t) document.documentElement.dataset.theme = t;
-  if (localStorage.getItem("metamagic-sidebar") === "collapsed") {
-    document.documentElement.dataset.sidebar = "collapsed";
-  }
 } catch (e) {}
 `;
 
@@ -33,13 +30,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <script dangerouslySetInnerHTML={{ __html: themeInit }} />
         <Providers>
-          <Sidebar />
-          <div
-            className="transition-[padding-left] duration-300 ease-[var(--ease)]"
-            style={{ paddingLeft: "var(--sidebar-w)" }}
-          >
-            {children}
-          </div>
+          <AppBar />
+          <div className="mx-auto max-w-[1600px] pb-12">{children}</div>
           <WhatsNew />
         </Providers>
       </body>

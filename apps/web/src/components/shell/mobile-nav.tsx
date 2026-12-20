@@ -3,8 +3,8 @@
 import * as React from "react";
 
 /**
- * Open/closed state of the phone navigation drawer. On wider screens the
- * sidebar is always visible and this state is ignored.
+ * Open/closed state of the navigation drawer used below laptop width. On wider
+ * screens the app bar shows the sections and this state is ignored.
  */
 const MobileNavContext = React.createContext<{
   open: boolean;
@@ -21,11 +21,11 @@ export function useMobileNav() {
   return React.useContext(MobileNavContext);
 }
 
-/** True at tablet width and up (Tailwind `md`), where the sidebar is docked. */
+/** True at laptop width and up (Tailwind `lg`), where the app bar shows the section pills. */
 export function useIsDesktop(): boolean {
   const [desktop, setDesktop] = React.useState(true);
   React.useEffect(() => {
-    const mq = window.matchMedia("(min-width: 768px)");
+    const mq = window.matchMedia("(min-width: 1024px)");
     const update = () => setDesktop(mq.matches);
     update();
     mq.addEventListener("change", update);

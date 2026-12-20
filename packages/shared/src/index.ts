@@ -138,6 +138,13 @@ export interface DashboardData {
   server?: PlexServerInfo;
   sections: LibrarySection[];
   collectionCount: number;
+  /** Items whose poster MetaMagic has set. */
+  curatedCount?: number;
+  rules?: { enabled: number; total: number };
+  /** Newest first: the status of the most recent automation runs. */
+  recentRuns?: { status: RunStatus; startedAt: number }[];
+  /** Titles added to Plex per week, oldest first, the last entry is this week. */
+  addedByWeek?: number[];
 }
 
 // ---------- Auth ----------

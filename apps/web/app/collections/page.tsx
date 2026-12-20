@@ -294,7 +294,7 @@ export default function CollectionsPage() {
       </div>
 
       {selected.size > 0 && (
-        <div className="animate-rise-in fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] left-1/2 z-50 flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 items-center gap-2 whitespace-nowrap glass-bar rounded-xl sm:gap-3 border border-border py-2 pl-4 pr-2 shadow-[0_12px_32px_rgba(0,0,0,0.35)]">
+        <div className="animate-rise-in fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] left-1/2 z-50 flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 items-center gap-2 whitespace-nowrap glass-bar rounded-full sm:gap-3 border border-border py-2 pl-5 pr-2 shadow-[0_12px_32px_rgba(0,0,0,0.35)]">
           <span className="text-sm font-medium">{selected.size} selected</span>
           <Button size="sm" variant="destructive" onClick={() => setConfirmMassDelete(true)}>
             <Trash2 className="h-4 w-4" /> Delete

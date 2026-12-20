@@ -3,8 +3,10 @@
 /*
  * MetaMagic design tokens.
  *
- * Graphite neutrals with one accent; data-theme on <html> swaps the accent
- * (or, for "light", the whole ramp).
+ * "Gotham": near-black gunmetal neutrals and three accents that each mean
+ * one thing. Signal yellow is the primary (actions, selection, the number
+ * that matters), ember marks what needs attention, steel is the quiet second
+ * series. data-theme on <html> swaps the primary (or, for "light", the ramp).
  * Token naming follows shadcn/ui conventions: hsl(var(--token) / <alpha>).
  * Theme presets applied via data-theme attribute on <html>.
  */
@@ -34,6 +36,8 @@
   --color-warning-foreground: hsl(var(--warning-foreground));
   --color-info: hsl(var(--info));
   --color-info-foreground: hsl(var(--info-foreground));
+  --color-ember: hsl(var(--ember));
+  --color-steel: hsl(var(--steel));
   --color-border: hsl(var(--border));
   --color-input: hsl(var(--input));
   --color-ring: hsl(var(--ring));
@@ -53,42 +57,44 @@
 
 
 @layer base {
-  /* Default: graphite surfaces, projector-lamp amber accent. */
+  /* Default "Gotham": gunmetal night, bat-signal yellow, ember and steel. */
   :root {
     color-scheme: dark;
-    --background: 240 2% 8%;
-    --foreground: 0 0% 93%;
-    --card: 240 4% 10%;
-    --card-foreground: 0 0% 93%;
-    --popover: 240 4% 11%;
-    --popover-foreground: 0 0% 93%;
-    --primary: 36 80% 57%;
-    --primary-foreground: 38 70% 7%;
-    --secondary: 240 3% 14%;
-    --secondary-foreground: 0 0% 93%;
-    --muted: 240 3% 14%;
-    --muted-foreground: 240 3% 62%;
-    --accent: 240 3% 14%;
-    --accent-foreground: 0 0% 93%;
-    --destructive: 358 75% 59%;
+    --background: 220 10% 4%;
+    --foreground: 30 20% 93%;
+    --card: 220 7% 8%;
+    --card-foreground: 30 20% 93%;
+    --popover: 220 7% 9%;
+    --popover-foreground: 30 20% 93%;
+    --primary: 45 95% 56%;
+    --primary-foreground: 40 80% 6%;
+    --secondary: 220 6% 13%;
+    --secondary-foreground: 30 20% 93%;
+    --muted: 220 6% 13%;
+    --muted-foreground: 220 6% 60%;
+    --accent: 220 6% 13%;
+    --accent-foreground: 30 20% 93%;
+    --destructive: 4 75% 58%;
     --destructive-foreground: 0 0% 98%;
-    --success: 151 50% 53%;
+    --success: 151 40% 52%;
     --success-foreground: 151 60% 8%;
-    --warning: 25 90% 62%;
-    --warning-foreground: 25 80% 8%;
-    --info: 210 70% 65%;
-    --info-foreground: 210 70% 8%;
-    --border: 240 3% 17%;
-    --input: 240 3% 18%;
-    --ring: 36 80% 57%;
-    --sidebar: 240 3% 6%;
-    --sidebar-foreground: 0 0% 93%;
-    --sidebar-primary: 36 80% 57%;
-    --sidebar-primary-foreground: 38 70% 7%;
-    --sidebar-accent: 240 3% 12%;
-    --sidebar-accent-foreground: 0 0% 96%;
-    --sidebar-border: 240 3% 13%;
-    --radius: 0.625rem;
+    --warning: 18 82% 56%;
+    --warning-foreground: 18 80% 8%;
+    --info: 212 22% 66%;
+    --info-foreground: 212 40% 8%;
+    --ember: 18 82% 56%;
+    --steel: 212 22% 66%;
+    --border: 220 6% 14%;
+    --input: 220 6% 16%;
+    --ring: 45 95% 56%;
+    --sidebar: 220 9% 6%;
+    --sidebar-foreground: 30 20% 93%;
+    --sidebar-primary: 45 95% 56%;
+    --sidebar-primary-foreground: 40 80% 6%;
+    --sidebar-accent: 220 6% 12%;
+    --sidebar-accent-foreground: 30 20% 96%;
+    --sidebar-border: 220 6% 12%;
+    --radius: 0.75rem;
     --ease: cubic-bezier(0.22, 1, 0.36, 1);
     /* A gently under-damped spring (~4% overshoot): things settle into place
        instead of stopping on a fixed curve. */
@@ -150,23 +156,12 @@
     --sidebar-accent: 38 22% 86%;
     --sidebar-accent-foreground: 33 17% 10%;
     --sidebar-border: 36 15% 84%;
+    --ember: 18 80% 46%;
+    --steel: 212 18% 46%;
   }
 
   * {
     border-color: hsl(var(--border));
-  }
-
-  /* Phones: the sidebar is an overlay drawer, so content takes the full width. */
-  :root {
-    --sidebar-w: 0px;
-  }
-  @media (min-width: 768px) {
-    :root {
-      --sidebar-w: 15rem;
-    }
-    [data-sidebar="collapsed"] {
-      --sidebar-w: 4.25rem;
-    }
   }
 
   body {
@@ -330,6 +325,42 @@
   .animate-grow-x {
     transform-origin: left;
     animation: grow-x 0.9s var(--ease) both;
+  }
+
+  /* The signal in the fog: a soft yellow-to-ember light behind the dashboard gauge. */
+  .signal-glow {
+    background:
+      radial-gradient(closest-side, hsl(var(--primary) / 0.34), hsl(var(--primary) / 0.12) 45%, transparent),
+      radial-gradient(closest-side at 70% 60%, hsl(var(--ember) / 0.3), transparent);
+    filter: blur(28px);
+  }
+  @keyframes signal-on {
+    from {
+      opacity: 0;
+      transform: scale(0.8);
+    }
+  }
+  .animate-signal-on {
+    animation: signal-on 1.4s var(--ease) both;
+  }
+  /* Gauge needle sweeps from zero to its value (--angle). */
+  @keyframes sweep {
+    from {
+      transform: rotate(var(--from));
+    }
+  }
+  .animate-sweep {
+    animation: sweep 1.3s var(--spring) 0.2s both;
+  }
+  /* Chart stems grow up from the baseline. */
+  @keyframes grow-y {
+    from {
+      transform: scaleY(0);
+    }
+  }
+  .animate-grow-y {
+    transform-origin: bottom;
+    animation: grow-y 0.7s var(--spring) both;
   }
 
   /* Floating control layer (sticky bars over scrolling content). */
