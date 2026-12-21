@@ -523,7 +523,7 @@ function ScanRow({
 }) {
   return (
     <div className="space-y-1">
-      <div className="flex flex-wrap items-center gap-3 rounded-md border border-border/60 bg-secondary/20 p-2.5">
+      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-border/60 bg-secondary/20 p-2.5">
         {lead && (
           <span
             className={`flex h-14 w-10 shrink-0 items-center justify-center overflow-hidden rounded ${leadClassName ?? "bg-secondary/60"}`}

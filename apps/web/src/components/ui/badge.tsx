@@ -5,7 +5,7 @@ type Variant = "default" | "secondary" | "outline" | "success" | "destructive";
 
 const variants: Record<Variant, string> = {
   default: "bg-primary/12 text-primary border-transparent",
-  secondary: "bg-secondary text-secondary-foreground border-transparent",
+  secondary: "bg-steel/12 text-steel border-transparent",
   outline: "text-muted-foreground border-border",
   success: "bg-success/12 text-success border-transparent",
   destructive: "bg-destructive/12 text-destructive border-transparent",
@@ -19,7 +19,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex h-5 items-center gap-1 whitespace-nowrap rounded-md border px-1.5 text-xs font-medium",
+        "inline-flex h-5 items-center gap-1 whitespace-nowrap rounded-full border px-2 text-xs font-medium",
         variants[variant],
         className,
       )}

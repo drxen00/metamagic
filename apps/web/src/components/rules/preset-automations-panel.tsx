@@ -153,7 +153,7 @@ export function PresetAutomations() {
         </CardHeader>
         {showFranchise && (
           <CardContent>
-            <div className="flex flex-wrap items-center gap-3 rounded-md border border-border/60 bg-secondary/20 p-3">
+            <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-border/60 bg-secondary/20 p-3">
               <Label className="text-xs">Minimum films owned to create a collection</Label>
               <Input
                 type="number"
@@ -210,7 +210,7 @@ export function PresetAutomations() {
         </CardHeader>
         {showAutoAdd && (
           <CardContent>
-            <div className="space-y-2 rounded-md border border-border/60 bg-secondary/20 p-3">
+            <div className="space-y-2 rounded-2xl border border-border/60 bg-secondary/20 p-3">
               <p className="text-xs text-muted-foreground">
                 Collections to leave untouched{excluded.size > 0 ? ` · ${excluded.size} excluded` : ""}:
               </p>
@@ -423,7 +423,7 @@ function StudioCard() {
               {studio.studios.map((s) => (
                 <div
                   key={s.companyId}
-                  className="flex flex-wrap items-center gap-3 rounded-md border border-border/60 bg-secondary/20 p-2.5"
+                  className="flex flex-wrap items-center gap-3 rounded-2xl border border-border/60 bg-secondary/20 p-2.5"
                 >
                   <span className="min-w-0 flex-1 truncate font-medium">{s.name}</span>
                   <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -692,7 +692,7 @@ function ActorCard() {
                 {actor.actors.map((a) => (
                   <div
                     key={a.personId}
-                    className="flex flex-wrap items-center gap-3 rounded-md border border-border/60 bg-secondary/20 p-2.5"
+                    className="flex flex-wrap items-center gap-3 rounded-2xl border border-border/60 bg-secondary/20 p-2.5"
                   >
                     <span className="min-w-0 flex-1 truncate font-medium">{a.name}</span>
                     <NativeSelect
@@ -787,7 +787,7 @@ function ActorCard() {
                     {suggestions.map((s) => (
                       <div
                         key={s.personId}
-                        className="flex items-center gap-2.5 rounded-md border border-border/60 bg-secondary/10 p-2"
+                        className="flex items-center gap-2.5 rounded-2xl border border-border/60 bg-secondary/10 p-2"
                       >
                         <span className="flex h-11 w-8 shrink-0 items-center justify-center overflow-hidden rounded bg-secondary/60">
                           {s.profileUrl ? (

@@ -74,15 +74,15 @@ export default function SettingsPage() {
       <Topbar title="Settings" />
       <div className="max-w-2xl space-y-6 p-4 md:p-8">
         {connection?.connected && (
-          <Card className="border-success/30">
+          <Card className="ember-fill border-transparent text-white">
             <CardContent className="flex items-center justify-between gap-4 p-5">
               <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-success/10">
-                  <Server className="h-5 w-5 text-success" />
+                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white/15">
+                  <Server className="h-5 w-5 text-white" />
                 </div>
                 <div>
                   <p className="font-medium">{connection.server?.name ?? "Plex Server"}</p>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-xs text-white/75">
                     {connection.url} · v{connection.server?.version}
                   </p>
                 </div>
@@ -90,6 +90,7 @@ export default function SettingsPage() {
               <Button
                 variant="outline"
                 size="sm"
+                className="border-white/30 text-white hover:bg-white/15"
                 loading={disconnect.isPending}
                 onClick={() => disconnect.mutate()}
               >
@@ -352,7 +353,7 @@ function PosterLanguages({ status }: { status: IntegrationsStatus }) {
   });
 
   return (
-    <div className="space-y-1.5 rounded-md border border-border/60 bg-secondary/20 p-3">
+    <div className="space-y-1.5 rounded-2xl border border-border/60 bg-secondary/20 p-3">
       <Label htmlFor="poster-langs">TMDb poster languages</Label>
       <div className="flex flex-wrap items-center gap-2">
         <Input
@@ -421,11 +422,11 @@ function AutomationsCard() {
         <CardTitle>Automations</CardTitle>
         <CardDescription>
           Rules and preset automations run on a schedule in the background. Pause everything here.
-          Discord notifications live in the Discord section.
+          Discord notifications are set in the Discord card above.
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <div className="flex items-center justify-between gap-4 rounded-md border border-border/60 bg-secondary/20 px-3 py-2.5">
+        <div className="flex items-center justify-between gap-4 rounded-2xl border border-border/60 bg-secondary/20 px-3 py-2.5">
           <div>
             <p className="text-sm font-medium">
               {settings?.paused ? "Automations paused" : "Automations running"}

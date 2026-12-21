@@ -153,7 +153,7 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
             <div className="absolute inset-0 bg-gradient-to-t from-card via-card/60 to-transparent" />
             <button
               onClick={() => setPickerKind("art")}
-              className="absolute right-12 top-4 inline-flex items-center gap-1.5 rounded-md border border-border/60 bg-background/85 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-primary/60 hover:text-foreground"
+              className="absolute right-12 top-4 inline-flex items-center gap-1.5 rounded-2xl border border-border/60 bg-background/85 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-primary/60 hover:text-foreground"
             >
               <ImageIcon className="h-3.5 w-3.5" /> Change background
             </button>
@@ -310,7 +310,7 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
                       className="group/season w-20 shrink-0 text-left"
                       title={`Change poster — ${season.title}`}
                     >
-                      <div className="relative aspect-[2/3] overflow-hidden rounded-md border border-border/60 bg-secondary/40 transition-colors group-hover/season:border-foreground/25">
+                      <div className="relative aspect-[2/3] overflow-hidden rounded-2xl border border-border/60 bg-secondary/40 transition-colors group-hover/season:border-foreground/25">
                         {season.thumb ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img

@@ -504,10 +504,10 @@ export default function CollectionsPage() {
                     <button
                       onClick={() => setHideUnreleased((v) => !v)}
                       className={cn(
-                        "rounded-lg border px-2.5 py-0.5 text-xs transition-colors",
+                        "rounded-full border px-2.5 py-0.5 text-xs transition-colors",
                         hideUnreleased
-                          ? "border-primary/60 bg-primary/10 text-foreground"
-                          : "border-border text-muted-foreground hover:text-foreground",
+                          ? "border-foreground/80 text-foreground"
+                          : "border-border text-muted-foreground hover:border-foreground/30 hover:text-foreground",
                       )}
                     >
                       Hide unreleased
@@ -515,10 +515,10 @@ export default function CollectionsPage() {
                     <button
                       onClick={() => setHideNotInLibrary((v) => !v)}
                       className={cn(
-                        "rounded-lg border px-2.5 py-0.5 text-xs transition-colors",
+                        "rounded-full border px-2.5 py-0.5 text-xs transition-colors",
                         hideNotInLibrary
-                          ? "border-primary/60 bg-primary/10 text-foreground"
-                          : "border-border text-muted-foreground hover:text-foreground",
+                          ? "border-foreground/80 text-foreground"
+                          : "border-border text-muted-foreground hover:border-foreground/30 hover:text-foreground",
                       )}
                     >
                       Hide not-in-library
@@ -610,7 +610,7 @@ export default function CollectionsPage() {
                   <div key={item.ratingKey} className="group relative">
                     <button
                       onClick={() => setOpenItem(item.ratingKey)}
-                      className="block w-full overflow-hidden rounded-md border border-border/60 bg-secondary/40 transition-colors hover:border-primary/50"
+                      className="block w-full overflow-hidden rounded-2xl border border-border/60 bg-secondary/40 transition-colors hover:border-primary/50"
                     >
                       <div className="aspect-[2/3]">
                         {item.thumb && (
@@ -978,10 +978,10 @@ function GeneratePosterDialog({
 
   const chip = (active: boolean) =>
     cn(
-      "rounded-lg border px-2.5 py-1 text-xs transition-colors disabled:opacity-40",
+      "rounded-full border px-2.5 py-1 text-xs transition-colors disabled:opacity-40",
       active
-        ? "border-primary/60 bg-primary/10 text-foreground"
-        : "border-border text-muted-foreground hover:text-foreground",
+        ? "border-foreground/80 text-foreground"
+        : "border-border text-muted-foreground hover:border-foreground/30 hover:text-foreground",
     );
 
   return (
@@ -1190,10 +1190,10 @@ function NewCollectionDialog({
                 key={s.id}
                 onClick={() => setSectionId(s.id)}
                 className={cn(
-                  "rounded-lg border px-3 py-1 text-xs transition-colors",
+                  "rounded-full border px-3 py-1 text-xs transition-colors",
                   s.id === sectionId
-                    ? "border-primary/60 bg-primary/10 text-foreground"
-                    : "border-border text-muted-foreground hover:text-foreground",
+                    ? "border-foreground/80 text-foreground"
+                    : "border-border text-muted-foreground hover:border-foreground/30 hover:text-foreground",
                 )}
               >
                 {s.title}
