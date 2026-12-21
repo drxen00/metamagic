@@ -198,10 +198,10 @@ function LibraryPageInner() {
               <button
                 onClick={() => setUnwatched((v) => !v)}
                 className={cn(
-                  "h-9 rounded-lg border px-3 text-sm transition-[background-color,border-color,color,transform] duration-300 ease-[var(--spring)] active:scale-[0.97] active:duration-75",
+                  "h-9 rounded-full border px-4 text-sm transition-[background-color,border-color,color,transform] duration-300 ease-[var(--spring)] active:scale-[0.97] active:duration-75",
                   unwatched
-                    ? "border-primary/60 bg-primary/10 text-foreground"
-                    : "border-border text-muted-foreground hover:text-foreground",
+                    ? "border-foreground/80 text-foreground"
+                    : "border-border text-muted-foreground hover:border-foreground/30 hover:text-foreground",
                 )}
               >
                 Unwatched
@@ -210,10 +210,10 @@ function LibraryPageInner() {
                 onClick={() => setRecent((v) => !v)}
                 title={`Added in the last ${RECENT_DAYS} days — handy for spotting titles that may still need a custom poster`}
                 className={cn(
-                  "h-9 rounded-lg border px-3 text-sm transition-[background-color,border-color,color,transform] duration-300 ease-[var(--spring)] active:scale-[0.97] active:duration-75",
+                  "h-9 rounded-full border px-4 text-sm transition-[background-color,border-color,color,transform] duration-300 ease-[var(--spring)] active:scale-[0.97] active:duration-75",
                   recent
-                    ? "border-primary/60 bg-primary/10 text-foreground"
-                    : "border-border text-muted-foreground hover:text-foreground",
+                    ? "border-foreground/80 text-foreground"
+                    : "border-border text-muted-foreground hover:border-foreground/30 hover:text-foreground",
                 )}
               >
                 New ({RECENT_DAYS}d)

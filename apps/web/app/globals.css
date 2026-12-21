@@ -60,7 +60,8 @@
   /* Default "Gotham": gunmetal night, bat-signal yellow, ember and steel. */
   :root {
     color-scheme: dark;
-    --background: 220 10% 4%;
+    /* OLED black page; gunmetal cards float on it. */
+    --background: 0 0% 0%;
     --foreground: 30 20% 93%;
     --card: 220 7% 8%;
     --card-foreground: 30 20% 93%;
@@ -84,6 +85,8 @@
     --info-foreground: 212 40% 8%;
     --ember: 18 82% 56%;
     --steel: 212 22% 66%;
+    /* Where the signal gradient ends: ember in Gotham, the accent itself elsewhere. */
+    --signal-end: 18 82% 56%;
     --border: 220 6% 14%;
     --input: 220 6% 16%;
     --ring: 45 95% 56%;
@@ -108,6 +111,7 @@
     --ring: 217 80% 64%;
     --sidebar-primary: 217 80% 64%;
     --sidebar-primary-foreground: 220 60% 8%;
+    --signal-end: 222 70% 56%;
   }
   [data-theme="green"] {
     --primary: 150 35% 58%;
@@ -115,6 +119,7 @@
     --ring: 150 35% 58%;
     --sidebar-primary: 150 35% 58%;
     --sidebar-primary-foreground: 150 40% 7%;
+    --signal-end: 165 40% 46%;
   }
   [data-theme="rose"] {
     --primary: 350 70% 70%;
@@ -122,6 +127,7 @@
     --ring: 350 70% 70%;
     --sidebar-primary: 350 70% 70%;
     --sidebar-primary-foreground: 350 50% 8%;
+    --signal-end: 335 65% 60%;
   }
   /* Daylight: warm paper ramp, deeper amber so it reads on light surfaces. */
   [data-theme="light"] {
@@ -158,6 +164,7 @@
     --sidebar-border: 36 15% 84%;
     --ember: 18 80% 46%;
     --steel: 212 18% 46%;
+    --signal-end: 18 80% 42%;
   }
 
   * {
@@ -325,6 +332,20 @@
   .animate-grow-x {
     transform-origin: left;
     animation: grow-x 0.9s var(--ease) both;
+  }
+
+  /* Signal gradient: the yellow-to-orange of primary actions and active pills. */
+  .signal-fill {
+    background-image: linear-gradient(120deg, hsl(var(--primary)), hsl(var(--signal-end)));
+  }
+  /* Ember gradient: the one featured surface on a page (dashboard's "New" card, the server card). */
+  .ember-fill {
+    background-image: linear-gradient(155deg, #2b1610 0%, hsl(var(--ember)) 62%, hsl(var(--primary)) 118%);
+    box-shadow: 0 20px 40px -20px hsl(var(--ember) / 0.6);
+  }
+  /* Three-accent rule under each page title: signal, ember, steel, fading out. */
+  .accent-rule {
+    background-image: linear-gradient(90deg, hsl(var(--primary)) 0 8%, hsl(var(--ember)) 8% 16%, hsl(var(--steel)) 16% 24%, hsl(var(--border)) 24%, transparent);
   }
 
   /* The signal in the fog: a soft yellow-to-ember light behind the dashboard gauge. */

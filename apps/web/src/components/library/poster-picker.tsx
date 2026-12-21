@@ -175,10 +175,10 @@ export function PosterPicker({
               key={t.id}
               onClick={() => setTab(t.id)}
               className={cn(
-                "rounded-lg border px-3.5 py-1.5 text-sm transition-colors",
+                "rounded-full border px-3.5 py-1.5 text-sm transition-colors",
                 tab === t.id
-                  ? "border-primary/60 bg-primary/10 text-foreground"
-                  : "border-border text-muted-foreground hover:text-foreground",
+                  ? "border-foreground/80 text-foreground"
+                  : "border-border text-muted-foreground hover:border-foreground/30 hover:text-foreground",
               )}
             >
               {t.label}
@@ -342,7 +342,7 @@ export function PosterPicker({
             </div>
 
             {setJob && (
-              <div className="space-y-2 rounded-md border border-border/60 bg-secondary/30 p-3">
+              <div className="space-y-2 rounded-2xl border border-border/60 bg-secondary/30 p-3">
                 <p className="flex items-center gap-2 text-sm font-medium">
                   {setJob.status === "running" ? (
                     <>

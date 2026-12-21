@@ -13,6 +13,15 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.40.0",
+    title: "Gotham everywhere",
+    date: "2026-12-20",
+    added: [
+      "Every page now shares the dashboard's look: black background, a glow behind each page title, yellow-to-orange buttons and pill-shaped filters.",
+      "Discord moved from its own tab into Settings, under Sonarr. Pick which notifications it gets from a dropdown.",
+    ],
+  },
+  {
     version: "0.39.0",
     title: "Gotham",
     date: "2026-12-20",

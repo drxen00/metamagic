@@ -176,10 +176,10 @@ export function RuleDialog({ open, onClose, rule, initial }: RuleDialogProps) {
                   setQuery("");
                 }}
                 className={cn(
-                  "rounded-lg border px-3 py-1 text-xs transition-colors",
+                  "rounded-full border px-3 py-1 text-xs transition-colors",
                   sourceTab === t.id
-                    ? "border-primary/60 bg-primary/10 text-foreground"
-                    : "border-border text-muted-foreground hover:text-foreground",
+                    ? "border-foreground/80 text-foreground"
+                    : "border-border text-muted-foreground hover:border-foreground/30 hover:text-foreground",
                 )}
               >
                 {t.label}
@@ -320,10 +320,10 @@ export function RuleDialog({ open, onClose, rule, initial }: RuleDialogProps) {
           <button
             onClick={() => setRemoveStrays((v) => !v)}
             className={cn(
-              "rounded-lg border px-3 py-1 text-xs transition-colors",
+              "rounded-full border px-3 py-1 text-xs transition-colors",
               removeStrays
-                ? "border-primary/60 bg-primary/10 text-foreground"
-                : "border-border text-muted-foreground hover:text-foreground",
+                ? "border-foreground/80 text-foreground"
+                : "border-border text-muted-foreground hover:border-foreground/30 hover:text-foreground",
             )}
           >
             Remove items that don’t match
@@ -331,10 +331,10 @@ export function RuleDialog({ open, onClose, rule, initial }: RuleDialogProps) {
           <button
             onClick={() => setRequireApproval((v) => !v)}
             className={cn(
-              "rounded-lg border px-3 py-1 text-xs transition-colors",
+              "rounded-full border px-3 py-1 text-xs transition-colors",
               requireApproval
-                ? "border-primary/60 bg-primary/10 text-foreground"
-                : "border-border text-muted-foreground hover:text-foreground",
+                ? "border-foreground/80 text-foreground"
+                : "border-border text-muted-foreground hover:border-foreground/30 hover:text-foreground",
             )}
           >
             Ask before applying

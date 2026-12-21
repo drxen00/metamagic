@@ -207,7 +207,7 @@ function StatCard({
         "animate-rise-in group relative flex min-h-[208px] flex-col overflow-hidden rounded-3xl border p-5",
         "transition-[transform,border-color,box-shadow] duration-500 ease-[var(--spring)] hover:-translate-y-0.5 active:scale-[0.99] active:duration-75",
         featured
-          ? "border-transparent bg-[linear-gradient(155deg,#2b1610_0%,hsl(var(--ember))_62%,hsl(var(--primary))_118%)] text-white shadow-[0_20px_40px_-20px_hsl(var(--ember)/0.6)]"
+          ? "ember-fill border-transparent text-white"
           : "border-border bg-background/60 hover:border-foreground/20",
         className,
       )}

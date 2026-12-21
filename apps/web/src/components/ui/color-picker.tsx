@@ -102,7 +102,7 @@ export function ColorPicker({
       {open && (
         <div className="absolute right-0 top-9 z-50 w-60 space-y-3 rounded-lg border border-border bg-popover p-3 shadow-xl">
           <div
-            className="h-8 w-full rounded-md border border-border/60"
+            className="h-8 w-full rounded-2xl border border-border/60"
             style={{ backgroundColor: value }}
           />
           <Slider

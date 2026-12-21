@@ -11,7 +11,6 @@ import {
   Library,
   LogOut,
   Menu,
-  MessageSquare,
   Palette,
   Settings,
   SquareStack,
@@ -32,7 +31,6 @@ const NAV = [
   { href: "/rules", label: "Automations", icon: Wand2 },
   { href: "/overlays", label: "Overlays", icon: Layers },
   { href: "/activity", label: "Activity", icon: Activity },
-  { href: "/discord", label: "Discord", icon: MessageSquare },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 

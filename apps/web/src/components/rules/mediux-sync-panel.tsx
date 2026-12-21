@@ -226,7 +226,7 @@ export function MediuxSyncPanel() {
           </div>
 
           {showSettings && (
-            <div className="flex flex-wrap items-center gap-3 rounded-md border border-border/60 bg-secondary/20 p-3">
+            <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-border/60 bg-secondary/20 p-3">
               <div className="space-y-1">
                 <Label className="text-xs">How it runs</Label>
                 <NativeSelect
@@ -250,7 +250,7 @@ export function MediuxSyncPanel() {
           )}
 
           {watches.length === 0 ? (
-            <p className="rounded-md border border-border/60 bg-secondary/20 p-3 text-sm text-muted-foreground">
+            <p className="rounded-2xl border border-border/60 bg-secondary/20 p-3 text-sm text-muted-foreground">
               Nothing here yet. Open a collection or show, hit <strong>Change poster</strong> → the{" "}
               <strong>MediUX YAML</strong> tab, and apply a set — it&apos;ll appear here, ready to keep
               in sync.
@@ -298,7 +298,7 @@ export function MediuxSyncPanel() {
                 <div
                   key={w.ratingKey}
                   className={cn(
-                    "flex flex-wrap items-center gap-3 rounded-md border border-border/60 bg-secondary/20 p-2.5",
+                    "flex flex-wrap items-center gap-3 rounded-2xl border border-border/60 bg-secondary/20 p-2.5",
                     (!w.enabled || !enabled) && "opacity-60",
                   )}
                 >

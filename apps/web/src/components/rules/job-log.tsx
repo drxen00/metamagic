@@ -39,7 +39,7 @@ export function JobLog({
   if (!job) return null;
 
   return (
-    <div className="space-y-2 rounded-md border border-border/60 bg-secondary/30 p-3">
+    <div className="space-y-2 rounded-2xl border border-border/60 bg-secondary/30 p-3">
       <p className="flex items-center gap-2 text-sm font-medium">
         {job.status === "running" ? (
           <>

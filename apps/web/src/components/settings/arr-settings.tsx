@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Label, NativeSelect } from "@/components/ui/input";
+import { DiscordCard } from "./discord-card";
 
 type Kind = "radarr" | "sonarr";
 
@@ -278,6 +279,7 @@ export function ArrSettingsCards() {
     <>
       <ArrKindCard kind="radarr" label="Radarr" icon={Clapperboard} />
       <ArrKindCard kind="sonarr" label="Sonarr" icon={Tv} />
+      <DiscordCard />
       <AutoRequestCard />
     </>
   );
