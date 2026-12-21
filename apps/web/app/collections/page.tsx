@@ -29,6 +29,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ItemDrawer } from "@/components/library/item-drawer";
 import { PosterPicker } from "@/components/library/poster-picker";
 import { ProvenanceNote } from "@/components/library/provenance-note";
+import { CollectionDisplayPanel } from "@/components/library/collection-display";
 import { ArrRequestDialog } from "@/components/library/arr-request-dialog";
 import { DiscoverPanel } from "@/components/rules/discover-panel";
 
@@ -394,6 +395,8 @@ export default function CollectionsPage() {
             </div>
 
             <ProvenanceNote ratingKey={open.ratingKey} />
+
+            <CollectionDisplayPanel ratingKey={open.ratingKey} />
 
             {editing ? (
               <div className="space-y-1.5">

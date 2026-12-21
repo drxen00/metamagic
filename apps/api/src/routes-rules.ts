@@ -1,6 +1,8 @@
 import type { FastifyInstance } from "fastify";
 import {
   actorAutomationSchema,
+  chartAutomationSchema,
+  seasonalAutomationSchema,
   automationSettingsSchema,
   autoAddExistingSchema,
   discordSettingsInputSchema,
@@ -65,15 +67,21 @@ import {
   getAutoAddExisting,
   getFranchiseAutoCreate,
   getActorAutomation,
+  getChartAutomation,
+  getSeasonalAutomation,
   getStudioAutomation,
   qualifyingCredits,
   runActorAutomation,
   runAutoAddExisting,
+  runChartAutomation,
   runFranchiseAutoCreate,
+  runSeasonalAutomation,
   runStudioAutomation,
   setActorAutomation,
   setAutoAddExisting,
+  setChartAutomation,
   setFranchiseAutoCreate,
+  setSeasonalAutomation,
   setStudioAutomation,
 } from "./automations.js";
 import { scanLibrary } from "./discover.js";
@@ -490,6 +498,8 @@ export function registerRuleRoutes(app: FastifyInstance): void {
     autoAdd: getAutoAddExisting(),
     studio: getStudioAutomation(),
     actor: getActorAutomation(),
+    charts: getChartAutomation(),
+    seasonal: getSeasonalAutomation(),
     lastRunAt: automationsLastRunAt(),
   });
 
@@ -512,6 +522,16 @@ export function registerRuleRoutes(app: FastifyInstance): void {
 
   app.put("/api/automations/actor", async (req): Promise<AutomationPresets> => {
     setActorAutomation(actorAutomationSchema.parse(req.body));
+    return presets();
+  });
+
+  app.put("/api/automations/charts", async (req): Promise<AutomationPresets> => {
+    setChartAutomation(chartAutomationSchema.parse(req.body));
+    return presets();
+  });
+
+  app.put("/api/automations/seasonal", async (req): Promise<AutomationPresets> => {
+    setSeasonalAutomation(seasonalAutomationSchema.parse(req.body));
     return presets();
   });
 
@@ -642,6 +662,22 @@ export function registerRuleRoutes(app: FastifyInstance): void {
     const client = requirePlex();
     const job = startJob("actor-run", (report) =>
       runActorAutomation(client, app.log, { report, manual: true }),
+    );
+    return { jobId: job.id };
+  });
+
+  app.post("/api/automations/charts/run", async () => {
+    const client = requirePlex();
+    const job = startJob("charts-run", (report) =>
+      runChartAutomation(client, app.log, { report, manual: true }),
+    );
+    return { jobId: job.id };
+  });
+
+  app.post("/api/automations/seasonal/run", async () => {
+    const client = requirePlex();
+    const job = startJob("seasonal-run", (report) =>
+      runSeasonalAutomation(client, app.log, { report, manual: true }),
     );
     return { jobId: job.id };
   });

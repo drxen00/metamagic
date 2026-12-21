@@ -377,6 +377,19 @@ interface TmdbDiscover {
   results?: (TmdbTitleResponse & { id: number })[];
 }
 
+/** TMDb ids from a chart endpoint (e.g. /trending/movie/week), in chart order. */
+export async function chartTmdbIds(path: string, maxPages = 10): Promise<string[]> {
+  const ids: string[] = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const data = await tmdbFetch<{ total_pages?: number; results?: { id: number }[] }>(
+      `${path}?page=${page}`,
+    );
+    for (const r of data.results ?? []) ids.push(String(r.id));
+    if (page >= (data.total_pages ?? 1)) break;
+  }
+  return ids;
+}
+
 /** Every movie carrying a keyword (paged, capped so one rule can't hammer the API). */
 export async function discoverByKeyword(
   keywordId: number,
