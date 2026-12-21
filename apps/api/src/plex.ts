@@ -7,7 +7,26 @@ import type {
   PagedResult,
   PlexCollection,
   PlexServerInfo,
+  CollectionDisplay,
 } from "@metamagic/shared";
+import { COLLECTION_MODES, COLLECTION_SORTS } from "@metamagic/shared";
+
+/** Plex's collectionMode numbers (collectionSort is just the COLLECTION_SORTS index). */
+const MODE_VALUES: Record<CollectionDisplay["mode"], number> = {
+  default: -1,
+  hide: 0,
+  hideItems: 1,
+  showItems: 2,
+};
+// Plex sends these as true/false or 1/0 depending on the version.
+const flag = (v: unknown) => v === true || v === 1 || v === "1";
+
+interface ManagedHub {
+  identifier?: string;
+  promotedToRecommended?: boolean | number | string;
+  promotedToOwnHome?: boolean | number | string;
+  promotedToSharedHome?: boolean | number | string;
+}
 
 const PLEX_HEADERS = {
   Accept: "application/json",
@@ -304,6 +323,99 @@ export class PlexClient {
 
   async deleteCollection(ratingKey: string): Promise<void> {
     await this.request(`/library/collections/${ratingKey}`, {}, { method: "DELETE" });
+  }
+
+  /** Move a collection item to just after `afterRatingKey` (or to the front). Needs custom sort. */
+  async moveCollectionItem(
+    collectionRatingKey: string,
+    itemRatingKey: string,
+    afterRatingKey?: string,
+  ): Promise<void> {
+    await this.request(
+      `/library/collections/${collectionRatingKey}/items/${itemRatingKey}/move`,
+      { after: afterRatingKey },
+      { method: "PUT" },
+    );
+  }
+
+  private async collectionMeta(ratingKey: string) {
+    const data = await this.request<{
+      MediaContainer: {
+        Metadata?: (PlexMetadata & { collectionSort?: string | number; collectionMode?: string | number })[];
+      };
+    }>(`/library/metadata/${ratingKey}`);
+    const meta = data.MediaContainer.Metadata?.[0];
+    if (!meta || meta.librarySectionID === undefined) throw new PlexError("Collection not found.", 404);
+    return { ...meta, sectionId: String(meta.librarySectionID) };
+  }
+
+  /** The collection's managed hub (Home / Recommended rows), if Plex has one for it yet. */
+  private async managedHub(sectionId: string, ratingKey: string) {
+    const data = await this.request<{ MediaContainer: { Hub?: ManagedHub[] } }>(
+      `/hubs/sections/${sectionId}/manage`,
+      { metadataItemId: ratingKey },
+    );
+    return data.MediaContainer?.Hub?.[0];
+  }
+
+  async collectionDisplay(ratingKey: string): Promise<CollectionDisplay> {
+    const meta = await this.collectionMeta(ratingKey);
+    const hub = await this.managedHub(meta.sectionId, ratingKey);
+    const mode = Number(meta.collectionMode ?? -1);
+    return {
+      recommended: flag(hub?.promotedToRecommended),
+      home: flag(hub?.promotedToOwnHome),
+      shared: flag(hub?.promotedToSharedHome),
+      sort: COLLECTION_SORTS[Number(meta.collectionSort ?? 0)] ?? "release",
+      mode: COLLECTION_MODES.find((m) => MODE_VALUES[m] === mode) ?? "default",
+    };
+  }
+
+  /** Change only the fields given. Home rows need Plex Pass on the owner's account. */
+  async setCollectionDisplay(ratingKey: string, patch: Partial<CollectionDisplay>): Promise<void> {
+    const meta = await this.collectionMeta(ratingKey);
+    if (patch.sort !== undefined || patch.mode !== undefined) {
+      await this.request(
+        `/library/metadata/${ratingKey}/prefs`,
+        {
+          collectionSort: patch.sort === undefined ? undefined : COLLECTION_SORTS.indexOf(patch.sort),
+          collectionMode: patch.mode === undefined ? undefined : MODE_VALUES[patch.mode],
+        },
+        { method: "PUT" },
+      );
+    }
+    if (patch.recommended === undefined && patch.home === undefined && patch.shared === undefined) {
+      return;
+    }
+    const hub = await this.managedHub(meta.sectionId, ratingKey);
+    const params = {
+      promotedToRecommended: Number(patch.recommended ?? flag(hub?.promotedToRecommended)),
+      promotedToOwnHome: Number(patch.home ?? flag(hub?.promotedToOwnHome)),
+      promotedToSharedHome: Number(patch.shared ?? flag(hub?.promotedToSharedHome)),
+    };
+    try {
+      if (hub?.identifier) {
+        await this.request(
+          `/hubs/sections/${meta.sectionId}/manage/${encodeURIComponent(hub.identifier)}`,
+          params,
+          { method: "PUT" },
+        );
+      } else {
+        await this.request(
+          `/hubs/sections/${meta.sectionId}/manage`,
+          { ...params, metadataItemId: ratingKey },
+          { method: "POST" },
+        );
+      }
+    } catch (err) {
+      if (err instanceof PlexError && (err.status === 401 || err.status === 403)) {
+        throw new PlexError(
+          "Plex refused to change the Home rows. Showing collections on Home needs Plex Pass on the server owner's account.",
+          403,
+        );
+      }
+      throw err;
+    }
   }
 
   /**

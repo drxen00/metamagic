@@ -26,12 +26,14 @@ MetaMagic gives you Kometa-grade automation — collections, artwork, overlays �
 
 - **Library browser** — poster grids for huge libraries with search, sort, genre/unwatched filters, and infinite scroll.
 - **Metadata & artwork editing** — edit titles, summaries, labels, and genres; pick posters/backgrounds from TMDb, MediUX, and ThePosterDB, per item or across a multi-select.
-- **Collections** — create, edit, and delete collections; a "Collections you could create" scan finds franchises you own films from; per-collection completeness against TMDb.
+- **Collections** — create, edit, and delete collections; a "Collections you could create" scan finds franchises you own films from; per-collection completeness against TMDb; put any collection on Home, friends' Home or Recommended, and set its order and how it shows in the library.
 - **Automations** (no YAML):
   - **MediUX Auto-Sync** — apply a MediUX set once and MetaMagic keeps that collection/show styled and complete as new content arrives.
   - **Franchise auto-create** — automatically build a collection for any TMDb franchise you own enough films from.
   - **Auto-add to existing** — drop new arrivals into the collections they belong to.
   - **Studio collections** — keep a collection of everything you own from a studio (DreamWorks, A24, Pixar…).
+  - **Trending and top rated** — collections of what you own from TMDb's trending, popular and top rated lists, kept in chart order.
+  - **Seasonal collections** — Christmas, Halloween, Thanksgiving and Valentine's Day collections that show on Home only during their dates.
   - **Auto-request** — optionally ask Radarr for missing collection films as new parts appear.
 - **Overlays** — burn badges (resolution, HDR, audio, ratings, custom text) into posters with a live drag-to-place preview; one click restores every original.
 - **Radarr / Sonarr** — request missing collection movies and missing show seasons, with completeness detection and a mandatory heads-up before any search.

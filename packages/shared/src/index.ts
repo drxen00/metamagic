@@ -215,6 +215,32 @@ export const editCollectionSchema = z.object({
 });
 export type EditCollectionInput = z.infer<typeof editCollectionSchema>;
 
+export const COLLECTION_SORTS = ["release", "alpha", "custom"] as const;
+export const COLLECTION_MODES = ["default", "hide", "hideItems", "showItems"] as const;
+
+/** Where a collection shows up in Plex and how it's ordered. */
+export interface CollectionDisplay {
+  /** A row on the library's Recommended tab. */
+  recommended: boolean;
+  /** A row on the owner's Home screen. */
+  home: boolean;
+  /** A row on the Home screens of people the server is shared with. */
+  shared: boolean;
+  sort: (typeof COLLECTION_SORTS)[number];
+  /** Plex's "collection mode": whether the collection and/or its items show in the library. */
+  mode: (typeof COLLECTION_MODES)[number];
+}
+
+export const collectionDisplaySchema = z
+  .object({
+    recommended: z.boolean(),
+    home: z.boolean(),
+    shared: z.boolean(),
+    sort: z.enum(COLLECTION_SORTS),
+    mode: z.enum(COLLECTION_MODES),
+  })
+  .partial();
+
 // ---------- Integrations ----------
 
 export interface IntegrationsStatus {
@@ -519,11 +545,51 @@ export interface ActorAutomation {
   actors: ActorCollection[];
 }
 
+export const CHART_IDS = [
+  "trending-movie",
+  "popular-movie",
+  "top_rated-movie",
+  "trending-tv",
+  "popular-tv",
+  "top_rated-tv",
+] as const;
+export type ChartId = (typeof CHART_IDS)[number];
+
+/** Collections of owned titles that are trending / popular / top rated on TMDb. */
+export interface ChartAutomation {
+  enabled: boolean;
+  charts: ChartId[];
+  /** Show newly created chart collections as rows on Home. */
+  showOnHome: boolean;
+}
+
+export const chartAutomationSchema = z.object({
+  enabled: z.boolean(),
+  charts: z.array(z.enum(CHART_IDS)).max(CHART_IDS.length),
+  showOnHome: z.boolean(),
+});
+
+export const SEASON_IDS = ["valentines", "halloween", "thanksgiving", "christmas"] as const;
+export type SeasonId = (typeof SEASON_IDS)[number];
+
+/** Holiday collections that appear on Home only during their dates. */
+export interface SeasonalAutomation {
+  enabled: boolean;
+  seasons: SeasonId[];
+}
+
+export const seasonalAutomationSchema = z.object({
+  enabled: z.boolean(),
+  seasons: z.array(z.enum(SEASON_IDS)).max(SEASON_IDS.length),
+});
+
 export interface AutomationPresets {
   franchise: FranchiseAutoCreate;
   autoAdd: AutoAddExisting;
   studio: StudioAutomation;
   actor: ActorAutomation;
+  charts: ChartAutomation;
+  seasonal: SeasonalAutomation;
   /** When the preset automations last ran (they're gated to once a day). */
   lastRunAt?: number;
 }

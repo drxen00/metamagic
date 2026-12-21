@@ -13,6 +13,17 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.41.0",
+    title: "Home rows, charts and holidays",
+    date: "2026-12-20",
+    added: [
+      "Put any collection on your Home screen, your friends' Home screens or the Recommended tab, straight from the collection's panel (needs Plex Pass).",
+      "Choose a collection's order (release date, A–Z or custom) and whether the library shows the collection, its titles or both.",
+      "New automation: collections of what you own from TMDb's trending, popular and top rated lists, kept in chart order and refreshed daily.",
+      "New automation: Christmas, Halloween, Thanksgiving and Valentine's Day collections that appear on Home during their dates and leave afterwards.",
+    ],
+  },
+  {
     version: "0.40.0",
     title: "Gotham everywhere",
     date: "2026-12-20",

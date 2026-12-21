@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import {
   applyArtworkSchema,
+  collectionDisplaySchema,
   editCollectionSchema,
   editItemSchema,
   integrationsSchema,
@@ -151,6 +152,18 @@ export function registerEditingRoutes(app: FastifyInstance): void {
       trigger: "manual",
     });
     return { ok: true };
+  });
+
+  // Home / Recommended rows, sort order and library display for one collection.
+  app.get<{ Params: { ratingKey: string } }>("/api/collections/:ratingKey/display", async (req) =>
+    requirePlex().collectionDisplay(req.params.ratingKey),
+  );
+
+  app.put<{ Params: { ratingKey: string } }>("/api/collections/:ratingKey/display", async (req) => {
+    const patch = collectionDisplaySchema.parse(req.body);
+    const client = requirePlex();
+    await client.setCollectionDisplay(req.params.ratingKey, patch);
+    return client.collectionDisplay(req.params.ratingKey);
   });
 
   app.put<{ Params: { ratingKey: string } }>("/api/collections/:ratingKey/edit", async (req) => {

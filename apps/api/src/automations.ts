@@ -2,8 +2,12 @@ import type { FastifyBaseLogger } from "fastify";
 import type {
   ActorAutomation,
   AutoAddExisting,
+  ChartAutomation,
+  ChartId,
   FranchiseAutoCreate,
   LibrarySection,
+  SeasonalAutomation,
+  SeasonId,
   StudioAutomation,
 } from "@metamagic/shared";
 import { EDIT_TYPE_IDS, type PlexClient } from "./plex.js";
@@ -12,7 +16,10 @@ import { discoverCollections } from "./discover.js";
 import { indexByIds } from "./mediux.js";
 import { resolveTmdbCollection } from "./collection-match.js";
 import {
+  chartTmdbIds,
   discoverByCompany,
+  discoverByKeyword,
+  searchKeywords,
   getTmdbCollectionParts,
   personMovieCredits,
   tmdbConfigured,
@@ -78,6 +85,22 @@ export function getActorAutomation(): ActorAutomation {
 
 export function setActorAutomation(cfg: ActorAutomation): void {
   setAppSetting("auto_actor", JSON.stringify(cfg));
+}
+
+export function getChartAutomation(): ChartAutomation {
+  return readJson<ChartAutomation>("auto_charts", { enabled: false, charts: [], showOnHome: true });
+}
+
+export function setChartAutomation(cfg: ChartAutomation): void {
+  setAppSetting("auto_charts", JSON.stringify(cfg));
+}
+
+export function getSeasonalAutomation(): SeasonalAutomation {
+  return readJson<SeasonalAutomation>("auto_seasonal", { enabled: false, seasons: [] });
+}
+
+export function setSeasonalAutomation(cfg: SeasonalAutomation): void {
+  setAppSetting("auto_seasonal", JSON.stringify(cfg));
 }
 
 export function automationsLastRunAt(): number | undefined {
@@ -354,7 +377,8 @@ async function syncNamedCollection(
     report?: AutomationReporter;
     onCreated?: (ratingKey: string, sectionId: string) => Promise<void>;
   },
-): Promise<void> {
+): Promise<string[]> {
+  const touched: string[] = [];
   const bySection = new Map<string, string[]>();
   for (const o of owned) {
     const keys = bySection.get(o.sectionId) ?? [];
@@ -371,6 +395,7 @@ async function syncNamedCollection(
     const existing = ctx.byName.get(key);
 
     if (existing) {
+      touched.push(existing.ratingKey);
       const children = await client.collectionChildren(existing.ratingKey);
       const present = new Set(children.map((c) => c.ratingKey));
       const toAdd = keys.filter((k) => !present.has(k));
@@ -389,6 +414,7 @@ async function syncNamedCollection(
       });
     } else {
       const created = await client.createCollection(sectionId, section.type, name, keys);
+      touched.push(created.ratingKey);
       ctx.byName.set(key, { ratingKey: created.ratingKey });
       await opts.onCreated?.(created.ratingKey, sectionId);
       opts.report?.log(`✓ created “${name}”${where} (${keys.length} films)`);
@@ -401,6 +427,218 @@ async function syncNamedCollection(
       });
     }
   }
+  return touched;
+}
+
+// ---------- Chart collections (trending / popular / top rated) ----------
+
+const CHART_SIZE = 20;
+
+const CHARTS: Record<ChartId, { name: string; path: string; type: "movie" | "show" }> = {
+  "trending-movie": { name: "Trending movies", path: "/trending/movie/week", type: "movie" },
+  "popular-movie": { name: "Popular movies", path: "/movie/popular", type: "movie" },
+  "top_rated-movie": { name: "Top rated movies", path: "/movie/top_rated", type: "movie" },
+  "trending-tv": { name: "Trending shows", path: "/trending/tv/week", type: "show" },
+  "popular-tv": { name: "Popular shows", path: "/tv/popular", type: "show" },
+  "top_rated-tv": { name: "Top rated shows", path: "/tv/top_rated", type: "show" },
+};
+
+/**
+ * Keep a collection per chart holding the owned titles on it, in chart order.
+ * MetaMagic owns these: titles that fall off the chart are removed.
+ */
+export async function runChartAutomation(
+  client: PlexClient,
+  log: FastifyBaseLogger,
+  opts: RunOpts = {},
+): Promise<void> {
+  const cfg = getChartAutomation();
+  if (!opts.manual && !cfg.enabled) return;
+  if (cfg.charts.length === 0) {
+    opts.report?.log("• no charts picked — choose some in settings.");
+    return;
+  }
+  if (!tmdbConfigured()) {
+    opts.report?.log("✗ Add a TMDb API key in Settings first.");
+    return;
+  }
+
+  const ctx = await namedCollectionContext(client);
+  for (const id of cfg.charts) {
+    const chart = CHARTS[id];
+    try {
+      opts.report?.setCurrent(`Checking ${chart.name}…`);
+      const ranked = await chartTmdbIds(chart.path);
+      // shortcut: the library index keys movies and shows by bare TMDb id, so a show whose
+      // id equals an owned movie's is missed; key the index by type if that ever bites.
+      const bySection = new Map<string, string[]>();
+      for (const tmdbId of ranked) {
+        const hit = ctx.index.get(`tmdb:${tmdbId}`);
+        if (!hit || hit.type !== chart.type) continue;
+        const keys = bySection.get(hit.sectionId) ?? [];
+        if (keys.length < CHART_SIZE && !keys.includes(hit.ratingKey)) keys.push(hit.ratingKey);
+        bySection.set(hit.sectionId, keys);
+      }
+      if (bySection.size === 0) {
+        opts.report?.log(`· ${chart.name} — nothing on the chart is in your library`);
+        continue;
+      }
+      for (const [sectionId, keys] of bySection) {
+        await syncChartCollection(client, ctx, chart.name, sectionId, keys, {
+          showOnHome: cfg.showOnHome,
+          report: opts.report,
+        });
+      }
+      log.info({ chart: id }, "chart automation");
+    } catch (err) {
+      opts.report?.log(`✗ ${chart.name} — ${err instanceof Error ? err.message : "failed"}`);
+      log.error({ err, chart: id }, "chart automation failed");
+    }
+  }
+  opts.report?.log("• done");
+}
+
+/** Make a collection hold exactly `keys`, in that order. */
+async function syncChartCollection(
+  client: PlexClient,
+  ctx: NamedCollectionContext,
+  name: string,
+  sectionId: string,
+  keys: string[],
+  opts: { showOnHome: boolean; report?: AutomationReporter },
+): Promise<void> {
+  const section = ctx.sections.find((s) => s.id === sectionId);
+  if (!section) return;
+  const where = ctx.sections.filter((s) => s.type === section.type).length > 1 ? ` (${section.title})` : "";
+  const mapKey = `${sectionId}:${normTitle(name)}`;
+  let ratingKey = ctx.byName.get(mapKey)?.ratingKey;
+
+  if (!ratingKey) {
+    ratingKey = (await client.createCollection(sectionId, section.type, name, keys)).ratingKey;
+    ctx.byName.set(mapKey, { ratingKey });
+    // New collections sort by release date; charts read in chart order.
+    await client.setCollectionDisplay(ratingKey, { sort: "custom" });
+    if (opts.showOnHome) {
+      await client
+        .setCollectionDisplay(ratingKey, { home: true, recommended: true })
+        .catch((err) => opts.report?.log(`· ${name}${where} — not put on Home: ${(err as Error).message}`));
+    }
+    opts.report?.log(`✓ created “${name}”${where} (${keys.length})`);
+    recordActivity({
+      kind: "collection-created",
+      title: `Created collection “${name}”`,
+      detail: `${keys.length} title(s)`,
+      status: "ok",
+      trigger: "chart collections",
+    });
+  } else {
+    const children = await client.collectionChildren(ratingKey);
+    const want = new Set(keys);
+    const present = new Set(children.map((c) => c.ratingKey));
+    const stale = children.filter((c) => !want.has(c.ratingKey));
+    const toAdd = keys.filter((k) => !present.has(k));
+    for (const c of stale) await client.removeFromCollection(ratingKey, c.ratingKey);
+    if (toAdd.length > 0) await client.addToCollection(ratingKey, toAdd);
+    if (stale.length + toAdd.length === 0) {
+      opts.report?.log(`· ${name}${where} — unchanged`);
+    } else {
+      opts.report?.log(`✓ ${name}${where} — ${toAdd.length} in, ${stale.length} out`);
+      recordActivity({
+        kind: "collection-updated",
+        title: name,
+        detail: `${toAdd.length} added, ${stale.length} removed`,
+        status: "ok",
+        trigger: "chart collections",
+      });
+    }
+  }
+
+  const order = (await client.collectionChildren(ratingKey)).map((c) => c.ratingKey);
+  if (order.join() !== keys.join()) {
+    await client.setCollectionDisplay(ratingKey, { sort: "custom" });
+    for (let i = 0; i < keys.length; i++) {
+      await client.moveCollectionItem(ratingKey, keys[i], keys[i - 1]);
+    }
+  }
+}
+
+// ---------- Seasonal collections ----------
+
+/** Dates are MM-DD; a window may wrap past New Year. */
+export const SEASONS: Record<SeasonId, { name: string; keyword: string; start: string; end: string }> = {
+  valentines: { name: "Valentine's Day", keyword: "valentine's day", start: "02-01", end: "02-14" },
+  halloween: { name: "Halloween", keyword: "halloween", start: "10-01", end: "10-31" },
+  thanksgiving: { name: "Thanksgiving", keyword: "thanksgiving", start: "11-01", end: "11-30" },
+  christmas: { name: "Christmas", keyword: "christmas", start: "12-01", end: "12-31" },
+};
+
+export function inSeason(today: string, start: string, end: string): boolean {
+  return start <= end ? today >= start && today <= end : today >= start || today <= end;
+}
+
+/**
+ * Keep a collection of owned movies per holiday (by TMDb keyword) and show it
+ * on Home only during its dates. Adds only, like the studio collections.
+ */
+export async function runSeasonalAutomation(
+  client: PlexClient,
+  log: FastifyBaseLogger,
+  opts: RunOpts = {},
+): Promise<void> {
+  const cfg = getSeasonalAutomation();
+  if (!opts.manual && !cfg.enabled) return;
+  if (cfg.seasons.length === 0) {
+    opts.report?.log("• no holidays picked — choose some in settings.");
+    return;
+  }
+  if (!tmdbConfigured()) {
+    opts.report?.log("✗ Add a TMDb API key in Settings first.");
+    return;
+  }
+
+  const now = new Date();
+  const today = `${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const ctx = await namedCollectionContext(client);
+
+  for (const id of cfg.seasons) {
+    const season = SEASONS[id];
+    try {
+      opts.report?.setCurrent(`Checking ${season.name}…`);
+      const keyword = (await searchKeywords(season.keyword)).find(
+        (k) => k.name.toLowerCase() === season.keyword,
+      );
+      if (!keyword) {
+        opts.report?.log(`✗ ${season.name} — TMDb has no “${season.keyword}” keyword`);
+        continue;
+      }
+      // shortcut: reads TMDb's 500 most popular titles for the keyword, so very obscure
+      // holiday films are missed; page further if users report gaps.
+      const movies = await discoverByKeyword(keyword.id, 25);
+      const owned = movies
+        .map((m) => ctx.index.get(`tmdb:${m.tmdbId}`))
+        .filter((hit): hit is NonNullable<typeof hit> => !!hit && hit.type === "movie");
+      if (owned.length === 0) {
+        opts.report?.log(`· ${season.name} — no holiday films in your library`);
+        continue;
+      }
+      const collections = await syncNamedCollection(client, ctx, season.name, owned, {
+        trigger: "seasonal collections",
+        report: opts.report,
+      });
+      const on = inSeason(today, season.start, season.end);
+      for (const ratingKey of collections) {
+        await client
+          .setCollectionDisplay(ratingKey, { home: on, recommended: on })
+          .catch((err) => opts.report?.log(`· ${season.name} — ${(err as Error).message}`));
+      }
+      opts.report?.log(`· ${season.name} — ${on ? "on Home now" : "off Home until its dates"}`);
+      log.info({ season: id, on }, "seasonal automation");
+    } catch (err) {
+      opts.report?.log(`✗ ${season.name} — ${err instanceof Error ? err.message : "failed"}`);
+      log.error({ err, season: id }, "seasonal automation failed");
+    }
+  }
+  opts.report?.log("• done");
 }
 
 /** True when any preset automation is switched on. */
@@ -409,7 +647,9 @@ export function presetAutomationsAnyEnabled(): boolean {
     getFranchiseAutoCreate().enabled ||
     getAutoAddExisting().enabled ||
     getStudioAutomation().enabled ||
-    getActorAutomation().enabled
+    getActorAutomation().enabled ||
+    getChartAutomation().enabled ||
+    getSeasonalAutomation().enabled
   );
 }
 
@@ -507,5 +747,15 @@ export async function runPresetAutomations(
     await runActorAutomation(client, log);
   } catch (err) {
     log.error({ err }, "actor automation sweep threw");
+  }
+  try {
+    await runChartAutomation(client, log);
+  } catch (err) {
+    log.error({ err }, "chart automation sweep threw");
+  }
+  try {
+    await runSeasonalAutomation(client, log);
+  } catch (err) {
+    log.error({ err }, "seasonal automation sweep threw");
   }
 }

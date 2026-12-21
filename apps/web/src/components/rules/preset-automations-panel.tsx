@@ -4,6 +4,7 @@ import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Building2,
+  CalendarHeart,
   FolderPlus,
   Layers,
   Pause,
@@ -14,6 +15,7 @@ import {
   Settings,
   Lightbulb,
   Trash2,
+  TrendingUp,
   UserRound,
 } from "lucide-react";
 import type {
@@ -22,9 +24,13 @@ import type {
   ActorSuggestions,
   JobStatus,
   AutomationPresets,
+  ChartAutomation,
+  ChartId,
   CompanyOption,
   PersonOption,
   PlexCollection,
+  SeasonalAutomation,
+  SeasonId,
   StudioAutomation,
 } from "@metamagic/shared";
 import { api } from "@/lib/api";
@@ -249,6 +255,10 @@ export function PresetAutomations() {
       <StudioCard />
 
       <ActorCard />
+
+      <ChartsCard data={data?.charts} onSaved={invalidate} />
+
+      <SeasonalCard data={data?.seasonal} onSaved={invalidate} />
 
       {franchiseRun.dialog("Creating franchise collections")}
       {autoAddRun.dialog("Adding to existing collections")}
@@ -857,5 +867,164 @@ function ActorCard() {
       </Card>
       {actorRun.dialog("Building actor collections")}
     </>
+  );
+}
+
+const CHART_OPTIONS: { id: ChartId; label: string }[] = [
+  { id: "trending-movie", label: "Trending movies" },
+  { id: "popular-movie", label: "Popular movies" },
+  { id: "top_rated-movie", label: "Top rated movies" },
+  { id: "trending-tv", label: "Trending shows" },
+  { id: "popular-tv", label: "Popular shows" },
+  { id: "top_rated-tv", label: "Top rated shows" },
+];
+
+const SEASON_OPTIONS: { id: SeasonId; label: string }[] = [
+  { id: "valentines", label: "Valentine's Day · Feb 1–14" },
+  { id: "halloween", label: "Halloween · October" },
+  { id: "thanksgiving", label: "Thanksgiving · November" },
+  { id: "christmas", label: "Christmas · December" },
+];
+
+const pickPill = (on: boolean) =>
+  cn(
+    "h-8 rounded-full border px-3.5 text-xs transition-[border-color,color,transform] duration-300 ease-[var(--spring)] active:scale-[0.96] active:duration-75 disabled:opacity-50",
+    on
+      ? "border-foreground/80 text-foreground"
+      : "border-border text-muted-foreground hover:border-foreground/30 hover:text-foreground",
+  );
+
+/** Collections of owned titles on TMDb's trending / popular / top rated lists. */
+function ChartsCard({ data, onSaved }: { data?: ChartAutomation; onSaved: () => void }) {
+  const cfg = data ?? { enabled: false, charts: [], showOnHome: true };
+  const run = useRunNow("/api/automations/charts/run", onSaved);
+  const save = useMutation({
+    mutationFn: (body: ChartAutomation) =>
+      api("/api/automations/charts", { method: "PUT", body: JSON.stringify(body) }),
+    onSuccess: onSaved,
+  });
+  const toggle = (id: ChartId) =>
+    save.mutate({
+      ...cfg,
+      charts: cfg.charts.includes(id) ? cfg.charts.filter((c) => c !== id) : [...cfg.charts, id],
+    });
+
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <CardTitle className="flex items-center gap-2">
+              <TrendingUp className="h-4 w-4 text-muted-foreground" /> Trending and top rated
+            </CardTitle>
+            <CardDescription className="mt-1 max-w-2xl">
+              Keep collections of what you own from TMDb&apos;s trending, popular and top rated
+              lists, in chart order (up to 20 each). They refresh daily, and titles that drop off
+              the chart leave the collection.
+            </CardDescription>
+          </div>
+          <div className="flex items-center gap-1.5">
+            {run.button}
+            <Button
+              variant={cfg.enabled ? "default" : "outline"}
+              loading={save.isPending && save.variables?.enabled !== cfg.enabled}
+              onClick={() => save.mutate({ ...cfg, enabled: !cfg.enabled })}
+            >
+              {cfg.enabled ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+              {cfg.enabled ? "On" : "Off"}
+            </Button>
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Charts">
+          {CHART_OPTIONS.map((o) => (
+            <button
+              key={o.id}
+              type="button"
+              aria-pressed={cfg.charts.includes(o.id)}
+              disabled={save.isPending}
+              onClick={() => toggle(o.id)}
+              className={pickPill(cfg.charts.includes(o.id))}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
+        <label className="flex w-fit cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+          <input
+            type="checkbox"
+            checked={cfg.showOnHome}
+            disabled={save.isPending}
+            onChange={() => save.mutate({ ...cfg, showOnHome: !cfg.showOnHome })}
+            className="h-3.5 w-3.5 accent-[hsl(var(--primary))]"
+          />
+          Show new chart collections as rows on Home (needs Plex Pass)
+        </label>
+      </CardContent>
+      {run.dialog("Updating chart collections")}
+    </Card>
+  );
+}
+
+/** Holiday collections that show on Home only during their dates. */
+function SeasonalCard({ data, onSaved }: { data?: SeasonalAutomation; onSaved: () => void }) {
+  const cfg = data ?? { enabled: false, seasons: [] };
+  const run = useRunNow("/api/automations/seasonal/run", onSaved);
+  const save = useMutation({
+    mutationFn: (body: SeasonalAutomation) =>
+      api("/api/automations/seasonal", { method: "PUT", body: JSON.stringify(body) }),
+    onSuccess: onSaved,
+  });
+  const toggle = (id: SeasonId) =>
+    save.mutate({
+      ...cfg,
+      seasons: cfg.seasons.includes(id) ? cfg.seasons.filter((s) => s !== id) : [...cfg.seasons, id],
+    });
+
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <CardTitle className="flex items-center gap-2">
+              <CalendarHeart className="h-4 w-4 text-muted-foreground" /> Seasonal collections
+            </CardTitle>
+            <CardDescription className="mt-1 max-w-2xl">
+              Collect your holiday films by TMDb keyword. Each collection shows as a row on Home
+              and Recommended during its dates and leaves Home afterwards (needs Plex Pass).
+            </CardDescription>
+          </div>
+          <div className="flex items-center gap-1.5">
+            {run.button}
+            <Button
+              variant={cfg.enabled ? "default" : "outline"}
+              loading={save.isPending && save.variables?.enabled !== cfg.enabled}
+              onClick={() => save.mutate({ ...cfg, enabled: !cfg.enabled })}
+            >
+              {cfg.enabled ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+              {cfg.enabled ? "On" : "Off"}
+            </Button>
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent>
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Holidays">
+          {SEASON_OPTIONS.map((o) => (
+            <button
+              key={o.id}
+              type="button"
+              aria-pressed={cfg.seasons.includes(o.id)}
+              disabled={save.isPending}
+              onClick={() => toggle(o.id)}
+              className={pickPill(cfg.seasons.includes(o.id))}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
+      </CardContent>
+      {run.dialog("Updating seasonal collections")}
+    </Card>
   );
 }
