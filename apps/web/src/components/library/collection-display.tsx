@@ -2,15 +2,15 @@
 
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { XCircle } from "lucide-react";
 import type { CollectionDisplay } from "@metamagic/shared";
 import { api } from "@/lib/api";
-import { cn } from "@/lib/utils";
+import { ErrorNote } from "@/components/ui/error-note";
 import { NativeSelect } from "@/components/ui/input";
+import { Pill } from "@/components/ui/pill";
 
 const ROWS: { key: "home" | "shared" | "recommended"; label: string }[] = [
   { key: "home", label: "Home" },
-  { key: "shared", label: "Friends' Home" },
+  { key: "shared", label: "Friends’ Home" },
   { key: "recommended", label: "Recommended" },
 ];
 
@@ -27,19 +27,18 @@ const MODES: { value: CollectionDisplay["mode"]; label: string }[] = [
   { value: "hide", label: "Only its titles" },
 ];
 
-const pill = (on: boolean) =>
-  cn(
-    "h-8 rounded-full border px-3.5 text-xs transition-[border-color,color,transform] duration-300 ease-[var(--spring)] active:scale-[0.96] active:duration-75 disabled:opacity-50",
-    on
-      ? "border-foreground/80 text-foreground"
-      : "border-border text-muted-foreground hover:border-foreground/30 hover:text-foreground",
-  );
-
 /** Where a collection shows in Plex (Home rows), its order, and how it sits in the library. */
-export function CollectionDisplayPanel({ ratingKey }: { ratingKey: string }) {
+export function CollectionDisplayPanel({
+  ratingKey,
+  smart,
+}: {
+  ratingKey: string;
+  /** Its rules set the order, not this panel */
+  smart?: boolean;
+}) {
   const qc = useQueryClient();
   const queryKey = ["collection-display", ratingKey];
-  const { data, error: loadError } = useQuery({
+  const { data, error } = useQuery({
     queryKey,
     queryFn: () => api<CollectionDisplay>(`/api/collections/${ratingKey}/display`),
   });
@@ -53,44 +52,42 @@ export function CollectionDisplayPanel({ ratingKey }: { ratingKey: string }) {
     onSuccess: (next) => qc.setQueryData(queryKey, next),
   });
 
-  const error = (save.error ?? loadError) as Error | null;
-
   return (
     <div className="space-y-3 rounded-2xl border border-border/60 bg-secondary/20 p-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <span className="w-20 shrink-0 text-xs text-muted-foreground">Show on</span>
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Show on">
           {ROWS.map((r) => (
-            <button
+            <Pill
               key={r.key}
-              type="button"
-              aria-pressed={data?.[r.key] ?? false}
+              on={data?.[r.key] ?? false}
               disabled={!data || save.isPending}
               onClick={() => data && save.mutate({ [r.key]: !data[r.key] })}
-              className={pill(data?.[r.key] ?? false)}
+              className="text-xs"
             >
               {r.label}
-            </button>
+            </Pill>
           ))}
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span className="w-20 shrink-0 text-xs text-muted-foreground">Order</span>
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Order">
-          {SORTS.map((s) => (
-            <button
-              key={s.value}
-              type="button"
-              aria-pressed={data?.sort === s.value}
-              disabled={!data || save.isPending}
-              onClick={() => save.mutate({ sort: s.value })}
-              className={pill(data?.sort === s.value)}
-            >
-              {s.label}
-            </button>
-          ))}
+      {!smart && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <span className="w-20 shrink-0 text-xs text-muted-foreground">Order</span>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Order">
+            {SORTS.map((s) => (
+              <Pill
+                key={s.value}
+                on={data?.sort === s.value}
+                disabled={!data || save.isPending}
+                onClick={() => save.mutate({ sort: s.value })}
+                className="text-xs"
+              >
+                {s.label}
+              </Pill>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <label htmlFor={`mode-${ratingKey}`} className="w-20 shrink-0 text-xs text-muted-foreground">
           In library
@@ -109,11 +106,7 @@ export function CollectionDisplayPanel({ ratingKey }: { ratingKey: string }) {
           ))}
         </NativeSelect>
       </div>
-      {error && (
-        <p className="flex items-start gap-2 text-xs text-destructive">
-          <XCircle className="mt-px h-3.5 w-3.5 shrink-0" /> {error.message}
-        </p>
-      )}
+      <ErrorNote error={save.error ?? error} />
     </div>
   );
 }

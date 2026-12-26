@@ -16,8 +16,19 @@ import {
   listOverlayPresets,
   updateOverlayPreset,
 } from "./db.js";
-import { applyOverlays, badgeLayout, compositePoster, loadOriginalPoster, restoreAll } from "./overlays.js";
+import {
+  applyOverlays,
+  autoOverlays,
+  badgeLayout,
+  compositePoster,
+  loadOriginalPoster,
+  overlayPresetChanged,
+  overlayRunSummary,
+  restoreAll,
+  setAutoOverlay,
+} from "./overlays.js";
 import { startJob } from "./jobs.js";
+import { count } from "./count.js";
 import { recordActivity } from "./activity.js";
 
 export function registerOverlayRoutes(app: FastifyInstance): void {
@@ -34,11 +45,14 @@ export function registerOverlayRoutes(app: FastifyInstance): void {
     const input = overlayPresetInputSchema.parse(req.body);
     const preset = updateOverlayPreset(Number(req.params.id), input);
     if (!preset) return reply.status(404).send({ error: "Preset not found" });
+    overlayPresetChanged(preset.id);
     return preset;
   });
 
   app.delete<{ Params: { id: string } }>("/api/overlays/presets/:id", async (req) => {
-    deleteOverlayPreset(Number(req.params.id));
+    const id = Number(req.params.id);
+    overlayPresetChanged(id, true);
+    deleteOverlayPreset(id);
     return { ok: true };
   });
 
@@ -111,12 +125,15 @@ export function registerOverlayRoutes(app: FastifyInstance): void {
     const preset = getOverlayPreset(input.presetId);
     if (!preset) return reply.status(404).send({ error: "Preset not found" });
     const client = requirePlex();
+    if (input.keepUpdated !== undefined && !input.ratingKeys) {
+      setAutoOverlay(input.sectionId, input.keepUpdated ? preset.id : undefined);
+    }
     const job = startJob<{ ratingKey: string; title: string }>("overlay-apply", async (report) => {
       const res = await applyOverlays(client, preset, input.sectionId, input.ratingKeys, report);
       recordActivity({
         kind: "overlay-apply",
         title: `“${preset.name}” overlay`,
-        detail: `${res.applied} overlaid, ${res.skipped} skipped, ${res.failed} failed`,
+        detail: overlayRunSummary(res),
         status: res.failed > 0 && res.applied === 0 ? "error" : "ok",
         trigger: "manual",
       });
@@ -126,13 +143,22 @@ export function registerOverlayRoutes(app: FastifyInstance): void {
 
   app.get("/api/overlays/status", async (): Promise<OverlayStatus> => ({
     overlaidCount: countOriginalArtwork(),
+    auto: autoOverlays(),
   }));
+
+  /** Stop keeping a library up to date. Its posters stay as they are. */
+  app.delete<{ Params: { sectionId: string } }>("/api/overlays/auto/:sectionId", async (req) => {
+    setAutoOverlay(req.params.sectionId);
+    return { ok: true };
+  });
 
   app.post("/api/overlays/restore", async () => {
     const client = requirePlex();
+    // Otherwise the next automatic run would put the badges right back.
+    for (const { sectionId } of autoOverlays()) setAutoOverlay(sectionId);
     const keys = listOriginalArtwork().map((o) => o.ratingKey);
     const job = startJob<{ ratingKey: string }>("overlay-restore", async (report) => {
-      report.log(`• restoring ${keys.length} original poster(s)`);
+      report.log(`• restoring ${count(keys.length, "original poster")}`);
       const res = await restoreAll(client, keys, report);
       recordActivity({
         kind: "overlay-restore",
@@ -144,15 +170,4 @@ export function registerOverlayRoutes(app: FastifyInstance): void {
     });
     return { jobId: job.id };
   });
-
-  app.post<{ Params: { ratingKey: string } }>(
-    "/api/overlays/restore/:ratingKey",
-    async (req) => {
-      const client = requirePlex();
-      const job = startJob<{ ratingKey: string }>("overlay-restore", async (report) => {
-        await restoreAll(client, [req.params.ratingKey], report);
-      });
-      return { jobId: job.id };
-    },
-  );
 }

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Server, Unplug, XCircle } from "lucide-react";
+import { CheckCircle2, Server, Unplug } from "lucide-react";
 import { GoldDollar } from "@/components/shell/gold-dollar";
 import { DONATE_URL } from "@/components/shell/app-bar";
 import type {
@@ -13,13 +13,16 @@ import type {
   PlexServerInfo,
 } from "@metamagic/shared";
 import { api } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import { Topbar } from "@/components/shell/topbar";
 import { MediuxImportPanel } from "@/components/library/mediux-import-panel";
 import { ArrSettingsCards } from "@/components/settings/arr-settings";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClass } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input, Label } from "@/components/ui/input";
+import { ConfirmDialog } from "@/components/ui/dialog";
+import { ErrorNote } from "@/components/ui/error-note";
+import { Check, Input, Label } from "@/components/ui/input";
 
 interface TestResult {
   server: PlexServerInfo;
@@ -36,6 +39,7 @@ export default function SettingsPage() {
   const [url, setUrl] = React.useState("");
   const [token, setToken] = React.useState("");
   const [testResult, setTestResult] = React.useState<TestResult | null>(null);
+  const [confirmDisconnect, setConfirmDisconnect] = React.useState(false);
 
   React.useEffect(() => {
     if (connection?.url) setUrl(connection.url);
@@ -66,13 +70,16 @@ export default function SettingsPage() {
 
   const disconnect = useMutation({
     mutationFn: () => api<ConnectionStatus>("/api/settings/connection", { method: "DELETE" }),
-    onSuccess: () => qc.invalidateQueries(),
+    onSuccess: () => {
+      setConfirmDisconnect(false);
+      qc.invalidateQueries();
+    },
   });
 
   return (
     <main>
       <Topbar title="Settings" />
-      <div className="max-w-2xl space-y-6 p-4 md:p-8">
+      <div className="max-w-2xl space-y-6 p-4 md:p-8 xl:max-w-none">
         {connection?.connected && (
           <Card className="ember-fill border-transparent text-white">
             <CardContent className="flex items-center justify-between gap-4 p-5">
@@ -91,108 +98,120 @@ export default function SettingsPage() {
                 variant="outline"
                 size="sm"
                 className="border-white/30 text-white hover:bg-white/15"
-                loading={disconnect.isPending}
-                onClick={() => disconnect.mutate()}
+                onClick={() => setConfirmDisconnect(true)}
               >
                 <Unplug className="h-3.5 w-3.5" /> Disconnect
               </Button>
             </CardContent>
           </Card>
         )}
+        <ConfirmDialog
+          open={confirmDisconnect}
+          onClose={() => setConfirmDisconnect(false)}
+          title="Disconnect from Plex?"
+          action="Disconnect"
+          loading={disconnect.isPending}
+          error={disconnect.error}
+          onConfirm={() => disconnect.mutate()}
+        >
+          <p>
+            MetaMagic forgets the server’s address and token, and nothing runs until you connect
+            again. Your library, collections and settings stay as they are.
+          </p>
+        </ConfirmDialog>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Plex connection</CardTitle>
-            <CardDescription>
-              Your token is encrypted at rest with AES-256-GCM and never sent to the browser.{" "}
-              <a
-                className="text-primary underline-offset-2 hover:underline"
-                href="https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/"
-                target="_blank"
-                rel="noreferrer"
-              >
-                How to find your token
-              </a>
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="plex-url">Server URL</Label>
-              <Input
-                id="plex-url"
-                placeholder="http://192.168.1.10:32400"
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="plex-token">Plex Token</Label>
-              <Input
-                id="plex-token"
-                type="password"
-                placeholder={connection?.connected ? "•••••••• (saved)" : "Your Plex token"}
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-              />
-            </div>
-
-            {test.isError && (
-              <p className="flex items-center gap-2 text-sm text-destructive">
-                <XCircle className="h-4 w-4 shrink-0" /> {(test.error as Error).message}
-              </p>
-            )}
-            {save.isError && (
-              <p className="flex items-center gap-2 text-sm text-destructive">
-                <XCircle className="h-4 w-4 shrink-0" /> {(save.error as Error).message}
-              </p>
-            )}
-            {testResult && (
-              <div className="space-y-2 rounded-md border border-success/30 bg-success/5 p-3">
-                <p className="flex items-center gap-2 text-sm font-medium text-success">
-                  <CheckCircle2 className="h-4 w-4" /> Found “{testResult.server.name}” (v
-                  {testResult.server.version})
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {testResult.sections.map((s) => (
-                    <Badge key={s.id} variant="secondary">
-                      {s.title}
-                    </Badge>
-                  ))}
+        <div className="grid items-start gap-6 xl:grid-cols-2">
+          <div className="space-y-6">
+            <Card>
+              <CardHeader>
+                <CardTitle>Plex connection</CardTitle>
+                <CardDescription>
+                  Your token is encrypted at rest with AES-256-GCM and never sent to the browser.{" "}
+                  <a
+                    className="text-primary underline-offset-2 hover:underline"
+                    href="https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    How to find your token
+                  </a>
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="plex-url">Server URL</Label>
+                  <Input
+                    id="plex-url"
+                    placeholder="http://192.168.1.10:32400"
+                    value={url}
+                    onChange={(e) => setUrl(e.target.value)}
+                  />
                 </div>
-              </div>
-            )}
-            {save.isSuccess && !testResult && (
-              <p className="flex items-center gap-2 text-sm text-success">
-                <CheckCircle2 className="h-4 w-4" /> Connection saved.
-              </p>
-            )}
+                <div className="space-y-1.5">
+                  <Label htmlFor="plex-token">Plex token</Label>
+                  <Input
+                    id="plex-token"
+                    type="password"
+                    placeholder={
+                      connection?.connected ? "Saved. Enter it again to change it" : "Your Plex token"
+                    }
+                    value={token}
+                    onChange={(e) => setToken(e.target.value)}
+                  />
+                </div>
 
-            <div className="flex gap-2 pt-1">
-              <Button
-                variant="outline"
-                loading={test.isPending}
-                disabled={!url || !token}
-                onClick={() => test.mutate()}
-              >
-                Test connection
-              </Button>
-              <Button
-                loading={save.isPending}
-                disabled={!url || !token}
-                onClick={() => save.mutate()}
-              >
-                Save &amp; connect
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
+                <ErrorNote error={save.error ?? test.error} />
+                {testResult && (
+                  <div className="space-y-2 rounded-md border border-success/30 bg-success/5 p-3">
+                    <p className="flex items-center gap-2 text-sm font-medium text-success">
+                      <CheckCircle2 className="h-4 w-4" /> Found “{testResult.server.name}” (v
+                      {testResult.server.version})
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {testResult.sections.map((s) => (
+                        <Badge key={s.id} variant="secondary">
+                          {s.title}
+                        </Badge>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {save.isSuccess && !testResult && (
+                  <p className="flex items-center gap-2 text-sm text-success">
+                    <CheckCircle2 className="h-4 w-4" /> Connection saved
+                  </p>
+                )}
 
-        <IntegrationsCard />
-        <ArrSettingsCards />
-        <AutomationsCard />
-        <MediuxImportCard />
-        <AccountCard />
-        <SupportCard />
+                <div className="flex gap-2 pt-1">
+                  <Button
+                    variant="outline"
+                    loading={test.isPending}
+                    disabled={!url || !token}
+                    onClick={() => test.mutate()}
+                  >
+                    Test connection
+                  </Button>
+                  <Button
+                    loading={save.isPending}
+                    disabled={!url || !token}
+                    onClick={() => save.mutate()}
+                  >
+                    Save &amp; connect
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+
+            <IntegrationsCard />
+            <AutomationsCard />
+            <MediuxImportCard />
+          </div>
+          <div className="space-y-6">
+            <ArrSettingsCards />
+            <AccountCard />
+            <SupportCard />
+          </div>
+        </div>
       </div>
     </main>
   );
@@ -206,15 +225,18 @@ function SupportCard() {
           <GoldDollar className="h-5 w-5" /> Support MetaMagic
         </CardTitle>
         <CardDescription>
-          MetaMagic is built and maintained by one person, and it&apos;s free. If it&apos;s made
-          your Plex library nicer to live with, you can chip in to keep it going.
+          MetaMagic is built and maintained by one person, and it’s free. If it’s made your Plex
+          library nicer to live with, you can chip in to keep it going.
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <a href={DONATE_URL} target="_blank" rel="noreferrer">
-          <Button variant="outline">
-            <GoldDollar className="h-4 w-4" /> Buy me a coffee
-          </Button>
+        <a
+          href={DONATE_URL}
+          target="_blank"
+          rel="noreferrer"
+          className={buttonClass({ variant: "outline" })}
+        >
+          <GoldDollar className="h-4 w-4" /> Buy me a coffee
         </a>
       </CardContent>
     </Card>
@@ -224,6 +246,7 @@ function SupportCard() {
 function IntegrationsCard() {
   const qc = useQueryClient();
   const [tmdbKey, setTmdbKey] = React.useState("");
+  const [mdblistKey, setMdblistKey] = React.useState("");
   const [mediuxToken, setMediuxToken] = React.useState("");
 
   const { data: status } = useQuery({
@@ -235,6 +258,7 @@ function IntegrationsCard() {
     mutationFn: () => {
       const body: Record<string, string> = {};
       if (tmdbKey) body.tmdbApiKey = tmdbKey;
+      if (mdblistKey) body.mdblistApiKey = mdblistKey;
       if (mediuxToken) body.mediuxToken = mediuxToken;
       return api<IntegrationsStatus>("/api/settings/integrations", {
         method: "PUT",
@@ -243,8 +267,10 @@ function IntegrationsCard() {
     },
     onSuccess: () => {
       setTmdbKey("");
+      setMdblistKey("");
       setMediuxToken("");
       qc.invalidateQueries({ queryKey: ["integrations"] });
+      qc.invalidateQueries({ queryKey: ["lists"] });
     },
   });
 
@@ -253,17 +279,17 @@ function IntegrationsCard() {
       <CardHeader>
         <CardTitle>Integrations</CardTitle>
         <CardDescription>
-          Keys are encrypted at rest. A free TMDb API key turns on the TMDb tab in the poster
-          picker —{" "}
+          A free TMDb API key turns on the TMDb posters, franchise matching, charts and studio and
+          actor collections.{" "}
           <a
             href="https://www.themoviedb.org/settings/api"
             target="_blank"
             rel="noreferrer"
             className="text-primary underline-offset-2 hover:underline"
           >
-            get one here
+            Get one on TMDb
           </a>
-          .
+          . Keys are stored encrypted.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -283,11 +309,34 @@ function IntegrationsCard() {
         {status && <PosterLanguages status={status} />}
         <div className="space-y-1.5">
           <div className="flex items-center gap-2">
+            <Label htmlFor="mdblist-key">MDBList API key</Label>
+            {status?.mdblistConfigured && <Badge variant="success">configured</Badge>}
+          </div>
+          <Input
+            id="mdblist-key"
+            type="password"
+            placeholder={status?.mdblistConfigured ? "•••••••• (saved)" : "MDBList API key"}
+            value={mdblistKey}
+            onChange={(e) => setMdblistKey(e.target.value)}
+          />
+          <p className="text-xs text-muted-foreground">
+            Optional. Lets you search MDBList and follow the lists in your account, including the
+            ones you added there from IMDb, Trakt or Letterboxd. Find it at the bottom of{" "}
+            <a
+              href="https://mdblist.com/preferences/"
+              target="_blank"
+              rel="noreferrer"
+              className="text-primary underline-offset-2 hover:underline"
+            >
+              your MDBList preferences
+            </a>
+            .
+          </p>
+        </div>
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-2">
             <Label htmlFor="mediux-token">MediUX API token</Label>
             {status?.mediuxTokenConfigured && <Badge variant="success">configured</Badge>}
-            <span className="text-xs text-muted-foreground">
-              optional — their API is invite-only beta; set import below works without it
-            </span>
           </div>
           <Input
             id="mediux-token"
@@ -296,20 +345,19 @@ function IntegrationsCard() {
             value={mediuxToken}
             onChange={(e) => setMediuxToken(e.target.value)}
           />
-        </div>
-        {save.isError && (
-          <p className="flex items-center gap-2 text-sm text-destructive">
-            <XCircle className="h-4 w-4 shrink-0" /> {(save.error as Error).message}
+          <p className="text-xs text-muted-foreground">
+            Optional. Browsing and applying sets works without one.
           </p>
-        )}
+        </div>
+        <ErrorNote error={save.error} />
         {save.isSuccess && (
           <p className="flex items-center gap-2 text-sm text-success">
-            <CheckCircle2 className="h-4 w-4" /> Saved.
+            <CheckCircle2 className="h-4 w-4" /> Saved
           </p>
         )}
         <Button
           loading={save.isPending}
-          disabled={!tmdbKey && !mediuxToken}
+          disabled={!tmdbKey && !mdblistKey && !mediuxToken}
           onClick={() => save.mutate()}
         >
           Save keys
@@ -363,15 +411,9 @@ function PosterLanguages({ status }: { status: IntegrationsStatus }) {
           placeholder="en"
           className="max-w-[14rem]"
         />
-        <label className="flex items-center gap-1.5 text-sm">
-          <input
-            type="checkbox"
-            checked={textless}
-            onChange={(e) => setTextless(e.target.checked)}
-            className="accent-[hsl(var(--primary))]"
-          />
+        <Check checked={textless} onChange={setTextless}>
           Include textless posters
-        </label>
+        </Check>
         <Button
           size="sm"
           variant="outline"
@@ -383,18 +425,13 @@ function PosterLanguages({ status }: { status: IntegrationsStatus }) {
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">
-        Two-letter language codes, most preferred first — e.g. <code>fr, en</code>. The TMDb tab
-        lists your first language and textless posters first, then each fallback language.
+        Two-letter language codes, the one you like best first, like <code>fr, en</code>. The TMDb
+        tab starts with your first language and textless posters, then the others in order.
       </p>
-      {invalid.length > 0 && (
-        <p className="text-xs text-destructive">
-          Not a two-letter code: {invalid.join(", ")}
-        </p>
-      )}
-      {save.isError && (
-        <p className="text-xs text-destructive">{(save.error as Error).message}</p>
-      )}
-      {save.isSuccess && !dirty && <p className="text-xs text-success">Saved.</p>}
+      <ErrorNote
+        error={invalid.length > 0 ? `Not a two-letter code: ${invalid.join(", ")}` : save.error}
+      />
+      {save.isSuccess && !dirty && <p className="text-xs text-success">Saved</p>}
     </div>
   );
 }
@@ -402,7 +439,7 @@ function PosterLanguages({ status }: { status: IntegrationsStatus }) {
 function AutomationsCard() {
   const qc = useQueryClient();
 
-  const { data: settings } = useQuery({
+  const { data: settings, error } = useQuery({
     queryKey: ["automations"],
     queryFn: () => api<AutomationSettings>("/api/settings/automations"),
   });
@@ -421,31 +458,33 @@ function AutomationsCard() {
       <CardHeader>
         <CardTitle>Automations</CardTitle>
         <CardDescription>
-          Rules and preset automations run on a schedule in the background. Pause everything here.
-          Discord notifications are set in the Discord card above.
+          Lists, presets, MediUX syncs and overlays run by themselves in the background. Pausing
+          stops all of them until you resume.
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <div className="flex items-center justify-between gap-4 rounded-2xl border border-border/60 bg-secondary/20 px-3 py-2.5">
-          <div>
-            <p className="text-sm font-medium">
-              {settings?.paused ? "Automations paused" : "Automations running"}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {settings?.paused
-                ? "Scheduled rules won't fire until you resume."
-                : "Scheduled rules run automatically."}
-            </p>
-          </div>
+        <div className="flex items-center justify-between gap-4">
+          <p className="flex items-center gap-2 text-sm font-medium">
+            <span
+              aria-hidden
+              className={cn(
+                "h-2 w-2 shrink-0 rounded-full",
+                settings && !settings.paused ? "bg-success" : "bg-muted-foreground/40",
+              )}
+            />
+            {!settings ? "Checking…" : settings.paused ? "Paused" : "Running"}
+          </p>
           <Button
             variant={settings?.paused ? "default" : "outline"}
             size="sm"
+            disabled={!settings}
             loading={update.isPending}
             onClick={() => update.mutate({ paused: !settings?.paused })}
           >
             {settings?.paused ? "Resume" : "Pause all"}
           </Button>
         </div>
+        <ErrorNote error={update.error ?? error} className="mt-3" />
       </CardContent>
     </Card>
   );
@@ -466,7 +505,7 @@ function MediuxImportCard() {
           >
             mediux.io
           </a>{" "}
-          set page, hit “Copy YAML” and paste it here. To browse and apply sets without copying
+          set page, choose “Copy YAML” and paste it here. To browse and apply sets without copying
           anything, use the MediUX tab when you change a poster.
         </CardDescription>
       </CardHeader>
@@ -481,11 +520,10 @@ function AccountCard() {
   const [current, setCurrent] = React.useState("");
   const [next, setNext] = React.useState("");
   const [confirm, setConfirm] = React.useState("");
-  const [error, setError] = React.useState<string | null>(null);
 
   const change = useMutation({
     mutationFn: () => {
-      if (next !== confirm) throw new Error("New passwords don't match.");
+      if (next !== confirm) throw new Error("The new passwords don’t match.");
       return api("/api/auth/password", {
         method: "POST",
         body: JSON.stringify({ currentPassword: current, newPassword: next }),
@@ -495,9 +533,7 @@ function AccountCard() {
       setCurrent("");
       setNext("");
       setConfirm("");
-      setError(null);
     },
-    onError: (e) => setError((e as Error).message),
   });
 
   return (
@@ -539,14 +575,10 @@ function AccountCard() {
             />
           </div>
         </div>
-        {error && (
-          <p className="flex items-center gap-2 text-sm text-destructive">
-            <XCircle className="h-4 w-4 shrink-0" /> {error}
-          </p>
-        )}
-        {change.isSuccess && !error && (
+        <ErrorNote error={change.error} />
+        {change.isSuccess && (
           <p className="flex items-center gap-2 text-sm text-success">
-            <CheckCircle2 className="h-4 w-4" /> Password changed.
+            <CheckCircle2 className="h-4 w-4" /> Password changed
           </p>
         )}
         <Button

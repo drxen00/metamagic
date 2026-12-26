@@ -8,8 +8,11 @@ import type {
   PlexCollection,
   PlexServerInfo,
   CollectionDisplay,
+  SmartTag,
 } from "@metamagic/shared";
 import { COLLECTION_MODES, COLLECTION_SORTS } from "@metamagic/shared";
+import { CURRENT_VERSION } from "@metamagic/shared/changelog";
+import { mapLimit } from "./map-limit.js";
 
 /** Plex's collectionMode numbers (collectionSort is just the COLLECTION_SORTS index). */
 const MODE_VALUES: Record<CollectionDisplay["mode"], number> = {
@@ -31,7 +34,7 @@ interface ManagedHub {
 const PLEX_HEADERS = {
   Accept: "application/json",
   "X-Plex-Product": "MetaMagic",
-  "X-Plex-Version": "0.1.0",
+  "X-Plex-Version": CURRENT_VERSION,
   "X-Plex-Client-Identifier": "metamagic-server",
   "X-Plex-Platform": "Node",
   "X-Plex-Device-Name": "MetaMagic",
@@ -65,6 +68,10 @@ interface PlexMetadata {
   addedAt?: number;
   viewCount?: number;
   childCount?: number;
+  /** Collections: filled by Plex from filters. */
+  smart?: boolean | number | string;
+  /** Smart collections: the filter, as a link. */
+  content?: string;
   /** Episodes in a season/show (Plex "leaf" items). */
   leafCount?: number;
   index?: number;
@@ -80,6 +87,7 @@ interface PlexMetadata {
   /** Fields a refresh won't touch. Only the per-item metadata call has these. */
   Field?: { name: string; locked?: boolean | number | string }[];
   Media?: {
+    id?: number;
     videoResolution?: string;
     audioCodec?: string;
     audioChannels?: number;
@@ -111,6 +119,9 @@ interface PlexContainer {
     }[];
   };
 }
+
+/** Rating keys per request when a collection changes: they all go in the address. */
+const KEYS_PER_REQUEST = 200;
 
 const SECTION_TYPE_IDS: Record<string, number> = { movie: 1, show: 2, artist: 8, photo: 13 };
 
@@ -153,7 +164,7 @@ export class PlexClient {
       });
     } catch (err) {
       throw new PlexError(
-        `Could not reach Plex at ${this.baseUrl} — check the URL and that the server is running.`,
+        `Could not reach Plex at ${this.baseUrl}. Check the URL and that the server is running.`,
       );
     }
     if (res.status === 401) {
@@ -202,6 +213,21 @@ export class PlexClient {
     return data.MediaContainer.totalSize ?? 0;
   }
 
+  /**
+   * How many movies or episodes a library has and when the newest arrived.
+   * One light query, and it changes whenever something is added or removed.
+   */
+  async contentMarker(section: LibrarySection): Promise<string> {
+    const data = await this.request(`/library/sections/${section.id}/all`, {
+      type: EDIT_TYPE_IDS[section.type === "show" ? "episode" : "movie"],
+      sort: "addedAt:desc",
+      "X-Plex-Container-Start": 0,
+      "X-Plex-Container-Size": 1,
+    });
+    const mc = data.MediaContainer;
+    return `${mc.totalSize ?? mc.size ?? 0}:${mc.Metadata?.[0]?.addedAt ?? 0}`;
+  }
+
   async sectionItems(sectionId: string, q: LibraryQuery): Promise<PagedResult<MediaItem>> {
     const params: Record<string, string | number | undefined> = {
       "X-Plex-Container-Start": q.offset,
@@ -213,7 +239,10 @@ export class PlexClient {
     if (q.search) params.title = q.search;
     if (q.genre) params.genre = q.genre;
     if (q.year) params.year = q.year;
-    if (q.unwatched) params.unwatched = 1;
+    if (q.unwatched) {
+      const show = (await this.sections()).find((s) => s.id === sectionId)?.type === "show";
+      params[show ? "show.unwatchedLeaves" : "unwatched"] = 1;
+    }
     if (q.addedWithinDays) {
       // Plex filter operator `>>=` means "after"; the key is literally `addedAt>>`.
       const since = Math.floor(Date.now() / 1000) - q.addedWithinDays * 86400;
@@ -229,12 +258,47 @@ export class PlexClient {
     };
   }
 
-  async genres(sectionId: string): Promise<FilterOption[]> {
-    const data = await this.request(`/library/sections/${sectionId}/genre`);
-    return (data.MediaContainer.Directory ?? []).map((d) => ({
-      id: d.fastKey?.match(/genre=(\d+)/)?.[1] ?? d.key,
-      title: d.title,
-    }));
+  /** Every movie or show in a library, without its collections. */
+  async allItems(sectionId: string): Promise<MediaItem[]> {
+    const limit = 500;
+    const page = (offset: number) =>
+      this.sectionItems(sectionId, { offset, limit, excludeCollections: true });
+    const first = await page(0);
+    const offsets: number[] = [];
+    for (let o = limit; o < first.totalSize; o += limit) offsets.push(o);
+    const rest = await mapLimit(offsets, 4, page);
+    return [first, ...rest].flatMap((p) => p.items);
+  }
+
+  /** What a library offers for a filter, like its genres. */
+  async filterChoices(section: LibrarySection, field: SmartTag): Promise<FilterOption[]> {
+    // Quality belongs to the files, which shows only have on their episodes.
+    const type = section.type === "show" && field === "resolution" ? "episode" : section.type;
+    const data = await this.request(`/library/sections/${section.id}/${field}`, {
+      type: EDIT_TYPE_IDS[type],
+    });
+    return (data.MediaContainer.Directory ?? []).map((d) => {
+      // The ready-made link has the id the way a filter wants it ("PG-13", not "PG%2D13").
+      const link = [...new URLSearchParams(d.fastKey?.split("?")[1])];
+      return {
+        id: link.find(([k]) => k.split(".").pop() === field)?.[1] ?? d.key,
+        title: d.title,
+      };
+    });
+  }
+
+  /** The first titles a filter query matches, and how many there are in all. */
+  async filteredItems(
+    sectionId: string,
+    query: string,
+    size: number,
+  ): Promise<{ total: number; items: MediaItem[] }> {
+    const data = await this.request(`/library/sections/${sectionId}/all?${query}`, {
+      "X-Plex-Container-Start": 0,
+      "X-Plex-Container-Size": size,
+    });
+    const mc = data.MediaContainer;
+    return { total: mc.totalSize ?? mc.size ?? 0, items: (mc.Metadata ?? []).map(toMediaItem) };
   }
 
   async item(ratingKey: string): Promise<MediaItem> {
@@ -248,12 +312,15 @@ export class PlexClient {
 
   /** Several items at once, each with what item() returns (listings leave some fields out). */
   async items(ratingKeys: string[]): Promise<MediaItem[]> {
-    const items: MediaItem[] = [];
-    for (let i = 0; i < ratingKeys.length; i += 100) {
-      const data = await this.request(`/library/metadata/${ratingKeys.slice(i, i + 100).join(",")}`);
-      items.push(...(data.MediaContainer.Metadata ?? []).map(toMediaItem));
-    }
-    return items;
+    const chunks: string[][] = [];
+    for (let i = 0; i < ratingKeys.length; i += 100) chunks.push(ratingKeys.slice(i, i + 100));
+    const pages = await mapLimit(chunks, 4, async (keys) => {
+      const data = await this.request(`/library/metadata/${keys.join(",")}`, {
+        includeCollections: 1,
+      });
+      return (data.MediaContainer.Metadata ?? []).map(toMediaItem);
+    });
+    return pages.flat();
   }
 
   async collections(sectionId?: string): Promise<PlexCollection[]> {
@@ -261,16 +328,15 @@ export class PlexClient {
       const data = await this.request(`/library/sections/${sectionId}/collections`);
       return (data.MediaContainer.Metadata ?? []).map((m) => toCollection(m, sectionId));
     }
-    const all: PlexCollection[] = [];
-    for (const section of await this.sections()) {
-      const data = await this.request(`/library/sections/${section.id}/collections`);
-      all.push(
-        ...(data.MediaContainer.Metadata ?? []).map((m) =>
+    const perSection = await Promise.all(
+      (await this.sections()).map(async (section) => {
+        const data = await this.request(`/library/sections/${section.id}/collections`);
+        return (data.MediaContainer.Metadata ?? []).map((m) =>
           toCollection(m, section.id, section.title),
-        ),
-      );
-    }
-    return all;
+        );
+      }),
+    );
+    return perSection.flat();
   }
 
   async collectionChildren(ratingKey: string): Promise<MediaItem[]> {
@@ -288,11 +354,62 @@ export class PlexClient {
     return (data.MediaContainer.Metadata ?? []).map(toMediaItem);
   }
 
-  private metadataUri(ratingKeys: string[]): string {
+  private uri(path: string): string {
     if (!this.machineIdentifier) {
-      throw new PlexError("Machine identifier unknown — reconnect to Plex in Settings.");
+      throw new PlexError("MetaMagic doesn't know this server's ID yet. Connect to Plex again in Settings.");
     }
-    return `server://${this.machineIdentifier}/com.plexapp.plugins.library/library/metadata/${ratingKeys.join(",")}`;
+    return `server://${this.machineIdentifier}/com.plexapp.plugins.library${path}`;
+  }
+
+  private metadataUri(ratingKeys: string[]): string {
+    return this.uri(`/library/metadata/${ratingKeys.join(",")}`);
+  }
+
+  /** A collection Plex keeps filled with whatever the filter query matches. */
+  async createSmartCollection(
+    section: LibrarySection,
+    title: string,
+    query: string,
+  ): Promise<PlexCollection> {
+    const data = await this.request(
+      "/library/collections",
+      {
+        type: SECTION_TYPE_IDS[section.type] ?? 1,
+        title,
+        smart: 1,
+        sectionId: section.id,
+        uri: this.uri(`/library/sections/${section.id}/all?${query}`),
+      },
+      { method: "POST" },
+    );
+    const meta = data.MediaContainer.Metadata?.[0];
+    if (!meta) throw new PlexError("Plex did not return the created collection.");
+    return toCollection(meta, section.id, section.title);
+  }
+
+  async setSmartQuery(ratingKey: string, sectionId: string, query: string): Promise<void> {
+    await this.request(
+      `/library/collections/${ratingKey}/items`,
+      { uri: this.uri(`/library/sections/${sectionId}/all?${query}`) },
+      { method: "PUT" },
+    );
+  }
+
+  /** The filter query a smart collection was made with. */
+  async smartQueryOf(
+    ratingKey: string,
+  ): Promise<{ title: string; sectionId: string; query: string }> {
+    const data = await this.request(`/library/collections/${ratingKey}`);
+    const meta = data.MediaContainer.Metadata?.[0];
+    if (!meta) throw new PlexError("Collection not found.", 404);
+    if (!flag(meta.smart)) throw new PlexError(`“${meta.title}” isn't a smart collection.`, 400);
+    const content = meta.content ?? "";
+    const link = content.includes("?") ? content : decodeURIComponent(content);
+    return {
+      title: meta.title,
+      sectionId: String(meta.librarySectionID),
+      query: link.slice(link.indexOf("?") + 1),
+    };
   }
 
   async createCollection(
@@ -308,21 +425,30 @@ export class PlexClient {
         title,
         smart: 0,
         sectionId,
-        uri: this.metadataUri(ratingKeys),
+        uri: this.metadataUri(ratingKeys.slice(0, KEYS_PER_REQUEST)),
       },
       { method: "POST" },
     );
     const meta = data.MediaContainer.Metadata?.[0];
     if (!meta) throw new PlexError("Plex did not return the created collection.");
+    await this.addToCollection(meta.ratingKey, ratingKeys.slice(KEYS_PER_REQUEST));
     return toCollection(meta);
   }
 
   async addToCollection(collectionRatingKey: string, ratingKeys: string[]): Promise<void> {
-    await this.request(
-      `/library/collections/${collectionRatingKey}/items`,
-      { uri: this.metadataUri(ratingKeys) },
-      { method: "PUT" },
-    );
+    if (ratingKeys.length === 0) return;
+    // The same call changes a smart collection's filter, so adding would wreck it.
+    const { smart, title } = await this.collectionMeta(collectionRatingKey);
+    if (flag(smart)) {
+      throw new PlexError(`“${title}” is a smart collection, which Plex fills by itself.`, 400);
+    }
+    for (let i = 0; i < ratingKeys.length; i += KEYS_PER_REQUEST) {
+      await this.request(
+        `/library/collections/${collectionRatingKey}/items`,
+        { uri: this.metadataUri(ratingKeys.slice(i, i + KEYS_PER_REQUEST)) },
+        { method: "PUT" },
+      );
+    }
   }
 
   async removeFromCollection(collectionRatingKey: string, itemRatingKey: string): Promise<void> {
@@ -348,6 +474,26 @@ export class PlexClient {
       { after: afterRatingKey },
       { method: "PUT" },
     );
+  }
+
+  /** Sort a collection in this order, moving only what's out of place. Other items go last. */
+  async setCollectionOrder(collectionRatingKey: string, order: string[]): Promise<void> {
+    const read = async () =>
+      (await this.collectionChildren(collectionRatingKey)).map((c) => c.ratingKey);
+    let now = await read();
+    const present = new Set(now);
+    const want = order.filter((k) => present.has(k));
+    if (want.every((k, i) => k === now[i])) return;
+
+    // Under any other sort, the order Plex lists is not the one that moves change.
+    await this.setCollectionDisplay(collectionRatingKey, { sort: "custom" });
+    now = await read();
+    for (const [i, key] of want.entries()) {
+      if (now[i] === key) continue;
+      await this.moveCollectionItem(collectionRatingKey, key, want[i - 1]);
+      now.splice(now.indexOf(key), 1);
+      now.splice(i, 0, key);
+    }
   }
 
   private async collectionMeta(ratingKey: string) {
@@ -579,6 +725,7 @@ function toMediaItem(m: PlexMetadata): MediaItem {
     audioCodec: m.Media?.[0]?.audioCodec,
     audioChannels: m.Media?.[0]?.audioChannels,
     hdr: detectHdr(m),
+    mediaId: m.Media?.[0]?.id,
     genres: m.Genre?.map((g) => g.tag),
     collections: m.Collection?.map((c) => ({
       tag: c.tag,
@@ -602,5 +749,6 @@ function toCollection(
     sectionId:
       m.librarySectionID !== undefined ? String(m.librarySectionID) : fallbackSectionId,
     sectionTitle: m.librarySectionTitle ?? fallbackSectionTitle,
+    smart: flag(m.smart),
   };
 }

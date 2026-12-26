@@ -18,15 +18,17 @@ import type {
   ArtworkOption,
   EpisodeCard,
   IntegrationsStatus,
-  JobStatus,
   MediuxTrackedSets,
   TpdbSetResult,
 } from "@metamagic/shared";
 import { api } from "@/lib/api";
+import { useJob } from "@/lib/use-job";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { ErrorNote } from "@/components/ui/error-note";
 import { Input } from "@/components/ui/input";
+import { Pill } from "@/components/ui/pill";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EpisodeCards } from "./episode-cards";
 import { MediuxImportPanel } from "./mediux-import-panel";
@@ -97,12 +99,7 @@ export function PosterPicker({
     retry: false,
   });
 
-  const { data: setJob } = useQuery({
-    queryKey: ["job", setJobId],
-    queryFn: () => api<JobStatus<TpdbSetResult>>(`/api/jobs/${setJobId}`),
-    enabled: !!setJobId,
-    refetchInterval: (query) => (query.state.data?.status === "running" ? 1200 : false),
-  });
+  const setJob = useJob<TpdbSetResult>(setJobId);
 
   const invalidate = React.useCallback(() => {
     qc.invalidateQueries({ queryKey: ["provenance"] });
@@ -164,6 +161,13 @@ export function PosterPicker({
     onMutate: () => setError(null),
   });
 
+  const linkBusy = apply.isPending || applySet.isPending || setJob?.status === "running";
+  const submitUrl = () => {
+    if (!isValidUrl || linkBusy) return;
+    if (isCollection && isSetUrl) applySet.mutate();
+    else apply.mutate({ applyUrl: cleanUrl });
+  };
+
   const label = isEpisode ? "title card" : portrait ? "poster" : "background";
   const tpdbSearch =
     links?.tpdbUrl ?? `https://theposterdb.com/search?term=${encodeURIComponent(itemTitle)}`;
@@ -187,7 +191,7 @@ export function PosterPicker({
     <Dialog
       open={open}
       onClose={onClose}
-      title={tab === "cards" ? `Title cards — ${itemTitle}` : `Change ${label} — ${itemTitle}`}
+      title={tab === "cards" ? `Title cards: ${itemTitle}` : `Change ${label}: ${itemTitle}`}
       className="w-[96vw] max-w-[1500px]"
     >
       <div className="space-y-4">
@@ -202,18 +206,9 @@ export function PosterPicker({
               ...(itemType === "season" ? [{ id: "cards", label: "Title cards" }] : []),
             ] as { id: PosterPickerTab; label: string }[]
           ).map((t) => (
-            <button
-              key={t.id}
-              onClick={() => setTab(t.id)}
-              className={cn(
-                "rounded-full border px-3.5 py-1.5 text-sm transition-colors",
-                tab === t.id
-                  ? "border-foreground/80 text-foreground"
-                  : "border-border text-muted-foreground hover:border-foreground/30 hover:text-foreground",
-              )}
-            >
+            <Pill key={t.id} on={tab === t.id} onClick={() => setTab(t.id)}>
               {t.label}
-            </button>
+            </Pill>
           ))}
           {/* These search by title, which finds nothing for a single episode. */}
           <span className={cn("ml-auto flex items-center gap-3", isEpisode && "hidden")}>
@@ -247,7 +242,7 @@ export function PosterPicker({
         ) : tab === "yaml" ? (
           <div className="mx-auto max-h-[74vh] w-full max-w-3xl overflow-y-auto px-1 py-2">
             <p className="mb-3 text-sm text-muted-foreground">
-              Paste the “Copy YAML” block from a MediUX set page — it applies to everything it
+              Paste the “Copy YAML” block from a MediUX set page. It applies to everything it
               matches in your libraries (shows, seasons, episode cards, movies), not just this
               item.
             </p>
@@ -352,29 +347,17 @@ export function PosterPicker({
           <div className="mx-auto max-w-2xl space-y-4 py-2">
             <p className="text-sm text-muted-foreground">
               {isCollection
-                ? "Paste an image link — or a whole ThePosterDB set link (theposterdb.com/set/…) to apply matching posters to every movie in this collection plus the collection poster."
-                : "Paste an image link — ThePosterDB poster pages are converted automatically; MediUX asset links and any direct image URL work too."}
+                ? "Paste an image link, or a ThePosterDB set link (theposterdb.com/set/…) to give the collection and every movie in it their posters."
+                : "Paste a link to an image. Poster pages on ThePosterDB and MediUX image links work too."}
             </p>
             <div className="flex gap-2">
               <Input
                 placeholder={isCollection ? "https://theposterdb.com/set/… or image link" : "https://…"}
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key !== "Enter" || !isValidUrl) return;
-                  if (isCollection && isSetUrl) applySet.mutate();
-                  else apply.mutate({ applyUrl: cleanUrl });
-                }}
+                onKeyDown={(e) => e.key === "Enter" && submitUrl()}
               />
-              <Button
-                onClick={() =>
-                  isCollection && isSetUrl ? applySet.mutate() : apply.mutate({ applyUrl: cleanUrl })
-                }
-                disabled={
-                  !isValidUrl || apply.isPending || applySet.isPending || setJob?.status === "running"
-                }
-                loading={apply.isPending || applySet.isPending}
-              >
+              <Button onClick={submitUrl} disabled={!isValidUrl} loading={linkBusy}>
                 <Link2 className="h-4 w-4" /> {isCollection && isSetUrl ? "Import set" : "Apply"}
               </Button>
             </div>
@@ -450,7 +433,7 @@ export function PosterPicker({
           </div>
         )}
 
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        <ErrorNote error={error} />
       </div>
     </Dialog>
   );
@@ -493,7 +476,7 @@ function ShowMediuxSets({
         ) : (
           "a pasted set"
         )}{" "}
-        — pasting a new one replaces it
+        · pasting a new one replaces it
       </span>
     ) : (
       <span className="text-xs text-muted-foreground">Nothing tracked yet</span>
@@ -510,7 +493,7 @@ function ShowMediuxSets({
           The show poster, background and season posters.
           {tracked?.episodes
             ? " Its episode cards are skipped, since a separate card set is tracked below."
-            : " If the set also has episode cards, they’re applied too — unless you add a separate card set below."}
+            : " If the set also has episode cards, they’re applied too, unless you add a separate card set below."}
         </p>
         <MediuxImportPanel rows={6} onDone={onDone} scope={scope} slot="main" />
       </section>
@@ -521,7 +504,7 @@ function ShowMediuxSets({
           {trackedLine(tracked?.episodes)}
         </div>
         <p className="text-xs text-muted-foreground">
-          Only the episode title cards from this set are used — so you can take cards from a
+          Only the episode title cards from this set are used, so you can take cards from a
           different set than the posters. Auto-sync re-applies both when new seasons arrive.
         </p>
         <MediuxImportPanel rows={6} onDone={onDone} scope={scope} slot="episodes" />

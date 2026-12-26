@@ -38,18 +38,19 @@ import {
 } from "./db.js";
 import {
   getTmdbCollectionParts,
-  searchTmdbCollection,
   searchTmdbCollections,
   tmdbArtwork,
   tmdbCollectionBackdropUrl,
   posterLanguagePrefs,
   tmdbConfigured,
   tmdbEpisodeArtwork,
+  tmdbKey,
   tmdbSeasonArtwork,
   validateTmdbKey,
 } from "./tmdb.js";
 import { cleanCollectionTitle, resolveTmdbCollection } from "./collection-match.js";
-import { indexByIds } from "./mediux.js";
+import { copyIn, getLibraryIndexCached } from "./mediux.js";
+import { mdblistConfigured, validateMdblistKey } from "./lists.js";
 import { applyMediux, filterSet, parseMediuxYaml, previewMediux } from "./mediux.js";
 import { listEpisodeCards, listMediuxSets } from "./mediux-api.js";
 import { fetchRemoteImage } from "./remote-image.js";
@@ -246,6 +247,7 @@ export function registerEditingRoutes(app: FastifyInstance): void {
       }
 
       if (source === "tmdb") {
+        tmdbKey(); // says so when there is none
         const item = await client.item(req.params.ratingKey);
         if (item.type === "episode") {
           const { showTmdbId, season, episode } = await episodeNumbers(client, item);
@@ -262,14 +264,15 @@ export function registerEditingRoutes(app: FastifyInstance): void {
           return tmdbSeasonArtwork(show.tmdbId, item.index, kind);
         }
         if (item.type === "collection") {
-          const collectionId = await searchTmdbCollection(cleanCollectionTitle(item.title));
-          if (!collectionId) {
+          const children = await client.collectionChildren(item.ratingKey);
+          const match = await resolveTmdbCollection(item.ratingKey, item.title, children);
+          if (!match) {
             throw new PlexError(
-              `TMDb has no collection matching “${cleanCollectionTitle(item.title)}”.`,
+              "MetaMagic couldn’t match this collection to one on TMDb. You can pick it yourself in the collection’s panel, under “Missing from this collection”.",
               404,
             );
           }
-          return tmdbArtwork(String(collectionId), "collection", kind);
+          return tmdbArtwork(String(match.id), "collection", kind);
         }
         if (!item.tmdbId) {
           throw new PlexError("This item has no TMDb id in Plex (is it matched to an agent?).", 404);
@@ -423,6 +426,7 @@ export function registerEditingRoutes(app: FastifyInstance): void {
     const prefs = posterLanguagePrefs();
     return {
       tmdbConfigured: !!getAppSetting("tmdb_api_key"),
+      mdblistConfigured: mdblistConfigured(),
       mediuxTokenConfigured: !!getAppSetting("mediux_token"),
       posterLanguages: prefs.languages,
       posterIncludeTextless: prefs.includeTextless,
@@ -437,7 +441,11 @@ export function registerEditingRoutes(app: FastifyInstance): void {
       const valid = await validateTmdbKey(input.tmdbApiKey);
       if (!valid) return reply.status(400).send({ error: "TMDb rejected that API key." });
     }
+    if (input.mdblistApiKey && !(await validateMdblistKey(input.mdblistApiKey))) {
+      return reply.status(400).send({ error: "MDBList rejected that API key." });
+    }
     if (input.tmdbApiKey !== undefined) setAppSetting("tmdb_api_key", input.tmdbApiKey);
+    if (input.mdblistApiKey !== undefined) setAppSetting("mdblist_api_key", input.mdblistApiKey);
     if (input.mediuxToken !== undefined) setAppSetting("mediux_token", input.mediuxToken);
     if (input.posterLanguages !== undefined) {
       setAppSetting("tmdb_poster_languages", [...new Set(input.posterLanguages)].join(","));
@@ -557,7 +565,7 @@ export function registerEditingRoutes(app: FastifyInstance): void {
       }
 
       const inCollection = new Set(children.map((c) => c.tmdbId).filter(Boolean));
-      const libraryIndex = await indexByIds(client);
+      const libraryIndex = await getLibraryIndexCached(client);
 
       const today = new Date().toISOString().slice(0, 10);
       const missing: MissingCollectionItem[] = tmdbCollection.parts
@@ -567,7 +575,8 @@ export function registerEditingRoutes(app: FastifyInstance): void {
           title: p.title,
           year: p.year,
           posterUrl: p.posterUrl,
-          ratingKey: libraryIndex.get(`tmdb:${p.tmdbId}`)?.ratingKey,
+          // A collection can only hold its own library's films.
+          ratingKey: copyIn(libraryIndex, collection.librarySectionId, "movie", p.tmdbId)?.ratingKey,
           unreleased: !p.releaseDate || p.releaseDate > today,
         }));
 
@@ -660,8 +669,9 @@ export function registerEditingRoutes(app: FastifyInstance): void {
     client: PlexClient,
     ratingKey: string,
     input: PosterGenerateInput,
-  ): Promise<{ buffer: Buffer; title: string }> {
+  ): Promise<{ buffer: Buffer; title: string; sectionId?: string }> {
     const coll = await client.item(ratingKey);
+    const sectionId = coll.librarySectionId;
     const children = await client.collectionChildren(ratingKey).catch(() => [] as MediaItem[]);
     const title = input.title?.trim() || coll.title;
 
@@ -672,11 +682,11 @@ export function registerEditingRoutes(app: FastifyInstance): void {
       ).filter((b): b is Buffer => !!b);
       if (tiles.length === 0) throw new PlexError("No member posters to build a collage.", 400);
       const base = await composeCollageBase(tiles);
-      return { buffer: await generatePoster(base, title, { accent: input.accent }), title };
+      return { buffer: await generatePoster(base, title, { accent: input.accent }), title, sectionId };
     }
 
     const src = await resolveSource(client, ratingKey, coll, children, input.source);
-    return { buffer: await generatePoster(src, title, { accent: input.accent }), title };
+    return { buffer: await generatePoster(src, title, { accent: input.accent }), title, sectionId };
   }
 
   /** The source images the generator can build from — for the pick/shuffle UI. */
@@ -714,8 +724,11 @@ export function registerEditingRoutes(app: FastifyInstance): void {
     async (req) => {
       const input = posterGenerateSchema.parse(req.body ?? {});
       const client = requirePlex();
-      const { buffer, title } = await buildPoster(client, req.params.ratingKey, input);
+      const { buffer, title, sectionId } = await buildPoster(client, req.params.ratingKey, input);
       await client.uploadArtwork(req.params.ratingKey, "poster", buffer, "image/jpeg");
+      if (sectionId) {
+        await client.lockArtwork(sectionId, EDIT_TYPE_IDS.collection, req.params.ratingKey, "poster");
+      }
       recordArtworkSource(req.params.ratingKey, "poster", "metamagic", "Generated poster");
       forgetOriginalPoster(req.params.ratingKey);
       recordActivity({

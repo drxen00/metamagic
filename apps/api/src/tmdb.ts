@@ -25,20 +25,28 @@ export class TmdbError extends Error {
   }
 }
 
-function apiKey(): string {
+/** The user's TMDb key. Without one it throws, saying where to add it. */
+export function tmdbKey(): string {
   const key = getAppSetting("tmdb_api_key");
   if (!key) {
-    throw new TmdbError("No TMDb API key configured — add one in Settings → Integrations.", 428);
+    throw new TmdbError("No TMDb API key yet. Add one in Settings, under Integrations.", 428);
   }
   return key;
 }
 
-async function tmdbFetch<T>(path: string, key = apiKey()): Promise<T> {
+async function tmdbFetch<T>(path: string, key = tmdbKey()): Promise<T> {
   const url = new URL(`${TMDB_API}${path}`);
   url.searchParams.set("api_key", key);
-  const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+  const ask = () => fetch(url, { signal: AbortSignal.timeout(15_000) });
+  let res = await ask();
+  // Too many requests at once: wait as long as TMDb says, then try again.
+  for (let tries = 0; res.status === 429 && tries < 3; tries++) {
+    const seconds = Math.min(Number(res.headers.get("retry-after")) || 1, 10);
+    await new Promise((r) => setTimeout(r, seconds * 1000));
+    res = await ask();
+  }
   if (res.status === 401) throw new TmdbError("TMDb rejected the API key.", 401);
-  if (!res.ok) throw new TmdbError(`TMDb returned ${res.status}`, 502);
+  if (!res.ok) throw new TmdbError(`TMDb returned ${res.status}`, res.status === 404 ? 404 : 502);
   return (await res.json()) as T;
 }
 
@@ -151,14 +159,6 @@ export async function tmdbEpisodeArtwork(
 
 interface TmdbCollectionSearch {
   results?: { id: number; name: string; poster_path?: string | null }[];
-}
-
-/** Find the TMDb collection id best matching a (cleaned) collection name. */
-export async function searchTmdbCollection(query: string): Promise<number | undefined> {
-  const data = await tmdbFetch<TmdbCollectionSearch>(
-    `/search/collection?query=${encodeURIComponent(query)}`,
-  );
-  return data.results?.[0]?.id;
 }
 
 export interface TmdbCollectionOption {
@@ -311,9 +311,14 @@ export interface CastMember {
 export async function movieTopCast(tmdbMovieId: string): Promise<CastMember[]> {
   const cached = getCachedCast<CastMember>(tmdbMovieId);
   if (cached) return cached;
-  const data = await tmdbFetch<{
-    cast?: { id: number; name: string; order?: number; character?: string; profile_path?: string | null }[];
-  }>(`/movie/${tmdbMovieId}/credits`);
+  return keepCast(tmdbMovieId, await tmdbFetch<TmdbCredits>(`/movie/${tmdbMovieId}/credits`));
+}
+
+interface TmdbCredits {
+  cast?: { id: number; name: string; order?: number; character?: string; profile_path?: string | null }[];
+}
+
+function keepCast(tmdbMovieId: string, data: TmdbCredits): CastMember[] {
   const cast = (data.cast ?? [])
     .filter((c) => !/uncredited/i.test(c.character ?? ""))
     .sort((a, b) => (a.order ?? 999) - (b.order ?? 999))
@@ -366,25 +371,6 @@ export async function companyMovieStats(
   return { ids, total };
 }
 
-/** Every movie from a production company (paged, capped like keyword discovery). */
-export async function discoverByCompany(
-  companyId: number,
-  maxPages = 5,
-): Promise<(ResolvedTitle & { tmdbId: string })[]> {
-  const out: (ResolvedTitle & { tmdbId: string })[] = [];
-  for (let page = 1; page <= maxPages; page++) {
-    const data = await tmdbFetch<TmdbDiscover>(
-      `/discover/movie?with_companies=${companyId}&page=${page}&include_adult=false`,
-    );
-    for (const r of data.results ?? []) {
-      const resolved = toResolved(r);
-      if (resolved) out.push({ ...resolved, tmdbId: String(r.id) });
-    }
-    if (page >= (data.total_pages ?? 1)) break;
-  }
-  return out;
-}
-
 interface TmdbDiscover {
   page: number;
   total_pages: number;
@@ -402,6 +388,36 @@ export async function chartTmdbIds(path: string, maxPages = 10): Promise<string[
     if (page >= (data.total_pages ?? 1)) break;
   }
   return ids;
+}
+
+/** A public TMDb list: its name, and its movies and shows in list order. */
+export async function tmdbList(
+  listId: string,
+): Promise<{ name: string; titles: (ResolvedTitle & { tmdbId: string; type: "movie" | "show" })[] }> {
+  const titles = new Map<string, ResolvedTitle & { tmdbId: string; type: "movie" | "show" }>();
+  let name = "";
+  for (let page = 1; page <= 100; page++) {
+    const data = await tmdbFetch<{
+      name?: string;
+      item_count?: number;
+      items?: (TmdbTitleResponse & { id: number; media_type?: string })[];
+    }>(`/list/${encodeURIComponent(listId)}?page=${page}`).catch((err) => {
+      if (err instanceof TmdbError && err.status === 404) {
+        throw new TmdbError("TMDb has no public list at that address.", 404);
+      }
+      throw err;
+    });
+    name = data.name || name;
+    const before = titles.size;
+    for (const item of data.items ?? []) {
+      const resolved = toResolved(item);
+      const type = item.media_type === "tv" ? "show" : "movie";
+      if (resolved) titles.set(`${type}-${item.id}`, { ...resolved, tmdbId: String(item.id), type });
+    }
+    // Some lists come in one piece whatever the page, so stop once nothing new appears.
+    if (titles.size === before || titles.size >= (data.item_count ?? 0)) break;
+  }
+  return { name: name || `TMDb list ${listId}`, titles: [...titles.values()] };
 }
 
 /** Every movie carrying a keyword (paged, capped so one rule can't hammer the API). */
@@ -453,7 +469,27 @@ export async function movieDetails(
       companies: cached.companies,
     };
   }
-  const data = await tmdbFetch<TmdbMovieDetail>(`/movie/${tmdbMovieId}`);
+  return keepDetails(tmdbMovieId, await tmdbFetch<TmdbMovieDetail>(`/movie/${tmdbMovieId}`));
+}
+
+/** Details and cast together: one call instead of two when neither is cached. */
+export async function movieFacts(
+  tmdbMovieId: string,
+): Promise<{ collection?: { id: number; name: string }; companies: MovieCompany[]; cast: CastMember[] }> {
+  if (!getCachedCast(tmdbMovieId) && !getCachedMovieCollection(tmdbMovieId)?.companies) {
+    const data = await tmdbFetch<TmdbMovieDetail & { credits?: TmdbCredits }>(
+      `/movie/${tmdbMovieId}?append_to_response=credits`,
+    );
+    return {
+      ...keepDetails(tmdbMovieId, data),
+      cast: keepCast(tmdbMovieId, data.credits ?? {}),
+    };
+  }
+  const [details, cast] = await Promise.all([movieDetails(tmdbMovieId), movieTopCast(tmdbMovieId)]);
+  return { ...details, cast };
+}
+
+function keepDetails(tmdbMovieId: string, data: TmdbMovieDetail) {
   const collection = data.belongs_to_collection ?? undefined;
   const companies: MovieCompany[] = (data.production_companies ?? []).map((c) => ({
     id: c.id,
@@ -656,10 +692,14 @@ export function fetchProviderLogo(logoPath: string): Promise<Buffer> {
   return hit;
 }
 
-/** All movies belonging to a TMDb collection. */
+const partsCache = new Map<number, { at: number; parts: TmdbCollectionParts }>();
+
+/** All movies belonging to a TMDb collection. Kept for 6 hours: every sweep asks for the same ones. */
 export async function getTmdbCollectionParts(
   collectionId: number,
 ): Promise<TmdbCollectionParts | undefined> {
+  const hit = partsCache.get(collectionId);
+  if (hit && Date.now() - hit.at < COMPANY_STATS_TTL) return hit.parts;
   const data = await tmdbFetch<TmdbCollectionDetail>(`/collection/${collectionId}`);
   if (!data.name) return undefined;
   const parts = (data.parts ?? [])
@@ -668,5 +708,7 @@ export async function getTmdbCollectionParts(
       return resolved ? { ...resolved, tmdbId: String(p.id) } : undefined;
     })
     .filter((p): p is ResolvedTitle & { tmdbId: string } => !!p);
-  return { id: collectionId, name: data.name, parts };
+  const found = { id: collectionId, name: data.name, parts };
+  partsCache.set(collectionId, { at: Date.now(), parts: found });
+  return found;
 }

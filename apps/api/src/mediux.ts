@@ -1,5 +1,5 @@
 import { parse } from "yaml";
-import type { MediuxMatch } from "@metamagic/shared";
+import type { LibraryType, MediuxMatch, PlexCollection } from "@metamagic/shared";
 import type { PlexClient } from "./plex.js";
 import { EDIT_TYPE_IDS } from "./plex.js";
 import { fetchRemoteImage } from "./remote-image.js";
@@ -95,10 +95,10 @@ export function parseMediuxYaml(text: string): MediuxSet {
   try {
     doc = parse(dedent(text));
   } catch {
-    throw new MediuxError("That doesn't parse as YAML — copy the full YAML block from the MediUX set page.");
+    throw new MediuxError("That doesn't parse as YAML. Copy the full YAML block from the MediUX set page.");
   }
   if (!isMap(doc)) {
-    throw new MediuxError("Expected a YAML mapping — copy the full YAML block from the MediUX set page.");
+    throw new MediuxError("That isn't a MediUX set. Copy the full YAML block from the MediUX set page.");
   }
 
   const collections: MediuxCollectionEntry[] = [];
@@ -185,8 +185,8 @@ export function filterSet(set: MediuxSet, part: MediuxPart): MediuxSet {
   if (entries.length === 0 && collections.length === 0) {
     throw new MediuxError(
       part === "episodes"
-        ? "This set has no episode title cards — paste it into the show & season posters box instead."
-        : "This set only has episode title cards — paste it into the episode cards box instead.",
+        ? "This set has no episode title cards. Paste it into the show & season posters box instead."
+        : "This set only has episode title cards. Paste it into the episode cards box instead.",
     );
   }
   return { entries, collections };
@@ -215,7 +215,7 @@ function episodeCount(e: MediuxEntry): number {
   return Object.values(e.seasons).reduce((n, s) => n + Object.keys(s.episodes).length, 0);
 }
 
-interface IndexedItem {
+export interface IndexedItem {
   ratingKey: string;
   title: string;
   thumb?: string;
@@ -223,42 +223,58 @@ interface IndexedItem {
   sectionId: string;
 }
 
-/** Scan all movie/show sections and index items by both TMDb and TVDb ids. */
-export async function indexByIds(client: PlexClient): Promise<Map<string, IndexedItem>> {
-  const index = new Map<string, IndexedItem>();
-  for (const section of await client.sections()) {
-    let offset = 0;
-    const limit = 200;
-    for (;;) {
-      const page = await client.sectionItems(section.id, { offset, limit });
-      for (const item of page.items) {
-        const indexed: IndexedItem = {
-          ratingKey: item.ratingKey,
-          title: item.title,
-          thumb: item.thumb,
-          type: item.type,
-          sectionId: item.librarySectionId ?? section.id,
-        };
-        if (item.tmdbId && !index.has(`tmdb:${item.tmdbId}`)) {
-          index.set(`tmdb:${item.tmdbId}`, indexed);
-        }
-        // Sets picked in the app say which kind of id they mean ("show-549").
-        const typed = `tmdb:${item.type}-${item.tmdbId}`;
-        if (item.tmdbId && !index.has(typed)) index.set(typed, indexed);
-        if (item.tvdbId && !index.has(`tvdb:${item.tvdbId}`)) {
-          index.set(`tvdb:${item.tvdbId}`, indexed);
-        }
-        const titleKey = `title:${normTitle(item.title)}`;
-        if (!index.has(titleKey)) index.set(titleKey, indexed);
+/** The library by id and title. For the copies in each library, see copyIn(). */
+export type LibraryIndex = Map<string, IndexedItem>;
+
+/**
+ * Index the movies and shows of every library, or of one, by TMDb id, TVDb id
+ * and title. When libraries share a title, the plain keys give the first copy.
+ */
+export async function indexByIds(client: PlexClient, sectionId?: string): Promise<LibraryIndex> {
+  const index: LibraryIndex = new Map();
+  const first = (key: string, item: IndexedItem) => {
+    if (!index.has(key)) index.set(key, item);
+  };
+  const ids = sectionId ? [sectionId] : (await client.sections()).map((s) => s.id);
+  const libraries = await Promise.all(ids.map((id) => client.allItems(id)));
+  for (const [i, items] of libraries.entries()) {
+    for (const item of items) {
+      const indexed: IndexedItem = {
+        ratingKey: item.ratingKey,
+        title: item.title,
+        thumb: item.thumb,
+        type: item.type,
+        sectionId: item.librarySectionId ?? ids[i],
+      };
+      if (item.tmdbId) {
+        first(`tmdb:${item.tmdbId}`, indexed);
+        // A movie and a show can have the same number ("show-549").
+        first(`tmdb:${item.type}-${item.tmdbId}`, indexed);
+        first(`${ids[i]}/tmdb:${item.type}-${item.tmdbId}`, indexed);
       }
-      offset += limit;
-      if (offset >= page.totalSize || page.items.length === 0) break;
+      if (item.tvdbId) {
+        first(`tvdb:${item.tvdbId}`, indexed);
+        first(`${ids[i]}/tvdb:${item.tvdbId}`, indexed);
+      }
+      first(`title:${normTitle(item.title)}`, indexed);
     }
   }
   return index;
 }
 
-let indexCache: { at: number; index: Map<string, IndexedItem> } | null = null;
+/** A library's own copy of a title. A collection can only hold its library's items. */
+export function copyIn(
+  index: LibraryIndex,
+  sectionId: string | undefined,
+  type: LibraryType,
+  tmdbId: string,
+  tvdbId?: string,
+): IndexedItem | undefined {
+  const byTmdb = index.get(`${sectionId}/tmdb:${type}-${tmdbId}`);
+  return byTmdb ?? (tvdbId ? index.get(`${sectionId}/tvdb:${tvdbId}`) : undefined);
+}
+
+let indexCache: { at: number; index: LibraryIndex } | null = null;
 const INDEX_TTL = 2 * 60 * 1000;
 
 /**
@@ -267,17 +283,21 @@ const INDEX_TTL = 2 * 60 * 1000;
  * keystroke. Scheduled automations keep calling indexByIds directly so they
  * always see a fresh library.
  */
-export async function getLibraryIndexCached(
-  client: PlexClient,
-): Promise<Map<string, IndexedItem>> {
+export async function getLibraryIndexCached(client: PlexClient): Promise<LibraryIndex> {
   if (indexCache && Date.now() - indexCache.at < INDEX_TTL) return indexCache.index;
   const index = await indexByIds(client);
   indexCache = { at: Date.now(), index };
   return index;
 }
 
-function lookup(index: Map<string, IndexedItem>, id: string): IndexedItem | undefined {
-  return index.get(`tmdb:${id}`) ?? index.get(`tvdb:${id}`);
+/**
+ * Sets copied from MediUX use bare numbers: TMDb ids for movies, TVDb ids for
+ * shows. Only shows have seasons, so those are looked up as shows first.
+ */
+function lookup(index: LibraryIndex, id: string, isShow: boolean): IndexedItem | undefined {
+  const show = index.get(`tvdb:${id}`);
+  if (isShow && show?.type === "show") return show;
+  return index.get(`tmdb:${id}`) ?? show;
 }
 
 function normTitle(t: string): string {
@@ -294,10 +314,10 @@ function normTitle(t: string): string {
  * resolved through TMDb.
  */
 async function matchEntry(
-  index: Map<string, IndexedItem>,
-  id: string,
+  index: LibraryIndex,
+  { id, seasons }: MediuxEntry,
 ): Promise<{ hit?: IndexedItem; external?: Awaited<ReturnType<typeof resolveTitleById>> }> {
-  const direct = lookup(index, id);
+  const direct = lookup(index, id, Object.keys(seasons).length > 0);
   if (direct) return { hit: direct };
   const external = await resolveTitleById(id).catch(() => undefined);
   if (external) {
@@ -311,8 +331,7 @@ function normalizeName(name: string): string {
   return name.toLowerCase().replace(/\s+collection\s*$/, "").trim();
 }
 
-async function findCollection(client: PlexClient, name: string) {
-  const all = await client.collections();
+function findCollection(all: PlexCollection[], name: string) {
   const target = normalizeName(name);
   return all.find((c) => normalizeName(c.title) === target);
 }
@@ -341,8 +360,9 @@ export async function previewMediux(
   const index = await indexByIds(client);
   const results: MediuxMatch[] = [];
 
+  const collections = set.collections.length > 0 ? await client.collections() : [];
   for (const c of set.collections) {
-    const hit = await findCollection(client, c.name);
+    const hit = findCollection(collections, c.name);
     results.push({
       id: c.name,
       kind: "collection",
@@ -357,7 +377,7 @@ export async function previewMediux(
   }
 
   for (const e of set.entries) {
-    const { hit, external } = await matchEntry(index, e.id);
+    const { hit, external } = await matchEntry(index, e);
     results.push({
       id: e.id,
       kind: "item",
@@ -401,9 +421,10 @@ export async function applyMediux(
   const total = set.collections.length + set.entries.length;
   let done = 0;
 
+  const collections = set.collections.length > 0 ? await client.collections() : [];
   for (const c of set.collections) {
     report?.setCurrent(`Applying collection “${c.name}” (${++done}/${total})…`);
-    const hit = await findCollection(client, c.name);
+    const hit = findCollection(collections, c.name);
     const result: MediuxMatch = {
       id: c.name,
       kind: "collection",
@@ -442,7 +463,7 @@ export async function applyMediux(
   }
 
   for (const e of set.entries) {
-    const { hit, external } = await matchEntry(index, e.id);
+    const { hit, external } = await matchEntry(index, e);
     report?.setCurrent(
       `Applying ${hit?.title ?? formatResolved(external) ?? `id ${e.id}`} (${++done}/${total})…`,
     );

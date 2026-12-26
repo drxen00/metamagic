@@ -14,7 +14,8 @@ import type {
 import { api } from "@/lib/api";
 import { cn, formatDuration, imageUrl } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClass } from "@/components/ui/button";
+import { ErrorNote, LoadError } from "@/components/ui/error-note";
 import { Input, Label } from "@/components/ui/input";
 import { Sheet } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -38,9 +39,12 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
   const [requestOpen, setRequestOpen] = React.useState(false);
   const [title, setTitle] = React.useState("");
   const [summary, setSummary] = React.useState("");
-  const [editError, setEditError] = React.useState<string | null>(null);
 
-  const { data: item, isLoading } = useQuery({
+  const {
+    data: item,
+    error,
+    refetch,
+  } = useQuery({
     queryKey: ["item", ratingKey],
     queryFn: () => api<MediaItem>(`/api/library/items/${ratingKey}`),
     enabled: !!ratingKey,
@@ -53,12 +57,6 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
     queryFn: () => api<PlexCollection[]>(`/api/collections?sectionId=${sectionId}`),
     enabled: !!ratingKey,
   });
-
-  React.useEffect(() => {
-    setEditing(false);
-    setEditError(null);
-    setSeasonPicker(null);
-  }, [ratingKey]);
 
   const { data: seasons } = useQuery({
     queryKey: ["children", ratingKey],
@@ -85,12 +83,6 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
     },
   });
 
-  React.useEffect(() => {
-    setRequestOpen(false);
-    requestShow.reset();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ratingKey]);
-
   const invalidateItem = () => {
     qc.invalidateQueries({ queryKey: ["item", ratingKey] });
     qc.invalidateQueries({ queryKey: ["items"] });
@@ -99,16 +91,17 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
   const edit = useMutation({
     mutationFn: (input: EditItemInput) =>
       api(`/api/items/${ratingKey}/edit`, { method: "PUT", body: JSON.stringify(input) }),
-    onSuccess: () => {
-      invalidateItem();
-      setEditError(null);
-    },
-    onError: (e) => setEditError((e as Error).message),
+    onSuccess: invalidateItem,
   });
 
+  // Only what changed: Plex locks every field it is sent.
   const saveFields = () => {
+    const name = title.trim();
     edit.mutate(
-      { title: title.trim() || undefined, summary },
+      {
+        title: name && name !== item?.title ? name : undefined,
+        summary: summary !== (item?.summary ?? "") ? summary : undefined,
+      },
       { onSuccess: () => setEditing(false) },
     );
   };
@@ -121,6 +114,17 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
       qc.invalidateQueries({ queryKey: ["collections"] });
     },
   });
+
+  // Another title: nothing of the last one stays behind.
+  React.useEffect(() => {
+    setEditing(false);
+    setSeasonPicker(null);
+    setRequestOpen(false);
+    edit.reset();
+    requestShow.reset();
+    removeFromCollection.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ratingKey]);
 
   const collectionByTitle = new Map(collections?.map((c) => [c.title, c]) ?? []);
 
@@ -135,8 +139,10 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
       : undefined;
 
   return (
-    <Sheet open={!!ratingKey} onClose={onClose} className="max-w-2xl">
-      {isLoading || !item ? (
+    <Sheet open={!!ratingKey} onClose={onClose} label={item?.title} className="max-w-2xl">
+      {error && !item ? (
+        <LoadError error={error} onRetry={refetch} className="m-6 mt-16" />
+      ) : !item ? (
         <div className="space-y-4 p-6">
           <Skeleton className="h-72 w-48" />
           <Skeleton className="h-6 w-2/3" />
@@ -214,7 +220,7 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
                   {formatDuration(item.duration) && (
                     <Badge variant="outline">{formatDuration(item.duration)}</Badge>
                   )}
-                  {item.audienceRating && (
+                  {!!item.audienceRating && (
                     <Badge variant="secondary">
                       <Star className="h-3 w-3 fill-warning text-warning" />
                       {item.audienceRating.toFixed(1)}
@@ -224,7 +230,7 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {editing ? (
                 <>
                   <Button size="sm" loading={edit.isPending} onClick={saveFields}>
@@ -248,15 +254,18 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
                     <Pencil className="h-3.5 w-3.5" /> Edit metadata
                   </Button>
                   {plexUrl && (
-                    <a href={plexUrl} target="_blank" rel="noreferrer">
-                      <Button size="sm" variant="outline">
-                        <ExternalLink className="h-3.5 w-3.5" /> Open in Plex
-                      </Button>
+                    <a
+                      href={plexUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className={buttonClass({ size: "sm", variant: "outline" })}
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" /> Open in Plex
                     </a>
                   )}
                 </>
               )}
-              {editError && <p className="text-xs text-destructive">{editError}</p>}
+              <ErrorNote error={edit.error} />
             </div>
 
             {ratingKey && <ProvenanceNote ratingKey={ratingKey} />}
@@ -308,7 +317,7 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
                       <button
                         onClick={() => setSeasonPicker({ season })}
                         className="group/season block w-full text-left"
-                        title={`Change poster — ${season.title}`}
+                        title={`Change poster: ${season.title}`}
                       >
                         <div className="relative aspect-[2/3] overflow-hidden rounded-2xl border border-border/60 bg-secondary/40 transition-colors group-hover/season:border-foreground/25">
                           {season.thumb ? (
@@ -333,7 +342,7 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
                       <button
                         onClick={() => setSeasonPicker({ season, tab: "cards" })}
                         className="py-1 text-xs text-primary underline-offset-2 hover:underline"
-                        aria-label={`Title cards — ${season.title}`}
+                        aria-label={`Title cards: ${season.title}`}
                       >
                         Title cards
                       </button>
@@ -386,7 +395,8 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
                     return (
                       <Badge key={c.tag} className="pr-1">
                         {c.tag}
-                        {collection && (
+                        {/* Plex fills smart collections itself, so there is nothing to remove from. */}
+                        {collection && !collection.smart && (
                           <button
                             aria-label={`Remove from ${c.tag}`}
                             disabled={removeFromCollection.isPending}
@@ -406,6 +416,7 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
               ) : (
                 <p className="text-sm text-muted-foreground">Not in any collection yet.</p>
               )}
+              <ErrorNote error={removeFromCollection.error} />
             </div>
           </div>
 
@@ -432,7 +443,7 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
                   open
                   onClose={() => setSeasonPicker(null)}
                   ratingKey={seasonPicker.season.ratingKey}
-                  itemTitle={`${item.title} — ${seasonPicker.season.title}`}
+                  itemTitle={`${item.title}, ${seasonPicker.season.title}`}
                   kind="poster"
                   itemType="season"
                   initialTab={seasonPicker.tab}

@@ -11,7 +11,9 @@ import { cn } from "@/lib/utils";
 import { Topbar } from "@/components/shell/topbar";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorNote, LoadError } from "@/components/ui/error-note";
 import { Input, NativeSelect } from "@/components/ui/input";
+import { Pill } from "@/components/ui/pill";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PosterCard } from "@/components/library/poster-card";
 import { ItemDrawer } from "@/components/library/item-drawer";
@@ -42,7 +44,11 @@ function LibraryPageInner() {
   const router = useRouter();
   const params = useSearchParams();
 
-  const { data: sections, isLoading: sectionsLoading } = useQuery({
+  const {
+    data: sections,
+    error: sectionsError,
+    refetch: loadSections,
+  } = useQuery({
     queryKey: ["sections"],
     queryFn: () => api<LibrarySection[]>("/api/library/sections"),
     retry: false,
@@ -53,7 +59,9 @@ function LibraryPageInner() {
   const [search, setSearch] = React.useState("");
   const [debouncedSearch, setDebouncedSearch] = React.useState("");
   const [sort, setSort] = React.useState(SORTS[0].id);
-  const [genre, setGenre] = React.useState("");
+  const [genrePick, setGenrePick] = React.useState({ sectionId, id: "" });
+  // Every library numbers its genres itself, so a pick only counts where it was made.
+  const genre = genrePick.sectionId === sectionId ? genrePick.id : "";
   const [unwatched, setUnwatched] = React.useState(false);
   const [recent, setRecent] = React.useState(() => params.get("new") === "1");
   const [openItem, setOpenItem] = React.useState<string | null>(null);
@@ -65,15 +73,11 @@ function LibraryPageInner() {
     return () => clearTimeout(t);
   }, [search]);
 
-  // Reset filters and selection when switching libraries
-  React.useEffect(() => {
-    setSelected(new Set());
-    setGenre("");
-  }, [sectionId]);
+  React.useEffect(() => setSelected(new Set()), [sectionId]);
 
   const { data: genres } = useQuery({
     queryKey: ["genres", sectionId],
-    queryFn: () => api<FilterOption[]>(`/api/library/sections/${sectionId}/genres`),
+    queryFn: () => api<FilterOption[]>(`/api/library/sections/${sectionId}/choices/genre`),
     enabled: !!sectionId,
   });
 
@@ -103,20 +107,19 @@ function LibraryPageInner() {
   const totalSize = query.data?.pages[0]?.totalSize;
 
   const sentinelRef = React.useRef<HTMLDivElement>(null);
+  // After a failed page it waits for "Try again", or it would ask again without end.
+  const wantsMore = query.hasNextPage && !query.isFetchingNextPage && !query.isFetchNextPageError;
+  const { fetchNextPage } = query;
   React.useEffect(() => {
     const el = sentinelRef.current;
-    if (!el) return;
+    if (!el || !wantsMore) return;
     const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0].isIntersecting && query.hasNextPage && !query.isFetchingNextPage) {
-          query.fetchNextPage();
-        }
-      },
+      (entries) => entries[0].isIntersecting && fetchNextPage(),
       { rootMargin: "600px" },
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [query.hasNextPage, query.isFetchingNextPage, query.fetchNextPage]);
+  }, [wantsMore, fetchNextPage]);
 
   const toggleSelect = (ratingKey: string) => {
     setSelected((prev) => {
@@ -127,8 +130,6 @@ function LibraryPageInner() {
     });
   };
 
-  const notConnected = !sectionsLoading && (!sections || sections.length === 0);
-
   return (
     <main>
       <Topbar
@@ -136,18 +137,20 @@ function LibraryPageInner() {
         actions={
           totalSize !== undefined ? (
             <span className="mr-2 text-sm text-muted-foreground">
-              {totalSize.toLocaleString()} items
+              {totalSize.toLocaleString()} {totalSize === 1 ? "item" : "items"}
             </span>
           ) : undefined
         }
       />
 
       <div className="space-y-4 p-4 pb-24 md:p-8 md:pb-24">
-        {notConnected ? (
+        {sectionsError && !sections ? (
+          <LoadError error={sectionsError} onRetry={loadSections} />
+        ) : sections?.length === 0 ? (
           <EmptyState
             icon={LibraryIcon}
             title="No libraries found"
-            description="Connect your Plex server in Settings to browse your libraries."
+            description="This Plex server has no movie or TV library yet."
           />
         ) : (
           <>
@@ -175,19 +178,28 @@ function LibraryPageInner() {
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   placeholder="Search"
+                  aria-label="Search this library"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   className="w-full pl-9 sm:w-64"
                 />
               </div>
-              <NativeSelect value={sort} onChange={(e) => setSort(e.target.value)}>
+              <NativeSelect
+                aria-label="Sort by"
+                value={sort}
+                onChange={(e) => setSort(e.target.value)}
+              >
                 {SORTS.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.label}
                   </option>
                 ))}
               </NativeSelect>
-              <NativeSelect value={genre} onChange={(e) => setGenre(e.target.value)}>
+              <NativeSelect
+                aria-label="Genre"
+                value={genre}
+                onChange={(e) => setGenrePick({ sectionId, id: e.target.value })}
+              >
                 <option value="">All genres</option>
                 {genres?.map((g) => (
                   <option key={g.id} value={g.id}>
@@ -195,44 +207,32 @@ function LibraryPageInner() {
                   </option>
                 ))}
               </NativeSelect>
-              <button
+              <Pill
+                on={unwatched}
                 onClick={() => setUnwatched((v) => !v)}
-                className={cn(
-                  "h-9 rounded-full border px-4 text-sm transition-[background-color,border-color,color,transform] duration-300 ease-[var(--spring)] active:scale-[0.97] active:duration-75",
-                  unwatched
-                    ? "border-foreground/80 text-foreground"
-                    : "border-border text-muted-foreground hover:border-foreground/30 hover:text-foreground",
-                )}
+                className="h-9 px-4 text-sm"
               >
                 Unwatched
-              </button>
-              <button
+              </Pill>
+              <Pill
+                on={recent}
                 onClick={() => setRecent((v) => !v)}
-                title={`Added in the last ${RECENT_DAYS} days — handy for spotting titles that may still need a custom poster`}
-                className={cn(
-                  "h-9 rounded-full border px-4 text-sm transition-[background-color,border-color,color,transform] duration-300 ease-[var(--spring)] active:scale-[0.97] active:duration-75",
-                  recent
-                    ? "border-foreground/80 text-foreground"
-                    : "border-border text-muted-foreground hover:border-foreground/30 hover:text-foreground",
-                )}
+                title={`Added in the last ${RECENT_DAYS} days. Handy for spotting titles that may still need a custom poster`}
+                className="h-9 px-4 text-sm"
               >
                 New ({RECENT_DAYS}d)
-              </button>
+              </Pill>
             </div>
 
             {/* Grid */}
-            {query.isLoading ? (
+            {query.error && items.length === 0 ? (
+              <LoadError error={query.error} onRetry={query.refetch} />
+            ) : !query.data ? (
               <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(140px,1fr))] sm:gap-4">
                 {Array.from({ length: 18 }).map((_, i) => (
                   <Skeleton key={i} className="aspect-[2/3] rounded-lg" />
                 ))}
               </div>
-            ) : query.isError ? (
-              <EmptyState
-                icon={LibraryIcon}
-                title="Couldn't load this library"
-                description={(query.error as Error).message}
-              />
             ) : items.length === 0 ? (
               <EmptyState
                 icon={Search}
@@ -254,9 +254,17 @@ function LibraryPageInner() {
               </div>
             )}
 
-            <div ref={sentinelRef} className="flex justify-center py-4">
+            <div ref={sentinelRef} className="flex flex-col items-center gap-3 py-4">
               {query.isFetchingNextPage && (
                 <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+              )}
+              {query.isFetchNextPageError && !query.isFetchingNextPage && (
+                <>
+                  <ErrorNote error={query.error} />
+                  <Button variant="outline" size="sm" onClick={() => fetchNextPage()}>
+                    Try again
+                  </Button>
+                </>
               )}
             </div>
           </>

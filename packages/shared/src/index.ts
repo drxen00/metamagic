@@ -73,6 +73,8 @@ export interface MediaItem {
   audioChannels?: number;
   /** Only populated by the per-item metadata call, not section listings */
   hdr?: "dv" | "hdr";
+  /** Plex's id for the file, so a replaced file can be told apart. */
+  mediaId?: number;
   genres?: string[];
   collections?: { tag: string; id?: string }[];
   labels?: string[];
@@ -119,6 +121,8 @@ export interface PlexCollection {
   childCount: number;
   sectionId?: string;
   sectionTitle?: string;
+  /** Plex fills it by itself from filters, so nothing can be added or removed. */
+  smart?: boolean;
 }
 
 export const createCollectionSchema = z.object({
@@ -127,6 +131,65 @@ export const createCollectionSchema = z.object({
   itemRatingKeys: z.array(z.string()).min(1, "Select at least one item"),
 });
 export type CreateCollectionInput = z.infer<typeof createCollectionSchema>;
+
+// ---------- Smart collections ----------
+
+/** Filters that pick from what a library has, like its genres. */
+export const SMART_TAGS = [
+  "genre",
+  "contentRating",
+  "resolution",
+  "country",
+  "director",
+  "actor",
+] as const;
+export type SmartTag = (typeof SMART_TAGS)[number];
+
+export const SMART_SORTS = ["title", "added", "released", "rating", "random"] as const;
+export type SmartSort = (typeof SMART_SORTS)[number];
+
+/** Plex's ids for the chosen ones. It joins them with commas, so none can have one. */
+const choiceIds = z.array(z.string().max(100).regex(/^[^,]+$/)).max(50).optional();
+
+/** What a smart collection holds. Everything given has to match. */
+export const smartFilterSchema = z.object({
+  genre: choiceIds,
+  /** Every genre has to match, not just one of them. */
+  allGenres: z.boolean().optional(),
+  contentRating: choiceIds,
+  resolution: choiceIds,
+  country: choiceIds,
+  director: choiceIds,
+  actor: choiceIds,
+  yearFrom: z.number().int().min(1870).max(2100).optional(),
+  yearTo: z.number().int().min(1870).max(2100).optional(),
+  /** Audience rating, 0 to 10 */
+  minRating: z.number().min(0.1).max(10).optional(),
+  addedDays: z.number().int().min(1).max(3650).optional(),
+  unwatched: z.boolean().optional(),
+  hdr: z.boolean().optional(),
+  sort: z.enum(SMART_SORTS).default("title"),
+  limit: z.number().int().min(1).max(5000).optional(),
+});
+export type SmartFilter = z.infer<typeof smartFilterSchema>;
+
+export const createSmartCollectionSchema = z.object({
+  sectionId: z.string().min(1),
+  title: z.string().trim().min(1).max(200),
+  filter: smartFilterSchema,
+});
+
+export interface SmartPreview {
+  total: number;
+  items: MediaItem[];
+}
+
+export interface SmartCollection {
+  /** null when it was made in Plex with rules a SmartFilter can't hold */
+  filter: SmartFilter | null;
+  /** What the people and countries in it are called, by "tag/id" */
+  names: Record<string, string>;
+}
 
 export const collectionItemsSchema = z.object({
   itemRatingKeys: z.array(z.string()).min(1),
@@ -249,6 +312,7 @@ export const collectionDisplaySchema = z
 
 export interface IntegrationsStatus {
   tmdbConfigured: boolean;
+  mdblistConfigured: boolean;
   mediuxTokenConfigured: boolean;
   /** TMDb poster languages (ISO 639-1), most preferred first. Default ["en"]. */
   posterLanguages: string[];
@@ -258,6 +322,7 @@ export interface IntegrationsStatus {
 
 export const integrationsSchema = z.object({
   tmdbApiKey: z.string().optional(),
+  mdblistApiKey: z.string().trim().optional(),
   mediuxToken: z.string().optional(),
   posterLanguages: z
     .array(
@@ -459,8 +524,27 @@ export const ruleSourceSchema = z.discriminatedUnion("kind", [
     keywordId: z.number().int().positive(),
     keywordName: z.string().min(1),
   }),
+  z.object({
+    kind: z.literal("list"),
+    /** Where the list is read from, e.g. "tmdb/8136" or "mdblist/user/slug". */
+    listId: z
+      .string()
+      .regex(/^(tmdb|mdblist(-id|-external|-official)?)(\/[^/?#\s]*\w[^/?#\s]*){1,2}$/, "Pick a list"),
+    listName: z.string().min(1),
+  }),
 ]);
 export type RuleSource = z.infer<typeof ruleSourceSchema>;
+
+/** A list a collection can follow, as the picker shows it. */
+export interface ListOption {
+  id: string;
+  name: string;
+  /** Who made it or which site it's from. */
+  by?: string;
+  items?: number;
+  /** Set when it holds only movies or only shows. */
+  type?: LibraryType;
+}
 
 export const ruleScheduleSchema = z.enum(["manual", "hourly", "daily", "weekly"]);
 export type RuleSchedule = z.infer<typeof ruleScheduleSchema>;
@@ -475,17 +559,20 @@ export const ruleInputSchema = z.object({
   collectionRatingKey: z.string().optional(),
   addMatching: z.boolean().default(true),
   removeStrays: z.boolean().default(false),
+  /** Sort the collection in the source's order. */
+  keepOrder: z.boolean().default(false),
   mediuxYaml: z.string().optional(),
   schedule: ruleScheduleSchema.default("daily"),
 });
 export type RuleInput = z.infer<typeof ruleInputSchema>;
 
-export interface Rule extends Omit<RuleInput, "enabled" | "requireApproval" | "addMatching" | "removeStrays" | "schedule"> {
+export interface Rule extends Omit<RuleInput, "enabled" | "requireApproval" | "addMatching" | "removeStrays" | "keepOrder" | "schedule"> {
   id: number;
   enabled: boolean;
   requireApproval: boolean;
   addMatching: boolean;
   removeStrays: boolean;
+  keepOrder: boolean;
   schedule: RuleSchedule;
   lastRunAt?: number;
   lastResult?: string;
@@ -496,6 +583,13 @@ export interface RuleChange {
   title: string;
   year?: number;
   thumb?: string;
+}
+
+export interface RuleDiff {
+  toAdd: RuleChange[];
+  toRemove: RuleChange[];
+  /** Rating keys in the order the collection should have. */
+  order?: string[];
 }
 
 export interface RuleEvaluation {
@@ -525,12 +619,11 @@ export interface RuleRun {
   error?: string;
   log: string[];
   /** Present while status is "pending" — the diff awaiting approval */
-  pending?: { toAdd: RuleChange[]; toRemove: RuleChange[] };
+  pending?: RuleDiff;
 }
 
 export interface AutomationSettings {
   paused: boolean;
-  discordConfigured: boolean;
 }
 
 // ---------- Predefined automations ----------
@@ -680,8 +773,7 @@ export const autoAddExistingSchema = z.object({
 export type AutoAddExistingInput = z.infer<typeof autoAddExistingSchema>;
 
 export const automationSettingsSchema = z.object({
-  paused: z.boolean().optional(),
-  discordWebhookUrl: optionalHttpUrl,
+  paused: z.boolean(),
 });
 export type AutomationSettingsInput = z.infer<typeof automationSettingsSchema>;
 
@@ -1042,12 +1134,16 @@ export const applyOverlaySchema = z.object({
   sectionId: z.string().min(1),
   /** Limit to specific items; omit to apply across the whole section */
   ratingKeys: z.array(z.string()).optional(),
+  /** Whole section only: keep redrawing it as titles arrive and change. */
+  keepUpdated: z.boolean().optional(),
 });
 export type ApplyOverlayInput = z.infer<typeof applyOverlaySchema>;
 
 export interface OverlayStatus {
   /** Items whose original poster MetaMagic has stored (i.e. overlaid) */
   overlaidCount: number;
+  /** Libraries kept up to date, and with which preset. */
+  auto: { sectionId: string; presetId: number }[];
 }
 
 /** Where one badge lands on the preview poster, as fractions (0–1) of its size. */

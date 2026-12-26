@@ -53,20 +53,32 @@ interface DiscordEmbed {
   timestamp?: string;
 }
 
+const GOLD = 0xf5c032;
+const GREEN = 0x22c55e;
+const AMBER = 0xf59e0b;
+const RED = 0xef4444;
+
 async function post(webhookUrl: string, embed: DiscordEmbed): Promise<void> {
-  await fetch(webhookUrl, {
+  // Discord refuses a message with longer texts than these.
+  const fitting = {
+    ...embed,
+    title: embed.title.slice(0, 256),
+    description: embed.description?.slice(0, 4096),
+  };
+  const res = await fetch(webhookUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username: "MetaMagic", embeds: [embed] }),
+    body: JSON.stringify({ username: "MetaMagic", embeds: [fitting] }),
     signal: AbortSignal.timeout(10_000),
   });
+  if (!res.ok) throw new Error(`Discord returned ${res.status}`);
 }
 
 export async function sendTestNotification(webhookUrl: string): Promise<void> {
   await post(webhookUrl, {
     title: "MetaMagic is connected",
     description: "Automation notifications will show up here.",
-    color: 0x5b36e0,
+    color: GOLD,
     timestamp: new Date().toISOString(),
   });
 }
@@ -83,7 +95,7 @@ export async function notifyActivityEvent(event: ActivityEvent): Promise<void> {
       description: [event.trigger && `_${event.trigger}_`, event.detail, event.url]
         .filter(Boolean)
         .join("\n"),
-      color: event.status === "error" ? 0xef4444 : 0x5b36e0,
+      color: event.status === "error" ? RED : GREEN,
       timestamp: new Date(event.ts).toISOString(),
     });
   } catch {
@@ -126,7 +138,7 @@ export async function notifyMediuxSweep(
     await post(webhookUrl, {
       title,
       description: [`_${trigger}_`, ...lines].join("\n"),
-      color: failed ? 0xf59e0b : 0x5b36e0,
+      color: failed ? AMBER : GREEN,
       timestamp: new Date().toISOString(),
     });
   } catch {
@@ -149,17 +161,17 @@ export async function notifyRuleRun(run: RuleRun, rule: Rule): Promise<void> {
     applied: {
       title: `✅ ${rule.name}`,
       description: `${parts.join(" · ")} in “${rule.collectionTitle}”.`,
-      color: 0x22c55e,
+      color: GREEN,
     },
     pending: {
       title: `⏳ ${rule.name} needs approval`,
       description: `${parts.join(" · ")} ready to apply to “${rule.collectionTitle}”. Open MetaMagic → Activity to review.`,
-      color: 0xf59e0b,
+      color: AMBER,
     },
     error: {
       title: `❌ ${rule.name} failed`,
       description: run.error ?? "Unknown error",
-      color: 0xef4444,
+      color: RED,
     },
   } as const;
 

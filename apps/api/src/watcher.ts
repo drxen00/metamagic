@@ -3,23 +3,20 @@ import type { PlexClient } from "./plex.js";
 import { getAppSetting, setAppSetting } from "./db.js";
 import { mediuxAutoSyncEnabled, runMediuxAutoSync } from "./mediux-sync.js";
 import { presetAutomationsAnyEnabled, runPresetAutomations } from "./automations.js";
+import { autoOverlays, overlaysNeedALook, runAutoOverlays } from "./overlays.js";
 
-const SIG_KEY = "watcher_signature";
+// "_2": it counts episodes since 0.44. The old one counted shows, so a new episode went unnoticed.
+const SIG_KEY = "watcher_signature_2";
 
 /**
- * A cheap fingerprint of the libraries: per movie/show section, its item count
- * and newest addedAt. Adding, removing, or refreshing content flips it — one
- * light query per section, so it's fine to run every minute.
+ * A cheap fingerprint of the libraries: per section, how many movies or
+ * episodes it has and when the newest arrived. One light query per section, so
+ * it's fine to run every minute.
  */
 export async function librarySignature(client: PlexClient): Promise<string> {
   const sections = await client.sections();
-  const parts: string[] = [];
-  for (const s of sections) {
-    if (s.type !== "movie" && s.type !== "show") continue;
-    const page = await client.sectionItems(s.id, { offset: 0, limit: 1, sort: "addedAt:desc" });
-    parts.push(`${s.id}:${page.totalSize}:${page.items[0]?.addedAt ?? 0}`);
-  }
-  return parts.join("|");
+  const markers = await Promise.all(sections.map((s) => client.contentMarker(s)));
+  return sections.map((s, i) => `${s.id}:${markers[i]}`).join("|");
 }
 
 /**
@@ -29,7 +26,7 @@ export async function librarySignature(client: PlexClient): Promise<string> {
  */
 export async function runWatcherTick(client: PlexClient, log: FastifyBaseLogger): Promise<void> {
   // Nothing to react with — skip the Plex calls entirely.
-  if (!mediuxAutoSyncEnabled() && !presetAutomationsAnyEnabled()) return;
+  if (!mediuxAutoSyncEnabled() && !presetAutomationsAnyEnabled() && !autoOverlays().length) return;
 
   let sig: string;
   try {
@@ -45,7 +42,10 @@ export async function runWatcherTick(client: PlexClient, log: FastifyBaseLogger)
     setAppSetting(SIG_KEY, sig);
     return;
   }
-  if (sig === stored) return;
+  if (sig === stored) {
+    if (overlaysNeedALook()) await runAutoOverlays(client, log, { now: true });
+    return;
+  }
 
   setAppSetting(SIG_KEY, sig);
   log.info("library change detected — running automations");
@@ -59,4 +59,6 @@ export async function runWatcherTick(client: PlexClient, log: FastifyBaseLogger)
   } catch (err) {
     log.error({ err }, "watcher: preset automations threw");
   }
+  // Last, so badges go on top of whatever posters the sync just set.
+  await runAutoOverlays(client, log, { now: true });
 }

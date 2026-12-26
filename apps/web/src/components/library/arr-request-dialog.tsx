@@ -4,6 +4,8 @@ import * as React from "react";
 import { AlertTriangle, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { ErrorNote } from "@/components/ui/error-note";
+import { Check } from "@/components/ui/input";
 
 /**
  * Mandatory-acknowledgement gate before sending anything to Radarr/Sonarr.
@@ -48,20 +50,14 @@ export function ArrRequestDialog({
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
           <p className="text-foreground/90">
             Depending on your {target} settings (monitoring, lists, quality profiles), this can kick
-            off a search — and sometimes a much larger one than you expect. Only proceed if you
+            off a search, sometimes a much larger one than you expect. Only go on if you
             understand what your {target} setup will do.
           </p>
         </div>
-        <label className="flex cursor-pointer items-start gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={ack}
-            onChange={(e) => setAck(e.target.checked)}
-            className="mt-0.5 h-4 w-4 accent-[hsl(var(--primary))]"
-          />
-          <span>I understand this may trigger searches and downloads in {target}.</span>
-        </label>
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        <Check checked={ack} onChange={setAck}>
+          I understand this may start searches and downloads in {target}
+        </Check>
+        <ErrorNote error={error} />
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={onClose}>
             Cancel

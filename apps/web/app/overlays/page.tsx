@@ -24,16 +24,18 @@ import type {
   OverlayStatus,
 } from "@metamagic/shared";
 import { api } from "@/lib/api";
+import { useDebounced } from "@/lib/use-debounced";
 import { cn, imageUrl } from "@/lib/utils";
 import { Topbar } from "@/components/shell/topbar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog } from "@/components/ui/dialog";
-import { Input, Label, NativeSelect } from "@/components/ui/input";
+import { ConfirmDialog } from "@/components/ui/dialog";
+import { ErrorNote, LoadError } from "@/components/ui/error-note";
+import { Check, Input, Label, NativeSelect, NumberInput } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ColorPicker } from "@/components/ui/color-picker";
-import { JobLog } from "@/components/rules/job-log";
+import { JobDialog } from "@/components/rules/job-log";
 
 const BADGE_TYPES: { id: BadgeType; label: string; hint: string }[] = [
   { id: "resolution", label: "Resolution", hint: "4K / 1080p / 720p" },
@@ -55,6 +57,8 @@ const POSITIONS: { id: BadgePosition; label: string }[] = [
 ];
 
 const PRESET_COLORS = ["#111827", "#1d4ed8", "#7c3aed", "#b45309", "#16a34a", "#be123c"];
+
+const typeName = (type: BadgeType) => BADGE_TYPES.find((t) => t.id === type)?.label ?? type;
 
 function newBadge(type: BadgeType): BadgeSpec {
   return {
@@ -200,24 +204,30 @@ export default function OverlaysPage() {
   const [boxes, setBoxes] = React.useState<BadgeBox[]>([]);
   const [applyJobId, setApplyJobId] = React.useState<string | null>(null);
   const [confirmApply, setConfirmApply] = React.useState(false);
+  const [keepUpdated, setKeepUpdated] = React.useState(true);
   const [confirmRestore, setConfirmRestore] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = React.useState<OverlayPreset | null>(null);
+  const [previewError, setPreviewError] = React.useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = React.useState(false);
   const [pickedItem, setPickedItem] = React.useState<MediaItem | null>(null);
   const [previewSearch, setPreviewSearch] = React.useState("");
-  const [debouncedSearch, setDebouncedSearch] = React.useState("");
+  const debouncedSearch = useDebounced(previewSearch.trim());
 
-  const { data: sections } = useQuery({
+  const {
+    data: sections,
+    error: sectionsError,
+    refetch: loadSections,
+  } = useQuery({
     queryKey: ["sections"],
     queryFn: () => api<LibrarySection[]>("/api/library/sections"),
   });
 
-  const { data: presets } = useQuery({
+  const { data: presets, error: presetsError } = useQuery({
     queryKey: ["overlay-presets"],
     queryFn: () => api<OverlayPreset[]>("/api/overlays/presets"),
   });
 
-  const { data: status } = useQuery({
+  const { data: status, error: statusError } = useQuery({
     queryKey: ["overlay-status"],
     queryFn: () => api<OverlayStatus>("/api/overlays/status"),
   });
@@ -226,7 +236,7 @@ export default function OverlaysPage() {
     if (!sectionId && sections?.length) setSectionId(sections[0].id);
   }, [sections, sectionId]);
 
-  const { data: sample } = useQuery({
+  const { data: sample, error: noSample } = useQuery({
     queryKey: ["overlay-sample", sectionId],
     queryFn: () => api<MediaItem>(`/api/overlays/sample?sectionId=${sectionId}`),
     enabled: !!sectionId,
@@ -240,13 +250,8 @@ export default function OverlaysPage() {
     mutationFn: () =>
       api<MediaItem>(`/api/overlays/sample?sectionId=${sectionId}&not=${previewItem?.ratingKey ?? ""}`),
     onSuccess: setPickedItem,
-    onError: (e) => setError((e as Error).message),
+    onError: (e) => setPreviewError(e.message),
   });
-
-  React.useEffect(() => {
-    const t = setTimeout(() => setDebouncedSearch(previewSearch), 300);
-    return () => clearTimeout(t);
-  }, [previewSearch]);
 
   const { data: searchResults } = useQuery({
     queryKey: ["overlay-preview-search", sectionId, debouncedSearch],
@@ -254,54 +259,61 @@ export default function OverlaysPage() {
       api<{ items: MediaItem[] }>(
         `/api/library/sections/${sectionId}/items?search=${encodeURIComponent(debouncedSearch)}&limit=8&excludeCollections=1`,
       ),
-    enabled: !!sectionId && debouncedSearch.trim().length > 1,
+    enabled: !!sectionId && debouncedSearch.length > 1,
   });
 
   // Collections carry no per-item quality attributes, so overlays never apply to
   // them — keep them out of the preview picker.
   const previewMatches = searchResults?.items.filter((it) => it.type !== "collection") ?? [];
 
-  // Re-render the preview whenever the design or chosen item changes
+  // Re-render the preview whenever the design or chosen item changes. A slow
+  // render that finishes after a newer one started is ignored.
+  const latestRender = React.useRef(0);
   const renderPreview = React.useCallback(async () => {
+    const render = ++latestRender.current;
     if (!previewItem?.ratingKey) {
-      setError("No poster to preview — pick an item or connect a library.");
+      if (noSample) setPreviewError(noSample.message);
       return;
     }
-    setError(null);
+    setPreviewError(null);
     setPreviewLoading(true);
     try {
-      const res = await fetch(`/api/overlays/preview?ratingKey=${previewItem.ratingKey}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, badges }),
-        signal: AbortSignal.timeout(30_000),
-      });
+      const body = JSON.stringify({ badges });
+      const [res, layout] = await Promise.all([
+        fetch(`/api/overlays/preview?ratingKey=${previewItem.ratingKey}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body,
+          signal: AbortSignal.timeout(30_000),
+        }),
+        // Where each badge landed, for the draggable handles. Non-fatal.
+        api<{ boxes: BadgeBox[] }>(`/api/overlays/preview-layout?ratingKey=${previewItem.ratingKey}`, {
+          method: "POST",
+          body,
+        }).catch(() => ({ boxes: [] as BadgeBox[] })),
+      ]);
+      if (render !== latestRender.current) return;
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(body.error ?? `Preview failed (${res.status})`);
       }
       const blob = await res.blob();
+      if (render !== latestRender.current) return;
       setPreviewSrc((old) => {
         if (old) URL.revokeObjectURL(old);
         return URL.createObjectURL(blob);
       });
-      // Fetch where each badge landed, for the draggable handles. Non-fatal.
-      try {
-        const layout = await api<{ boxes: BadgeBox[] }>(
-          `/api/overlays/preview-layout?ratingKey=${previewItem.ratingKey}`,
-          { method: "POST", body: JSON.stringify({ name, badges }) },
-        );
-        setBoxes(layout.boxes);
-      } catch {
-        setBoxes([]);
-      }
+      setBoxes(layout.boxes);
     } catch (e) {
+      if (render !== latestRender.current) return;
       const timedOut = e instanceof DOMException && e.name === "TimeoutError";
-      setError(timedOut ? "Preview timed out — the server may be busy." : (e as Error).message);
+      setPreviewError(
+        timedOut ? "The preview took too long. The server may be busy." : (e as Error).message,
+      );
     } finally {
-      setPreviewLoading(false);
+      if (render === latestRender.current) setPreviewLoading(false);
     }
-  }, [previewItem?.ratingKey, name, badges]);
+  }, [previewItem?.ratingKey, noSample, badges]);
 
   React.useEffect(() => {
     const t = setTimeout(renderPreview, 400);
@@ -323,40 +335,37 @@ export default function OverlaysPage() {
       setEditingId(preset.id);
       qc.invalidateQueries({ queryKey: ["overlay-presets"] });
     },
-    onError: (e) => setError((e as Error).message),
   });
 
   const deletePreset = useMutation({
     mutationFn: (id: number) => api(`/api/overlays/presets/${id}`, { method: "DELETE" }),
-    onSuccess: () => {
+    onSuccess: (_, id) => {
       qc.invalidateQueries({ queryKey: ["overlay-presets"] });
-      setEditingId(null);
+      qc.invalidateQueries({ queryKey: ["overlay-status"] });
+      if (id === editingId) setEditingId(null);
+      setConfirmDelete(null);
     },
+  });
+
+  const stopUpdating = useMutation({
+    mutationFn: (id: string) => api(`/api/overlays/auto/${id}`, { method: "DELETE" }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["overlay-status"] }),
   });
 
   const applyOverlay = useMutation({
     mutationFn: async () => {
-      // Applying requires a saved preset — save first if this is a draft.
-      let id = editingId;
-      if (!id) {
-        const created = await api<OverlayPreset>("/api/overlays/presets", {
-          method: "POST",
-          body: JSON.stringify({ name, badges }),
-        });
-        id = created.id;
-        setEditingId(id);
-        qc.invalidateQueries({ queryKey: ["overlay-presets"] });
-      }
+      // The server applies the saved preset, so save what's on screen first.
+      const preset = await savePreset.mutateAsync();
       return api<{ jobId: string }>("/api/overlays/apply", {
         method: "POST",
-        body: JSON.stringify({ presetId: id, sectionId }),
+        body: JSON.stringify({ presetId: preset.id, sectionId, keepUpdated }),
       });
     },
     onSuccess: (data) => {
       setApplyJobId(data.jobId);
       setConfirmApply(false);
+      qc.invalidateQueries({ queryKey: ["overlay-status"] });
     },
-    onError: (e) => setError((e as Error).message),
   });
 
   const restore = useMutation({
@@ -364,20 +373,29 @@ export default function OverlaysPage() {
     onSuccess: (data) => {
       setApplyJobId(data.jobId);
       setConfirmRestore(false);
+      qc.invalidateQueries({ queryKey: ["overlay-status"] });
     },
   });
-
-  const onJobFinished = React.useCallback(() => {
-    qc.invalidateQueries({ queryKey: ["overlay-status"] });
-    qc.invalidateQueries({ queryKey: ["items"] });
-    void renderPreview();
-  }, [qc, renderPreview]);
 
   const updateBadge = (index: number, patch: Partial<BadgeSpec>) =>
     setBadges((prev) => prev.map((b, i) => (i === index ? { ...b, ...patch } : b)));
 
-  const sectionName = sections?.find((s) => s.id === sectionId)?.title ?? "this library";
+  const nameOf = (id: string) => sections?.find((s) => s.id === id)?.title ?? "a removed library";
+  const sectionName = sectionId ? nameOf(sectionId) : "this library";
+  const presetName = (id: number) => presets?.find((p) => p.id === id)?.name ?? "a removed preset";
+  const usedBy = (id: number) =>
+    (status?.auto ?? []).filter((a) => a.presetId === id).map((a) => nameOf(a.sectionId));
 
+  if (sectionsError && !sections) {
+    return (
+      <main>
+        <Topbar title="Overlays" />
+        <div className="p-4 md:p-8">
+          <LoadError error={sectionsError} onRetry={loadSections} />
+        </div>
+      </main>
+    );
+  }
   return (
     <main>
       <Topbar
@@ -389,7 +407,12 @@ export default function OverlaysPage() {
                 <History className="h-4 w-4" /> Restore originals ({status.overlaidCount})
               </Button>
             )}
-            <Button size="sm" loading={savePreset.isPending} onClick={() => savePreset.mutate()}>
+            <Button
+              size="sm"
+              loading={savePreset.isPending}
+              disabled={badges.length === 0 || !name.trim()}
+              onClick={() => savePreset.mutate()}
+            >
               <Save className="h-4 w-4" /> {editingId ? "Save preset" : "Save as preset"}
             </Button>
           </div>
@@ -403,8 +426,8 @@ export default function OverlaysPage() {
             <CardHeader>
               <CardTitle>Badges</CardTitle>
               <CardDescription>
-                Badges are burned into the poster. MetaMagic saves each original first, so you can
-                always restore — and re-applying never stacks badges on badges.
+                Badges are drawn onto the poster. MetaMagic keeps each original first, so you can
+                always put it back, and applying again never stacks badges on badges.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -416,6 +439,7 @@ export default function OverlaysPage() {
                   onChange={(e) => setName(e.target.value)}
                   className="max-w-sm"
                 />
+                {!confirmApply && <ErrorNote error={savePreset.error} />}
               </div>
 
               <div className="space-y-3">
@@ -425,9 +449,9 @@ export default function OverlaysPage() {
                     className="space-y-3 rounded-lg border border-border/60 bg-secondary/20 p-3"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
                         <Badge variant="secondary">
-                          {BADGE_TYPES.find((t) => t.id === badge.type)?.label ?? badge.type}
+                          {typeName(badge.type)}
                         </Badge>
                         <span className="text-xs text-muted-foreground">
                           {BADGE_TYPES.find((t) => t.id === badge.type)?.hint}
@@ -436,7 +460,7 @@ export default function OverlaysPage() {
                       <button
                         onClick={() => setBadges((prev) => prev.filter((_, idx) => idx !== i))}
                         className="rounded-md p-1 text-muted-foreground hover:bg-secondary hover:text-foreground"
-                        aria-label="Remove badge"
+                        aria-label={`Remove the ${typeName(badge.type)} badge`}
                       >
                         <X className="h-4 w-4" />
                       </button>
@@ -444,8 +468,11 @@ export default function OverlaysPage() {
 
                     <div className="grid gap-3 sm:grid-cols-2">
                       <div className="space-y-1.5">
-                        <Label className="text-xs">Position</Label>
+                        <Label htmlFor={`position-${i}`} className="text-xs">
+                          Position
+                        </Label>
                         <NativeSelect
+                          id={`position-${i}`}
                           className="w-full"
                           value={badge.position}
                           onChange={(e) =>
@@ -465,83 +492,94 @@ export default function OverlaysPage() {
                         </NativeSelect>
                       </div>
                       <div className="space-y-1.5">
-                        <Label className="text-xs">Size</Label>
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="range"
-                            min={0.5}
-                            max={2}
-                            step={0.05}
-                            value={badge.scale}
-                            onChange={(e) => updateBadge(i, { scale: Number(e.target.value) })}
-                            className="flex-1 accent-[hsl(var(--primary))]"
-                          />
-                          <Input
-                            type="number"
-                            min={0.5}
-                            max={2}
-                            step={0.05}
-                            value={badge.scale}
-                            onChange={(e) => {
-                              const v = Number(e.target.value);
-                              if (!Number.isNaN(v))
-                                updateBadge(i, { scale: Math.min(2, Math.max(0.5, v)) });
-                            }}
-                            className="h-7 w-20 text-xs"
-                          />
-                          <span className="text-xs text-muted-foreground">×</span>
-                        </div>
+                        <Label htmlFor={`size-${i}`} className="flex justify-between text-xs">
+                          Size
+                          <span className="font-normal tabular-nums text-muted-foreground">
+                            {Math.round(badge.scale * 100)}%
+                          </span>
+                        </Label>
+                        <input
+                          id={`size-${i}`}
+                          type="range"
+                          min={0.5}
+                          max={2}
+                          step={0.05}
+                          value={badge.scale}
+                          onChange={(e) => updateBadge(i, { scale: Number(e.target.value) })}
+                          className="h-9 w-full accent-[hsl(var(--primary))]"
+                        />
                       </div>
                     </div>
 
                     {badge.type === "streaming" && (
-                      <p className="text-[11px] text-muted-foreground">
-                        Each title gets the real logo of the streaming service it’s on (detected
-                        via TMDb, US region) — titles on no subscription service are skipped.
-                        Needs a TMDb API key in Settings.
+                      <p className="text-xs text-muted-foreground">
+                        Each title gets the logo of the service it streams on in the US, from TMDb.
+                        Titles on no subscription service get none. Needs a TMDb API key in Settings.
                       </p>
                     )}
 
-                    {(badge.type === "text" || badge.type === "new") && (
+                    {badge.type === "text" && (
                       <div className="space-y-1.5">
-                        <Label className="text-xs">
-                          {badge.type === "text" ? "Label" : "Days considered new"}
+                        <Label htmlFor={`text-${i}`} className="text-xs">
+                          Text
                         </Label>
                         <Input
+                          id={`text-${i}`}
                           value={badge.value ?? ""}
                           onChange={(e) => updateBadge(i, { value: e.target.value })}
                           className="max-w-xs"
                         />
                       </div>
                     )}
-
-                    {badge.type !== "streaming" && (
-                    <div className="space-y-1.5">
-                      <Label className="text-xs">Color</Label>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {PRESET_COLORS.map((c) => (
-                          <button
-                            key={c}
-                            onClick={() => updateBadge(i, { color: c })}
-                            style={{ backgroundColor: c }}
-                            className={cn(
-                              "h-6 w-6 rounded-full border transition-transform",
-                              badge.color.toLowerCase() === c
-                                ? "scale-110 border-primary ring-2 ring-primary"
-                                : "border-border",
-                            )}
-                            aria-label={`Color ${c}`}
-                          />
-                        ))}
-                        <ColorPicker
-                          value={badge.color}
-                          onChange={(color) => updateBadge(i, { color })}
+                    {badge.type === "new" && (
+                      <div className="space-y-1.5">
+                        <Label htmlFor={`days-${i}`} className="text-xs">
+                          Days a title counts as new
+                        </Label>
+                        <NumberInput
+                          id={`days-${i}`}
+                          min={1}
+                          max={365}
+                          value={Number(badge.value) || 30}
+                          onChange={(days) => updateBadge(i, { value: String(days) })}
+                          className="w-24"
                         />
                       </div>
-                    </div>
+                    )}
+
+                    {badge.type !== "streaming" && (
+                      <div className="space-y-1.5" role="group" aria-label="Color">
+                        <p className="text-xs font-medium leading-none">Color</p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {PRESET_COLORS.map((c) => (
+                            <button
+                              key={c}
+                              onClick={() => updateBadge(i, { color: c })}
+                              style={{ backgroundColor: c }}
+                              className={cn(
+                                "h-6 w-6 rounded-full border transition-transform",
+                                badge.color.toLowerCase() === c
+                                  ? "scale-110 border-primary ring-2 ring-primary"
+                                  : "border-border",
+                              )}
+                              aria-label={`Color ${c}`}
+                              aria-pressed={badge.color.toLowerCase() === c}
+                            />
+                          ))}
+                          <ColorPicker
+                            value={badge.color}
+                            onChange={(color) => updateBadge(i, { color })}
+                          />
+                        </div>
+                      </div>
                     )}
                   </div>
                 ))}
+                {badges.length === 0 && (
+                  <p className="text-sm text-muted-foreground">
+                    No badges yet. Add the first one below.
+                  </p>
+                )}
               </div>
 
               <div className="flex flex-wrap gap-1.5">
@@ -563,8 +601,8 @@ export default function OverlaysPage() {
             <CardHeader>
               <CardTitle>Apply</CardTitle>
               <CardDescription>
-                Burns this design into every poster in the chosen library that has at least one
-                matching badge.
+                Draws this design on every poster in the library that has at least one matching
+                badge.
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-wrap items-end gap-3">
@@ -586,11 +624,39 @@ export default function OverlaysPage() {
                 </NativeSelect>
               </div>
               <Button
-                disabled={badges.length === 0 || !sectionId}
-                onClick={() => setConfirmApply(true)}
+                disabled={badges.length === 0 || !name.trim() || !sectionId}
+                onClick={() => {
+                  savePreset.reset();
+                  applyOverlay.reset();
+                  setConfirmApply(true);
+                }}
               >
                 <Wand2 className="h-4 w-4" /> Apply to {sectionName}
               </Button>
+              {status?.auto.map((a) => (
+                <div
+                  key={a.sectionId}
+                  className="flex w-full items-center gap-3 rounded-lg border border-border/60 bg-secondary/20 px-3 py-2 text-sm"
+                >
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-success" aria-hidden />
+                  <span className="min-w-0 flex-1">
+                    {nameOf(a.sectionId)} stays up to date with “{presetName(a.presetId)}”
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label={`Stop keeping ${nameOf(a.sectionId)} up to date`}
+                    loading={stopUpdating.isPending && stopUpdating.variables === a.sectionId}
+                    onClick={() => stopUpdating.mutate(a.sectionId)}
+                  >
+                    Stop
+                  </Button>
+                </div>
+              ))}
+              <ErrorNote
+                error={stopUpdating.error ?? statusError ?? presetsError}
+                className="w-full"
+              />
             </CardContent>
           </Card>
 
@@ -617,6 +683,7 @@ export default function OverlaysPage() {
                       size="sm"
                       variant="ghost"
                       onClick={() => {
+                        savePreset.reset();
                         setEditingId(p.id);
                         setName(p.name);
                         setBadges(p.badges);
@@ -624,7 +691,15 @@ export default function OverlaysPage() {
                     >
                       Load
                     </Button>
-                    <Button size="sm" variant="ghost" onClick={() => deletePreset.mutate(p.id)}>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Delete ${p.name}`}
+                      onClick={() => {
+                        deletePreset.reset();
+                        setConfirmDelete(p);
+                      }}
+                    >
                       <Trash2 className="h-3.5 w-3.5" />
                     </Button>
                   </div>
@@ -646,6 +721,7 @@ export default function OverlaysPage() {
                   disabled={!sectionId || previewLoading || shuffle.isPending}
                   onClick={() => shuffle.mutate()}
                   title="Preview on another title"
+                  aria-label="Preview on another title"
                 >
                   <RefreshCw
                     className={cn("h-3.5 w-3.5", (previewLoading || shuffle.isPending) && "animate-spin")}
@@ -662,12 +738,13 @@ export default function OverlaysPage() {
               <div className="relative">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
+                  aria-label="Preview another title"
                   placeholder="Preview another title"
                   value={previewSearch}
                   onChange={(e) => setPreviewSearch(e.target.value)}
                   className="pl-9"
                 />
-                {debouncedSearch.trim().length > 1 && searchResults && (
+                {debouncedSearch.length > 1 && searchResults && (
                   <div className="absolute z-20 mt-1 max-h-56 w-full space-y-0.5 overflow-y-auto rounded-md border border-border bg-popover p-1 shadow-lg">
                     {previewMatches.length === 0 ? (
                       <p className="px-2 py-1.5 text-sm text-muted-foreground">No matches.</p>
@@ -678,7 +755,6 @@ export default function OverlaysPage() {
                           onClick={() => {
                             setPickedItem(it);
                             setPreviewSearch("");
-                            setDebouncedSearch("");
                           }}
                           className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-secondary/60"
                         >
@@ -701,11 +777,11 @@ export default function OverlaysPage() {
                 )}
               </div>
 
-              {error ? (
+              {previewError ? (
                 <div className="space-y-2">
-                  <p className="text-sm text-destructive">{error}</p>
+                  <ErrorNote error={previewError} />
                   <Button size="sm" variant="outline" onClick={() => void renderPreview()}>
-                    <RefreshCw className="h-3.5 w-3.5" /> Retry
+                    <RefreshCw className="h-3.5 w-3.5" /> Try again
                   </Button>
                 </div>
               ) : previewSrc ? (
@@ -727,12 +803,9 @@ export default function OverlaysPage() {
                     />
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    <span className="font-medium text-primary">Tip:</span> Drag a badge on the
-                    poster to place it exactly. Changing its{" "}
-                    <span className="text-foreground/80">Position</span> snaps it back to a corner.
-                    If this title doesn&apos;t have an attribute (e.g. no 4K), the preview shows a
-                    sample so you can still place it — on apply, each badge only lands on items that
-                    actually have it.
+                    Drag a badge to put it exactly where you want it. Choosing a position snaps it
+                    back to the edge. A badge this title doesn’t have, like 4K, shows here as an
+                    example. In your library only titles that have it get it.
                   </p>
                 </>
               ) : (
@@ -743,64 +816,77 @@ export default function OverlaysPage() {
         </div>
       </div>
 
-      <Dialog
+      <ConfirmDialog
         open={confirmApply}
         onClose={() => setConfirmApply(false)}
         title={`Apply overlays to ${sectionName}?`}
+        action="Apply overlays"
+        destructive={false}
+        loading={applyOverlay.isPending}
+        error={applyOverlay.error}
+        onConfirm={() => applyOverlay.mutate()}
       >
-        <div className="space-y-3 text-sm text-muted-foreground">
-          <p>
-            Every matching poster in <strong className="text-foreground">{sectionName}</strong> will
-            be replaced with an overlaid version in Plex.
-          </p>
-          <p>
-            MetaMagic saves each original poster before touching it, so{" "}
-            <strong className="text-foreground">Restore originals</strong> can undo this at any
-            time.
-          </p>
-        </div>
-        <div className="mt-5 flex justify-end gap-2">
-          <Button variant="outline" onClick={() => setConfirmApply(false)}>
-            Cancel
-          </Button>
-          <Button loading={applyOverlay.isPending} onClick={() => applyOverlay.mutate()}>
-            Apply overlays
-          </Button>
-        </div>
-      </Dialog>
+        <p>
+          Every poster in {sectionName} that has a matching badge is replaced by a version with your
+          badges. MetaMagic keeps each original, so Restore originals can undo this at any time.
+        </p>
+        <Check
+          checked={keepUpdated}
+          onChange={setKeepUpdated}
+          className="w-full rounded-lg border border-border/60 bg-secondary/20 p-3"
+        >
+          <span>
+            <span className="block text-foreground">Keep {sectionName} up to date</span>
+            New titles get these badges within minutes of arriving, and a poster is redrawn when its
+            badges change, like a better file or the end of NEW.
+          </span>
+        </Check>
+      </ConfirmDialog>
 
-      <Dialog
+      <ConfirmDialog
         open={confirmRestore}
         onClose={() => setConfirmRestore(false)}
         title="Restore original posters?"
+        action="Restore all"
+        loading={restore.isPending}
+        error={restore.error}
+        onConfirm={() => restore.mutate()}
       >
-        <p className="text-sm text-muted-foreground">
-          The {status?.overlaidCount ?? 0} poster(s) MetaMagic overlaid will be put back exactly as
-          they were, and the saved copies removed.
+        <p>
+          The {status?.overlaidCount === 1 ? "poster" : `${status?.overlaidCount ?? 0} posters`}{" "}
+          with badges will be put back exactly as before, and the saved copies removed. Posters you
+          changed since are left alone.
+          {status?.auto.length ? " Libraries stop being kept up to date." : ""}
         </p>
-        <div className="mt-5 flex justify-end gap-2">
-          <Button variant="outline" onClick={() => setConfirmRestore(false)}>
-            Cancel
-          </Button>
-          <Button variant="destructive" loading={restore.isPending} onClick={() => restore.mutate()}>
-            Restore all
-          </Button>
-        </div>
-      </Dialog>
+      </ConfirmDialog>
 
-      <Dialog
-        open={!!applyJobId}
-        onClose={() => setApplyJobId(null)}
-        title="Working"
-        className="max-w-2xl"
+      <ConfirmDialog
+        open={!!confirmDelete}
+        onClose={() => setConfirmDelete(null)}
+        title={`Delete “${confirmDelete?.name ?? ""}”?`}
+        action="Delete preset"
+        loading={deletePreset.isPending}
+        error={deletePreset.error}
+        onConfirm={() => confirmDelete && deletePreset.mutate(confirmDelete.id)}
       >
-        {applyJobId && <JobLog jobId={applyJobId} onFinished={onJobFinished} doneLabel="Finished" />}
-        <div className="mt-4 flex justify-end">
-          <Button variant="outline" onClick={() => setApplyJobId(null)}>
-            Close
-          </Button>
-        </div>
-      </Dialog>
+        <p>
+          Posters that already have these badges keep them.
+          {confirmDelete && usedBy(confirmDelete.id).length > 0
+            ? ` ${usedBy(confirmDelete.id).join(" and ")} will no longer be kept up to date.`
+            : ""}
+        </p>
+      </ConfirmDialog>
+
+      <JobDialog
+        jobId={applyJobId}
+        title="Updating posters"
+        onClose={() => setApplyJobId(null)}
+        onFinished={() => {
+          qc.invalidateQueries({ queryKey: ["overlay-status"] });
+          qc.invalidateQueries({ queryKey: ["items"] });
+          void renderPreview();
+        }}
+      />
     </main>
   );
 }

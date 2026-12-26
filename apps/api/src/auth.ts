@@ -14,6 +14,7 @@ import {
   updateUserPassword,
   userCount,
 } from "./db.js";
+import { count } from "./count.js";
 import { clearLoginFailures, clientIp, loginRetryAfter, recordLoginFailure } from "./security.js";
 
 export const SESSION_COOKIE = "metamagic_session";
@@ -125,7 +126,7 @@ export function registerAuth(app: FastifyInstance): void {
     if (retryAfter > 0) {
       reply.header("Retry-After", String(retryAfter));
       return reply.status(429).send({
-        error: `Too many failed sign-in attempts. Try again in ${Math.ceil(retryAfter / 60)} minute(s).`,
+        error: `Too many failed sign-in attempts. Try again in ${count(Math.ceil(retryAfter / 60), "minute")}.`,
       });
     }
     const input = credentialsSchema.parse(req.body);

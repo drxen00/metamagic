@@ -1,12 +1,14 @@
 import type { FastifyBaseLogger } from "fastify";
 import type { Rule } from "@metamagic/shared";
-import type { PlexClient } from "./plex.js";
+import { PlexError, type PlexClient } from "./plex.js";
+import { mapLimit } from "./map-limit.js";
 import {
   getAppSetting,
   getMediuxWatch,
   listMediuxWatches,
   recordMediuxWatchSync,
   setAppSetting,
+  setMediuxWatchResult,
   setMediuxWatchSignature,
   upsertMediuxWatch,
   type MediuxSetSlot,
@@ -60,6 +62,7 @@ export async function computeSignature(
 ): Promise<string> {
   if (watch.type === "show") {
     const seasons = await client.children(watch.ratingKey);
+    if (seasons.length === 0) await client.item(watch.ratingKey); // throws when the show is gone
     const parts = seasons.map((s) => `${s.index ?? s.ratingKey}x${s.leafCount ?? 0}`).sort();
     return `show2:${parts.join(",")}`;
   }
@@ -233,6 +236,7 @@ function watchRule(watch: MediuxWatchFull, sectionId: string): Rule {
     collectionRatingKey: watch.ratingKey,
     addMatching: true,
     removeStrays: false,
+    keepOrder: false,
     mediuxYaml: watch.yaml,
     schedule: "manual",
   };
@@ -360,14 +364,21 @@ async function sweep(client: PlexClient, log: FastifyBaseLogger): Promise<void> 
   const triggerLabel = mode === "detect" ? "detected a change" : `${mode} schedule`;
   const changes: MediuxSweepChange[] = [];
 
-  for (const watch of listMediuxWatches()) {
-    if (!watch.enabled) continue;
+  const watches = listMediuxWatches().filter((w) => w.enabled);
+  const signatures = await mapLimit(watches, 4, (w) =>
+    computeSignature(client, w).catch((err: unknown) => ({ err })),
+  );
 
-    let current: string | undefined;
-    try {
-      current = await computeSignature(client, watch);
-    } catch {
-      continue; // Plex unreachable for this item — try again next tick.
+  for (const [i, watch] of watches.entries()) {
+    const current = signatures[i];
+    if (typeof current !== "string") {
+      // Say so once when it was removed. Anything else gets another try next tick.
+      const { err } = current;
+      const gone = "No longer in Plex";
+      if (err instanceof PlexError && err.status === 404 && watch.lastResult !== gone) {
+        setMediuxWatchResult(watch.ratingKey, gone);
+      }
+      continue;
     }
 
     // Upgrading from the old season-only show fingerprint: adopt the new one

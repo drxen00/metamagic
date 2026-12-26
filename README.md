@@ -47,6 +47,12 @@ You can also pick artwork from TMDb, use images from ThePosterDB, paste an image
 
 **Scan my library** suggests collections from what you already own: franchises, actors and studios. Create them in a click, see which films you're missing, and choose where each collection appears in Plex.
 
+You can also build your own:
+
+- **From a list.** Paste a link to an MDBList or TMDb list, and the collection follows it. Lists from IMDb, Trakt and Letterboxd work through a free MDBList account.
+- **Smart.** Choose a genre, years, rating, quality or unwatched, and Plex keeps it filled.
+- **By hand.** Pick the titles yourself.
+
 <p align="center">
   <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/collections.webp" alt="Collections page with the scanner and a grid of collection posters" width="900" />
 </p>
@@ -56,7 +62,8 @@ You can also pick artwork from TMDb, use images from ThePosterDB, paste an image
 Each one is a switch, with a **Run now** button when you don't want to wait.
 
 - **Franchise, studio and actor collections**, created and kept up to date for you.
-- **Auto-add**, which puts new movies into the collections they belong to.
+- **New movies in existing collections**, which puts new arrivals where they belong.
+- **List collections**, checked on the schedule you choose. They can ask before changing anything.
 - **Trending, popular and top rated**, limited to what you own and kept in chart order.
 - **Seasonal collections** for Christmas, Halloween, Thanksgiving and Valentine's Day, shown on Home only during their dates (Home rows need Plex Pass).
 
@@ -66,7 +73,7 @@ Each one is a switch, with a **Run now** button when you don't want to wait.
 
 ### Overlays
 
-Add badges for resolution, HDR, audio, rating, new arrivals, streaming service or your own text. Drag them into place on a live preview, then apply the design to a whole library. Every original poster is saved first, so you can restore them all.
+Add badges for resolution, HDR, audio, rating, new arrivals, streaming service or your own text. Drag them into place on a live preview, then apply the design to a whole library and let MetaMagic keep it up to date as titles arrive or change. Every original poster is saved first, so you can restore them all.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/overlays.webp" alt="Overlay editor with a 4K badge on a live poster preview" width="900" />
@@ -153,15 +160,16 @@ Everything else (internal API port, config dir) is preset inside the image and d
 1. **Create your admin account.** The first time you open the UI it asks you to set a username and password. This is the only account; there's no public sign-up.
 2. **Connect Plex.** Go to **Settings → Plex**, enter your server URL (e.g. `http://192.168.1.10:32400`) and an [X-Plex-Token](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/), and **Test**, then **Save**. The token is encrypted at rest.
 3. **Add a TMDb API key** (**Settings → Integrations**). It powers artwork, collection matching (including Mediux sets for collections) and the library scan. A free key from [themoviedb.org](https://www.themoviedb.org/settings/api) is all you need.
-4. *(Optional)* **Radarr / Sonarr** (**Settings → Integrations**) to request missing movies and seasons.
-5. *(Optional)* **Discord** (**Settings → Discord**) for notifications. Paste a webhook and pick the events you want.
+4. *(Optional)* **Add an MDBList key** (**Settings → Integrations**) to search lists, and to use the IMDb, Trakt or Letterboxd lists you added to your MDBList account. It's free, and links to public MDBList lists work without it.
+5. *(Optional)* **Radarr / Sonarr** (**Settings → Integrations**) to request missing movies and seasons.
+6. *(Optional)* **Discord** (**Settings → Discord**) for notifications. Paste a webhook and pick the events you want.
 
 ## How it works
 
 MetaMagic is a small pnpm monorepo:
 
 - **`apps/web`** — Next.js (App Router, Tailwind) web UI on port `3800`.
-- **`apps/api`** — Fastify API on `3801` (internal), which talks to Plex, TMDb, Mediux, ThePosterDB, Radarr and Sonarr, and stores its data in SQLite under `/config`.
+- **`apps/api`** — Fastify API on `3801` (internal), which talks to Plex, TMDb, MDBList, Mediux, ThePosterDB, Radarr and Sonarr, and stores its data in SQLite under `/config`.
 - **`packages/shared`** — shared Zod schemas and types.
 
 A scheduler runs the periodic automations, and a small watcher checks your libraries about once a minute so new arrivals are picked up quickly.

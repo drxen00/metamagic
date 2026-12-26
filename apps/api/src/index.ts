@@ -17,17 +17,23 @@ import {
   saveConnection,
 } from "./db.js";
 import { PlexClient, PlexError } from "./plex.js";
+import { mapLimit } from "./map-limit.js";
+import { presetSwitches } from "./automations.js";
+import { mediuxAutoSyncEnabled } from "./mediux-sync.js";
 import { plexClient, requirePlex } from "./client-store.js";
 import { registerAuth } from "./auth.js";
 import { registerEditingRoutes } from "./routes-editing.js";
 import { registerRuleRoutes } from "./routes-rules.js";
 import { registerOverlayRoutes } from "./routes-overlays.js";
 import { registerArrRoutes } from "./routes-arr.js";
+import { registerSmartRoutes } from "./smart.js";
 import { startScheduler } from "./scheduler.js";
 import { recordActivity } from "./activity.js";
 import { TmdbError } from "./tmdb.js";
+import { ListError } from "./lists.js";
 import { MediuxError } from "./mediux.js";
 import { ArrError } from "./arr.js";
+import { count } from "./count.js";
 import { registerRequestGuards, upstreamStatus } from "./security.js";
 
 const app = Fastify({ logger: { level: "info" }, bodyLimit: 20 * 1024 * 1024 });
@@ -51,7 +57,12 @@ app.addContentTypeParser(/^image\//, { parseAs: "buffer" }, (_req, body, done) =
 });
 
 app.setErrorHandler((err: unknown, _req, reply) => {
-  if (err instanceof PlexError || err instanceof TmdbError || err instanceof ArrError) {
+  if (
+    err instanceof PlexError ||
+    err instanceof TmdbError ||
+    err instanceof ArrError ||
+    err instanceof ListError
+  ) {
     return reply.status(upstreamStatus(err.status)).send({ error: err.message });
   }
   const e = err as {
@@ -91,6 +102,7 @@ registerEditingRoutes(app);
 registerRuleRoutes(app);
 registerOverlayRoutes(app);
 registerArrRoutes(app);
+registerSmartRoutes(app);
 
 app.get("/api/health", async () => ({ status: "ok", app: "metamagic" }));
 
@@ -167,19 +179,25 @@ async function addedByWeek(
 ): Promise<number[]> {
   if (addedCache?.key === key && Date.now() - addedCache.at < ADDED_TTL_MS) return addedCache.weeks;
   const times: number[] = [];
-  for (const id of sectionIds) {
-    for (let offset = 0; offset < ADDED_MAX_PER_SECTION; offset += 500) {
-      const page = await client.sectionItems(id, {
-        offset,
-        limit: 500,
-        sort: "addedAt:desc",
-        addedWithinDays: WEEKS * 7,
-        excludeCollections: true,
-      });
-      for (const it of page.items) if (it.addedAt) times.push(it.addedAt);
-      if (offset + page.items.length >= page.totalSize || page.items.length === 0) break;
-    }
-  }
+  await Promise.all(
+    sectionIds.map(async (id) => {
+      const page = async (offset: number) => {
+        const { items, totalSize } = await client.sectionItems(id, {
+          offset,
+          limit: 500,
+          sort: "addedAt:desc",
+          addedWithinDays: WEEKS * 7,
+          excludeCollections: true,
+        });
+        for (const it of items) if (it.addedAt) times.push(it.addedAt);
+        return totalSize;
+      };
+      const total = Math.min(await page(0), ADDED_MAX_PER_SECTION);
+      const rest: number[] = [];
+      for (let o = 500; o < total; o += 500) rest.push(o);
+      await mapLimit(rest, 4, page);
+    }),
+  );
   const weeks = weeklyCounts(times, Math.floor(Date.now() / 1000));
   addedCache = { key, at: Date.now(), weeks };
   return weeks;
@@ -200,10 +218,15 @@ app.get("/api/dashboard", async (): Promise<DashboardData> => {
       sections.map((s) => s.id),
     ).catch(() => undefined),
   ]);
-  const rules = listRules();
+  // Everything with a switch on the Automations page.
+  const automations = [
+    mediuxAutoSyncEnabled(),
+    ...presetSwitches(),
+    ...listRules().map((r) => r.enabled),
+  ];
   return {
     curatedCount: countCuratedPosters(),
-    rules: { enabled: rules.filter((r) => r.enabled).length, total: rules.length },
+    rules: { enabled: automations.filter(Boolean).length, total: automations.length },
     recentRuns: listRuns(24).map((r) => ({ status: r.status, startedAt: r.startedAt })),
     addedByWeek: added,
     connected: true,
@@ -227,10 +250,6 @@ app.get<{ Params: { id: string } }>("/api/library/sections/:id/items", async (re
   const q = libraryQuerySchema.parse(req.query);
   return requirePlex().sectionItems(req.params.id, q);
 });
-
-app.get<{ Params: { id: string } }>("/api/library/sections/:id/genres", async (req) =>
-  requirePlex().genres(req.params.id),
-);
 
 app.get<{ Params: { ratingKey: string } }>("/api/library/items/:ratingKey", async (req) =>
   requirePlex().item(req.params.ratingKey),
@@ -261,7 +280,7 @@ app.post("/api/collections", async (req) => {
   recordActivity({
     kind: "collection-created",
     title: `Created collection “${input.title}”`,
-    detail: `${input.itemRatingKeys.length} item(s)`,
+    detail: `${count(input.itemRatingKeys.length, "item")}`,
     status: "ok",
     trigger: "manual",
   });
@@ -276,7 +295,7 @@ app.post<{ Params: { ratingKey: string } }>("/api/collections/:ratingKey/items",
   recordActivity({
     kind: "collection-updated",
     title: coll?.title ?? "Collection",
-    detail: `added ${input.itemRatingKeys.length} item(s)`,
+    detail: `added ${count(input.itemRatingKeys.length, "item")}`,
     status: "ok",
     trigger: "manual",
   });

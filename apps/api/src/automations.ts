@@ -6,18 +6,21 @@ import type {
   ChartId,
   FranchiseAutoCreate,
   LibrarySection,
+  PlexCollection,
   SeasonalAutomation,
   SeasonId,
   StudioAutomation,
 } from "@metamagic/shared";
 import { EDIT_TYPE_IDS, type PlexClient } from "./plex.js";
-import { getAppSetting, recordArtworkSource, setAppSetting } from "./db.js";
+import { mapLimit } from "./map-limit.js";
+import { getAppSetting, listRules, recordArtworkSource, setAppSetting } from "./db.js";
 import { discoverCollections } from "./discover.js";
-import { indexByIds } from "./mediux.js";
+import { copyIn, indexByIds, type IndexedItem, type LibraryIndex } from "./mediux.js";
+import { normTitle } from "./actor-suggest.js";
 import { resolveTmdbCollection } from "./collection-match.js";
 import {
   chartTmdbIds,
-  discoverByCompany,
+  companyMovieStats,
   discoverByKeyword,
   searchKeywords,
   getTmdbCollectionParts,
@@ -28,7 +31,9 @@ import {
 } from "./tmdb.js";
 import { fetchRemoteImage } from "./remote-image.js";
 import { recordActivity } from "./activity.js";
+import { notifyActivityEvent } from "./notify.js";
 import { arrAlreadyRequested, markArrRequested } from "./db.js";
+import { count } from "./count.js";
 import { getArrAutoRequest, getArrConfig, radarrRequest } from "./arr.js";
 
 const DAILY = 24 * 60 * 60 * 1000;
@@ -43,6 +48,8 @@ interface RunOpts {
   report?: AutomationReporter;
   /** Manual "Run now" — bypasses the enabled toggle. */
   manual?: boolean;
+  /** One look at the libraries, shared by every automation in a sweep. */
+  ctx?: LibraryContext;
 }
 
 function readJson<T>(key: string, fallback: T): T {
@@ -103,6 +110,23 @@ export function setSeasonalAutomation(cfg: SeasonalAutomation): void {
   setAppSetting("auto_seasonal", JSON.stringify(cfg));
 }
 
+/**
+ * Titles of the collections MetaMagic fills by itself. Whatever they hold, they
+ * aren't a franchise: holiday films under "Halloween" aren't the Michael Myers series.
+ */
+export function managedCollectionTitles(): Set<string> {
+  const names = [
+    ...getStudioAutomation().studios.map((s) => s.name),
+    ...getActorAutomation().actors.map((a) => a.name),
+    ...getChartAutomation().charts.map((id) => CHARTS[id].name),
+    ...getSeasonalAutomation().seasons.map((id) => SEASONS[id].name),
+    ...listRules()
+      .filter((r) => r.source.kind !== "tmdb-collection")
+      .map((r) => r.collectionTitle),
+  ];
+  return new Set(names.map(normTitle));
+}
+
 export function automationsLastRunAt(): number | undefined {
   const v = getAppSetting("automations_presets_last_run");
   return v ? Number(v) : undefined;
@@ -140,11 +164,11 @@ export async function runFranchiseAutoCreate(
         members.map((o) => o.ratingKey),
       );
       created++;
-      opts.report?.log(`✓ created “${s.name}” (${s.owned.length} films)`);
+      opts.report?.log(`✓ created “${s.name}” (${members.length} films)`);
       recordActivity({
         kind: "collection-created",
         title: `Created collection “${s.name}”`,
-        detail: `${s.owned.length} film(s)`,
+        detail: `${count(members.length, "film")}`,
         status: "ok",
         trigger: "franchise auto-create",
       });
@@ -153,7 +177,7 @@ export async function runFranchiseAutoCreate(
       log.error({ err, name: s.name }, "franchise auto-create failed");
     }
   }
-  opts.report?.log(`• done — ${created} collection(s) created`);
+  opts.report?.log(`• done — ${count(created, "collection")} created`);
 }
 
 /** Add newly-owned franchise films to the collections that already exist. */
@@ -171,30 +195,29 @@ export async function runAutoAddExisting(
 
   const exclude = new Set(cfg.excludeRatingKeys);
   opts.report?.setCurrent("Scanning your libraries…");
-  const collections = await client.collections();
-  const index = await indexByIds(client);
+  const { index, collections } = opts.ctx ?? (await libraryContext(client));
   let added = 0;
 
-  for (const coll of collections) {
-    if (exclude.has(coll.ratingKey)) continue;
+  const open = collections.filter((c) => !c.smart && !exclude.has(c.ratingKey));
+  await mapLimit(open, 4, async (coll) => {
     try {
       opts.report?.setCurrent(`Checking “${coll.title}”…`);
       const children = await client.collectionChildren(coll.ratingKey);
       const resolved = await resolveTmdbCollection(coll.ratingKey, coll.title, children).catch(
         () => undefined,
       );
-      if (!resolved) continue;
+      if (!resolved) return;
       const parts = await getTmdbCollectionParts(resolved.id);
-      if (!parts) continue;
+      if (!parts) return;
 
       const present = new Set(children.map((c) => c.tmdbId).filter(Boolean));
       const toAdd: string[] = [];
       for (const p of parts.parts) {
         if (present.has(p.tmdbId)) continue;
-        const owned = index.get(`tmdb:${p.tmdbId}`);
+        const owned = copyIn(index, coll.sectionId, "movie", p.tmdbId);
         if (owned) toAdd.push(owned.ratingKey);
       }
-      if (toAdd.length === 0) continue;
+      if (toAdd.length === 0) return;
 
       await client.addToCollection(coll.ratingKey, toAdd);
       added += toAdd.length;
@@ -202,7 +225,7 @@ export async function runAutoAddExisting(
       recordActivity({
         kind: "collection-updated",
         title: coll.title,
-        detail: `added ${toAdd.length} newly-owned film(s)`,
+        detail: `added ${count(toAdd.length, "newly owned film")}`,
         status: "ok",
         trigger: "auto-add to existing",
       });
@@ -210,12 +233,8 @@ export async function runAutoAddExisting(
     } catch (err) {
       log.error({ err, collection: coll.title }, "auto-add to existing failed");
     }
-  }
-  opts.report?.log(`• done — ${added} film(s) added`);
-}
-
-function normTitle(s: string): string {
-  return s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  });
+  opts.report?.log(`• done — ${count(added, "film")} added`);
 }
 
 /** Create/maintain a collection of owned movies for each configured studio. */
@@ -235,17 +254,15 @@ export async function runStudioAutomation(
     return;
   }
 
-  const ctx = await namedCollectionContext(client);
+  const ctx = opts.ctx ?? (await libraryContext(client));
 
   for (const studio of cfg.studios) {
     try {
       opts.report?.setCurrent(`Checking ${studio.name}…`);
-      const movies = await discoverByCompany(studio.companyId);
-      const owned = movies
-        .map((m) => ctx.index.get(`tmdb:${m.tmdbId}`))
-        .filter((hit): hit is NonNullable<typeof hit> => !!hit && hit.type === "movie");
-      if (owned.length < studio.minMovies) {
-        opts.report?.log(`· ${studio.name} — only ${owned.length} owned (min ${studio.minMovies})`);
+      const { ids } = await companyMovieStats(studio.companyId);
+      const { owned, count: n } = ownedCopies(ctx, ids);
+      if (n < studio.minMovies) {
+        opts.report?.log(`· ${studio.name} — only ${n} owned (min ${studio.minMovies})`);
         continue;
       }
       await syncNamedCollection(client, ctx, studio.name, owned, {
@@ -289,19 +306,17 @@ export async function runActorAutomation(
     return;
   }
 
-  const ctx = await namedCollectionContext(client);
+  const ctx = opts.ctx ?? (await libraryContext(client));
 
   for (const actor of cfg.actors) {
     try {
       opts.report?.setCurrent(`Checking ${actor.name}…`);
       const credits = qualifyingCredits(await personMovieCredits(actor.personId), actor.maxBilling);
-      const owned = credits
-        .map((c) => ctx.index.get(`tmdb:${c.tmdbId}`))
-        .filter((hit): hit is NonNullable<typeof hit> => !!hit && hit.type === "movie");
+      const { owned, count: n } = ownedCopies(ctx, credits.map((c) => c.tmdbId));
       const roleNote = actor.maxBilling > 0 ? "lead-role " : "";
-      if (owned.length < actor.minMovies) {
+      if (n < actor.minMovies) {
         opts.report?.log(
-          `· ${actor.name} — only ${owned.length} owned ${roleNote}film(s) (min ${actor.minMovies})`,
+          `· ${actor.name} — only ${n} owned ${roleNote}${n === 1 ? "film" : "films"} (min ${actor.minMovies})`,
         );
         continue;
       }
@@ -341,24 +356,35 @@ async function setPortraitPoster(
 
 // ---------- Named-collection maintenance (studio / actor) ----------
 
-interface NamedCollectionContext {
-  index: Awaited<ReturnType<typeof indexByIds>>;
+interface LibraryContext {
+  index: LibraryIndex;
   sections: LibrarySection[];
+  collections: PlexCollection[];
   /** Existing collections, keyed by `${sectionId}:${normalized title}`. */
-  byName: Map<string, { ratingKey: string }>;
+  byName: Map<string, { ratingKey: string; smart?: boolean }>;
 }
 
-async function namedCollectionContext(client: PlexClient): Promise<NamedCollectionContext> {
+async function libraryContext(client: PlexClient): Promise<LibraryContext> {
   const [index, collections, sections] = await Promise.all([
     indexByIds(client),
     client.collections(),
     client.sections(),
   ]);
-  const byName = new Map<string, { ratingKey: string }>();
-  for (const c of collections) {
-    byName.set(`${c.sectionId ?? ""}:${normTitle(c.title)}`, { ratingKey: c.ratingKey });
+  const byName: LibraryContext["byName"] = new Map();
+  for (const c of collections) byName.set(`${c.sectionId ?? ""}:${normTitle(c.title)}`, c);
+  return { index, sections, collections, byName };
+}
+
+/** Every library's copies of these movies, and how many different ones that is. */
+function ownedCopies(ctx: LibraryContext, tmdbIds: string[]) {
+  const owned: IndexedItem[] = [];
+  let count = 0;
+  for (const id of tmdbIds) {
+    const copies = ctx.sections.flatMap((s) => copyIn(ctx.index, s.id, "movie", id) ?? []);
+    owned.push(...copies);
+    if (copies.length > 0) count++;
   }
-  return { index, sections, byName };
+  return { owned, count };
 }
 
 /**
@@ -369,7 +395,7 @@ async function namedCollectionContext(client: PlexClient): Promise<NamedCollecti
  */
 async function syncNamedCollection(
   client: PlexClient,
-  ctx: NamedCollectionContext,
+  ctx: LibraryContext,
   name: string,
   owned: { ratingKey: string; sectionId: string }[],
   opts: {
@@ -394,7 +420,9 @@ async function syncNamedCollection(
     const key = `${sectionId}:${normTitle(name)}`;
     const existing = ctx.byName.get(key);
 
-    if (existing) {
+    if (existing?.smart) {
+      opts.report?.log(`· ${name}${where} — left alone: a smart collection has that name`);
+    } else if (existing) {
       touched.push(existing.ratingKey);
       const children = await client.collectionChildren(existing.ratingKey);
       const present = new Set(children.map((c) => c.ratingKey));
@@ -408,7 +436,7 @@ async function syncNamedCollection(
       recordActivity({
         kind: "collection-updated",
         title: name,
-        detail: `added ${toAdd.length} film(s)`,
+        detail: `added ${count(toAdd.length, "film")}`,
         status: "ok",
         trigger: opts.trigger,
       });
@@ -421,7 +449,7 @@ async function syncNamedCollection(
       recordActivity({
         kind: "collection-created",
         title: `Created collection “${name}”`,
-        detail: `${keys.length} film(s)`,
+        detail: `${count(keys.length, "film")}`,
         status: "ok",
         trigger: opts.trigger,
       });
@@ -463,21 +491,18 @@ export async function runChartAutomation(
     return;
   }
 
-  const ctx = await namedCollectionContext(client);
+  const ctx = opts.ctx ?? (await libraryContext(client));
   for (const id of cfg.charts) {
     const chart = CHARTS[id];
     try {
       opts.report?.setCurrent(`Checking ${chart.name}…`);
       const ranked = await chartTmdbIds(chart.path);
-      // shortcut: the library index keys movies and shows by bare TMDb id, so a show whose
-      // id equals an owned movie's is missed; key the index by type if that ever bites.
       const bySection = new Map<string, string[]>();
-      for (const tmdbId of ranked) {
-        const hit = ctx.index.get(`tmdb:${tmdbId}`);
-        if (!hit || hit.type !== chart.type) continue;
-        const keys = bySection.get(hit.sectionId) ?? [];
-        if (keys.length < CHART_SIZE && !keys.includes(hit.ratingKey)) keys.push(hit.ratingKey);
-        bySection.set(hit.sectionId, keys);
+      for (const section of ctx.sections) {
+        const keys = ranked.flatMap(
+          (tmdbId) => copyIn(ctx.index, section.id, chart.type, tmdbId)?.ratingKey ?? [],
+        );
+        if (keys.length > 0) bySection.set(section.id, [...new Set(keys)].slice(0, CHART_SIZE));
       }
       if (bySection.size === 0) {
         opts.report?.log(`· ${chart.name} — nothing on the chart is in your library`);
@@ -501,7 +526,7 @@ export async function runChartAutomation(
 /** Make a collection hold exactly `keys`, in that order. */
 async function syncChartCollection(
   client: PlexClient,
-  ctx: NamedCollectionContext,
+  ctx: LibraryContext,
   name: string,
   sectionId: string,
   keys: string[],
@@ -511,6 +536,10 @@ async function syncChartCollection(
   if (!section) return;
   const where = ctx.sections.filter((s) => s.type === section.type).length > 1 ? ` (${section.title})` : "";
   const mapKey = `${sectionId}:${normTitle(name)}`;
+  if (ctx.byName.get(mapKey)?.smart) {
+    opts.report?.log(`· ${name}${where} — left alone: a smart collection has that name`);
+    return;
+  }
   let ratingKey = ctx.byName.get(mapKey)?.ratingKey;
 
   if (!ratingKey) {
@@ -527,7 +556,7 @@ async function syncChartCollection(
     recordActivity({
       kind: "collection-created",
       title: `Created collection “${name}”`,
-      detail: `${keys.length} title(s)`,
+      detail: `${count(keys.length, "title")}`,
       status: "ok",
       trigger: "chart collections",
     });
@@ -553,13 +582,7 @@ async function syncChartCollection(
     }
   }
 
-  const order = (await client.collectionChildren(ratingKey)).map((c) => c.ratingKey);
-  if (order.join() !== keys.join()) {
-    await client.setCollectionDisplay(ratingKey, { sort: "custom" });
-    for (let i = 0; i < keys.length; i++) {
-      await client.moveCollectionItem(ratingKey, keys[i], keys[i - 1]);
-    }
-  }
+  await client.setCollectionOrder(ratingKey, keys);
 }
 
 // ---------- Seasonal collections ----------
@@ -598,7 +621,7 @@ export async function runSeasonalAutomation(
 
   const now = new Date();
   const today = `${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-  const ctx = await namedCollectionContext(client);
+  const ctx = opts.ctx ?? (await libraryContext(client));
 
   for (const id of cfg.seasons) {
     const season = SEASONS[id];
@@ -614,9 +637,7 @@ export async function runSeasonalAutomation(
       // shortcut: reads TMDb's 500 most popular titles for the keyword, so very obscure
       // holiday films are missed; page further if users report gaps.
       const movies = await discoverByKeyword(keyword.id, 25);
-      const owned = movies
-        .map((m) => ctx.index.get(`tmdb:${m.tmdbId}`))
-        .filter((hit): hit is NonNullable<typeof hit> => !!hit && hit.type === "movie");
+      const { owned } = ownedCopies(ctx, movies.map((m) => m.tmdbId));
       if (owned.length === 0) {
         opts.report?.log(`· ${season.name} — no holiday films in your library`);
         continue;
@@ -641,17 +662,19 @@ export async function runSeasonalAutomation(
   opts.report?.log("• done");
 }
 
-/** True when any preset automation is switched on. */
-export function presetAutomationsAnyEnabled(): boolean {
-  return (
-    getFranchiseAutoCreate().enabled ||
-    getAutoAddExisting().enabled ||
-    getStudioAutomation().enabled ||
-    getActorAutomation().enabled ||
-    getChartAutomation().enabled ||
-    getSeasonalAutomation().enabled
-  );
+/** For each preset automation, whether it's switched on. */
+export function presetSwitches(): boolean[] {
+  return [
+    getFranchiseAutoCreate().enabled,
+    getAutoAddExisting().enabled,
+    getStudioAutomation().enabled,
+    getActorAutomation().enabled,
+    getChartAutomation().enabled,
+    getSeasonalAutomation().enabled,
+  ];
 }
+
+export const presetAutomationsAnyEnabled = (): boolean => presetSwitches().some(Boolean);
 
 /**
  * Auto-request missing (released, unowned) collection movies from Radarr.
@@ -666,16 +689,18 @@ export async function runAutoRequest(client: PlexClient, log: FastifyBaseLogger)
 
   const last = getAppSetting("arr_auto_request_last");
   if (last && Date.now() - Number(last) < DAILY) return;
-  setAppSetting("arr_auto_request_last", String(Date.now()));
 
   const CAP = 40;
   const today = new Date().toISOString().slice(0, 10);
-  const index = await indexByIds(client);
-  const collections = await client.collections();
+  // Read Plex first: while it's down, today's turn isn't used up.
+  const { index, collections } = await libraryContext(client);
+  setAppSetting("arr_auto_request_last", String(Date.now()));
   let requested = 0;
+  const titles: string[] = [];
 
   for (const coll of collections) {
     if (requested >= CAP) break;
+    if (coll.smart) continue;
     try {
       const children = await client.collectionChildren(coll.ratingKey);
       const resolved = await resolveTmdbCollection(coll.ratingKey, coll.title, children).catch(
@@ -687,20 +712,24 @@ export async function runAutoRequest(client: PlexClient, log: FastifyBaseLogger)
 
       for (const p of parts.parts) {
         if (requested >= CAP) break;
-        if (index.get(`tmdb:${p.tmdbId}`)) continue; // already owned
+        if (index.has(`tmdb:movie-${p.tmdbId}`)) continue; // already owned
         if (!p.releaseDate || p.releaseDate > today) continue; // unreleased
         if (arrAlreadyRequested(p.tmdbId)) continue;
         try {
           await radarrRequest(cfg, p.tmdbId);
           markArrRequested(p.tmdbId);
           requested++;
-          recordActivity({
-            kind: "download-request",
-            title: `Requested “${p.title}”`,
-            detail: `Radarr (auto) — for ${coll.title}`,
-            status: "ok",
-            trigger: "auto",
-          });
+          titles.push(p.title);
+          recordActivity(
+            {
+              kind: "download-request",
+              title: `Requested “${p.title}”`,
+              detail: `Radarr (auto) — for ${coll.title}`,
+              status: "ok",
+              trigger: "auto",
+            },
+            { notify: false },
+          );
         } catch (err) {
           log.error({ err, tmdbId: p.tmdbId }, "auto-request failed");
         }
@@ -709,7 +738,19 @@ export async function runAutoRequest(client: PlexClient, log: FastifyBaseLogger)
       log.error({ err, collection: coll.title }, "auto-request collection failed");
     }
   }
-  if (requested > 0) log.info({ requested }, "radarr auto-request sweep");
+  if (requested > 0) {
+    log.info({ requested }, "radarr auto-request sweep");
+    // One message for the whole sweep instead of up to 40.
+    void notifyActivityEvent({
+      id: 0,
+      ts: Date.now(),
+      kind: "download-request",
+      title: `Requested ${requested} missing film${requested === 1 ? "" : "s"}`,
+      detail: titles.join("\n"),
+      status: "ok",
+      trigger: "Radarr (auto)",
+    });
+  }
 }
 
 /**
@@ -726,36 +767,23 @@ export async function runPresetAutomations(
 
   const last = automationsLastRunAt();
   if (!opts.ignoreGate && last && Date.now() - last < DAILY) return;
+  // Read Plex first: while it's down, today's turn isn't used up.
+  const ctx = await libraryContext(client);
   setAppSetting("automations_presets_last_run", String(Date.now()));
 
-  try {
-    await runFranchiseAutoCreate(client, log);
-  } catch (err) {
-    log.error({ err }, "franchise auto-create sweep threw");
-  }
-  try {
-    await runAutoAddExisting(client, log);
-  } catch (err) {
-    log.error({ err }, "auto-add sweep threw");
-  }
-  try {
-    await runStudioAutomation(client, log);
-  } catch (err) {
-    log.error({ err }, "studio automation sweep threw");
-  }
-  try {
-    await runActorAutomation(client, log);
-  } catch (err) {
-    log.error({ err }, "actor automation sweep threw");
-  }
-  try {
-    await runChartAutomation(client, log);
-  } catch (err) {
-    log.error({ err }, "chart automation sweep threw");
-  }
-  try {
-    await runSeasonalAutomation(client, log);
-  } catch (err) {
-    log.error({ err }, "seasonal automation sweep threw");
+  const sweep = {
+    "franchise auto-create": runFranchiseAutoCreate,
+    "auto-add": runAutoAddExisting,
+    "studio automation": runStudioAutomation,
+    "actor automation": runActorAutomation,
+    "chart automation": runChartAutomation,
+    "seasonal automation": runSeasonalAutomation,
+  };
+  for (const [name, run] of Object.entries(sweep)) {
+    try {
+      await run(client, log, { ctx });
+    } catch (err) {
+      log.error({ err }, `${name} threw`);
+    }
   }
 }

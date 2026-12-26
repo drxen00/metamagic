@@ -1,15 +1,25 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
 import type { OverlayOptions } from "sharp";
+import type { FastifyBaseLogger } from "fastify";
 import type { Badge, BadgeBox, BadgePosition, MediaItem, OverlayPreset } from "@metamagic/shared";
+import { recordActivity } from "./activity.js";
 import { CONFIG_DIR } from "./env.js";
+import { mapLimit } from "./map-limit.js";
 import { PlexError, EDIT_TYPE_IDS } from "./plex.js";
 import type { PlexClient } from "./plex.js";
 import {
   deleteOriginalArtwork,
+  deleteOverlayState,
+  getAppSetting,
   getOriginalArtwork,
+  getOverlayPreset,
+  getOverlayState,
   recordOriginalArtwork,
+  saveOverlayState,
+  setAppSetting,
 } from "./db.js";
 import type { ProgressReporter } from "./mediux.js";
 import {
@@ -363,6 +373,11 @@ function originalPath(ratingKey: string): string {
   return path.join(ORIGINALS_DIR, `${ratingKey}.bin`);
 }
 
+/** Plex's key for the poster an item shows now. */
+async function selectedPoster(client: PlexClient, ratingKey: string): Promise<string | undefined> {
+  return (await client.listArtwork(ratingKey, "poster")).find((p) => p.selected)?.ratingKey;
+}
+
 /**
  * The untouched poster for an item. On first use the current Plex poster is
  * saved to /config/originals; afterwards the saved copy is returned — so
@@ -373,14 +388,20 @@ export async function loadOriginalPoster(
   item: MediaItem,
   persist = true,
 ): Promise<{ buffer: Buffer; contentType: string }> {
+  await dropIfReplaced(client, item);
   const saved = getOriginalArtwork(item.ratingKey);
   if (saved) {
     const file = path.join(ORIGINALS_DIR, saved.fileName);
     if (fs.existsSync(file)) {
       return { buffer: fs.readFileSync(file), contentType: saved.contentType };
     }
-    // Record without a file (config wiped) — fall through and re-capture.
-    deleteOriginalArtwork(item.ratingKey);
+    // Its file is gone (config wiped). Go back to the original in Plex first, or the
+    // poster with badges would be saved as one.
+    if (persist && saved.posterKey) {
+      await client.setArtwork(item.ratingKey, "poster", saved.posterKey);
+      item = await client.item(item.ratingKey);
+    }
+    if (persist) deleteOriginalArtwork(item.ratingKey);
   }
 
   if (!item.thumb) throw new PlexError(`${item.title} has no poster to overlay.`, 400);
@@ -398,11 +419,37 @@ export async function loadOriginalPoster(
   // Only persist as the restorable "original" during a real apply — previewing
   // must not create backups (it would inflate the restore count).
   if (persist) {
+    const posterKey = await selectedPoster(client, item.ratingKey).catch(() => undefined);
     const fileName = `${item.ratingKey}.bin`;
     fs.writeFileSync(originalPath(item.ratingKey), buffer);
-    recordOriginalArtwork(item.ratingKey, fileName, contentType);
+    recordOriginalArtwork(item.ratingKey, fileName, contentType, posterKey);
   }
   return { buffer, contentType };
+}
+
+/** Forget an item's saved original and what was drawn on it. False when there was nothing. */
+function dropOriginal(ratingKey: string): boolean {
+  const drawn = deleteOverlayState(ratingKey);
+  const saved = getOriginalArtwork(ratingKey);
+  if (!saved) return drawn;
+  fs.rmSync(path.join(ORIGINALS_DIR, saved.fileName), { force: true });
+  deleteOriginalArtwork(ratingKey);
+  return true;
+}
+
+/**
+ * Forget the saved original when somebody picked another poster in Plex since:
+ * reusing it would bring the old poster back. Plex also gives a poster a new
+ * address on every metadata refresh, so a new address alone doesn't settle it.
+ */
+async function dropIfReplaced(client: PlexClient, item: MediaItem): Promise<void> {
+  const state = getOverlayState(item.ratingKey);
+  if (!state || state.thumb === item.thumb) return;
+  if (state.poster && (await selectedPoster(client, item.ratingKey)) === state.poster) {
+    saveOverlayState(item.ratingKey, { ...state, thumb: item.thumb });
+  } else {
+    dropOriginal(item.ratingKey);
+  }
 }
 
 /**
@@ -415,126 +462,290 @@ export async function loadOriginalPoster(
  * new poster as the original.
  */
 export function forgetOriginalPoster(ratingKey: string): void {
-  const saved = getOriginalArtwork(ratingKey);
-  if (!saved) return;
-  fs.rmSync(path.join(ORIGINALS_DIR, saved.fileName), { force: true });
-  deleteOriginalArtwork(ratingKey);
+  if (dropOriginal(ratingKey)) lookAgain = true;
 }
 
 /** Restore the stored original poster and forget the backup. */
 export async function restoreOriginal(client: PlexClient, ratingKey: string): Promise<boolean> {
   const saved = getOriginalArtwork(ratingKey);
   if (!saved) return false;
-  const file = path.join(ORIGINALS_DIR, saved.fileName);
-  if (!fs.existsSync(file)) {
-    deleteOriginalArtwork(ratingKey);
-    return false;
+  // Pick the very same poster again. Plex may no longer have it, and doesn't
+  // always say so, hence the second look before falling back to our copy.
+  let back = false;
+  if (saved.posterKey) {
+    try {
+      await client.setArtwork(ratingKey, "poster", saved.posterKey);
+      back = (await selectedPoster(client, ratingKey)) === saved.posterKey;
+    } catch (err) {
+      if (err instanceof PlexError && err.status === undefined) throw err; // Plex is unreachable
+    }
   }
-  const buffer = fs.readFileSync(file);
-  await client.uploadArtwork(ratingKey, "poster", buffer, saved.contentType);
-  fs.rmSync(file, { force: true });
-  deleteOriginalArtwork(ratingKey);
-  return true;
+  const file = path.join(ORIGINALS_DIR, saved.fileName);
+  if (!back && fs.existsSync(file)) {
+    await client.uploadArtwork(ratingKey, "poster", fs.readFileSync(file), saved.contentType);
+    back = true;
+  }
+  dropOriginal(ratingKey);
+  return back;
 }
 
 // ---------- Apply ----------
 
-export async function applyOverlayToItem(
+/**
+ * What an item's poster shows: the design, and each badge's text for this title.
+ * Built from what a library listing has, so checking a whole library is cheap.
+ */
+function overlayHash(preset: OverlayPreset, item: MediaItem, ctx: OverlayContext): string {
+  const labels = preset.badges.map((b) =>
+    // Listings leave HDR out. It only changes along with the file.
+    b.type === "hdr" ? [item.mediaId, item.videoResolution] : (badgeLabel(b, item, ctx) ?? ""),
+  );
+  return createHash("sha1").update(JSON.stringify([preset.badges, labels])).digest("hex");
+}
+
+async function drawOverlay(
   client: PlexClient,
   preset: OverlayPreset,
-  ratingKey: string,
-): Promise<"applied" | "skipped"> {
-  // Per-item metadata: needed for HDR/DV, which section listings omit.
-  const item = await client.item(ratingKey);
-  const ctx = await overlayContext(preset, item);
-  const applicable = preset.badges.some((b) => badgeLabel(b, item, ctx));
-  if (!applicable) return "skipped";
+  item: MediaItem,
+  hash: string,
+  ctx: OverlayContext,
+): Promise<"applied" | "current" | "skipped"> {
+  const key = item.ratingKey;
+  await dropIfReplaced(client, item);
+  if (getOverlayState(key)?.hash === hash) return "current";
+
+  const hadOriginal = !!getOriginalArtwork(key);
+  if (!preset.badges.some((b) => badgeLabel(b, item, ctx))) {
+    // Nothing applies (any more, e.g. "NEW" ran out): back to the plain poster.
+    const restored = await restoreOriginal(client, key);
+    saveOverlayState(key, { hash, thumb: restored ? (await client.item(key)).thumb : item.thumb });
+    return restored ? "applied" : "skipped";
+  }
 
   const { buffer } = await loadOriginalPoster(client, item);
-  const composed = await compositePoster(buffer, preset, item, false, ctx);
-  await client.uploadArtwork(ratingKey, "poster", composed, "image/jpeg");
-  if (item.librarySectionId) {
-    await client.lockArtwork(
-      item.librarySectionId,
-      EDIT_TYPE_IDS[item.type] ?? 1,
-      ratingKey,
-      "poster",
-    );
+  try {
+    const composed = await compositePoster(buffer, preset, item, false, ctx);
+    await client.uploadArtwork(key, "poster", composed, "image/jpeg");
+  } catch (err) {
+    // The poster in Plex didn't change, so there is nothing to restore later.
+    if (!hadOriginal) dropOriginal(key);
+    throw err;
   }
+  if (item.librarySectionId) {
+    await client.lockArtwork(item.librarySectionId, EDIT_TYPE_IDS[item.type] ?? 1, key, "poster");
+  }
+  const [{ thumb }, poster] = await Promise.all([client.item(key), selectedPoster(client, key)]);
+  saveOverlayState(key, { hash, thumb, poster });
   return "applied";
 }
 
-export async function applyOverlays(
+/** Overlay runs take turns: two at once could save an overlaid poster as an original. */
+let turn: Promise<unknown> = Promise.resolve();
+function takeTurns<T>(work: () => Promise<T>): Promise<T> {
+  const run = turn.then(work);
+  turn = run.catch(() => undefined);
+  return run;
+}
+
+/** Plex is still matching a title that just arrived, and may swap its first poster. */
+function settling(item: MediaItem): boolean {
+  const age = Date.now() / 1000 - (item.addedAt ?? 0);
+  if (age < 0) return false; // some tools date titles ahead
+  return age < 5 * 60 || (age < 60 * 60 && (!item.thumb || (!item.tmdbId && !item.tvdbId)));
+}
+
+export interface OverlayRun {
+  applied: number;
+  /** Already showed the right badges. */
+  current: number;
+  skipped: number;
+  failed: number;
+  titles: string[];
+}
+
+/**
+ * Overlay a whole library, or just some items. Titles that already show the
+ * right badges are left alone. `automatic` runs also leave out titles that
+ * arrived a moment ago, and come back for them.
+ */
+export function applyOverlays(
   client: PlexClient,
   preset: OverlayPreset,
   sectionId: string,
   ratingKeys: string[] | undefined,
   report?: ProgressReporter<{ ratingKey: string; title: string }>,
-): Promise<{ applied: number; skipped: number; failed: number }> {
-  let targets = ratingKeys;
-  if (!targets) {
-    targets = [];
-    let offset = 0;
-    const limit = 200;
-    for (;;) {
-      const page = await client.sectionItems(sectionId, {
-        offset,
-        limit,
-        excludeCollections: true,
-      });
-      targets.push(...page.items.map((i) => i.ratingKey));
-      offset += limit;
-      if (offset >= page.totalSize || page.items.length === 0) break;
-    }
-  }
+  automatic = false,
+): Promise<OverlayRun> {
+  report?.setCurrent("Waiting for another overlay run to finish…");
+  return takeTurns(async () => {
+    report?.setCurrent("Reading the library…");
+    const items = ratingKeys ? await client.items(ratingKeys) : await client.allItems(sectionId);
+    const run: OverlayRun = { applied: 0, current: 0, skipped: 0, failed: 0, titles: [] };
 
-  let applied = 0;
-  let skipped = 0;
-  let failed = 0;
-
-  for (const [i, ratingKey] of targets.entries()) {
-    report?.setCurrent(`Overlaying ${i + 1}/${targets.length}…`);
-    try {
-      const item = await client.item(ratingKey);
-      const result = await applyOverlayToItem(client, preset, ratingKey);
-      if (result === "applied") {
-        applied++;
-        report?.log(`✓ ${item.title}`);
-        report?.push({ ratingKey, title: item.title });
-      } else {
-        skipped++;
-        report?.log(`· ${item.title} — no badges apply`);
+    const due: { item: MediaItem; hash: string; ctx: OverlayContext }[] = [];
+    await mapLimit(items, 8, async (item) => {
+      if (automatic && settling(item)) {
+        lookAgain = true;
+        return;
       }
-    } catch (err) {
-      failed++;
-      report?.log(`✗ ${ratingKey} — ${err instanceof Error ? err.message : "failed"}`);
-    }
-  }
+      if (automatic && !item.thumb) return;
+      const ctx = await overlayContext(preset, item);
+      const hash = overlayHash(preset, item, ctx);
+      const state = getOverlayState(item.ratingKey);
+      if (state?.hash === hash && state.thumb === item.thumb) run.current++;
+      else due.push({ item, hash, ctx });
+    });
 
-  report?.log(`• done: ${applied} overlaid, ${skipped} skipped, ${failed} failed`);
-  return { applied, skipped, failed };
+    if (preset.badges.some((b) => b.type === "hdr")) {
+      const full = await client.items(due.map((d) => d.item.ratingKey));
+      const hdr = new Map(full.map((i) => [i.ratingKey, i.hdr]));
+      for (const { item } of due) item.hdr = hdr.get(item.ratingKey);
+    }
+
+    let started = 0;
+    await mapLimit(due, 3, async ({ item, hash, ctx }) => {
+      report?.setCurrent(`Overlaying ${++started}/${due.length}…`);
+      try {
+        const result = await drawOverlay(client, preset, item, hash, ctx);
+        run[result]++;
+        if (result === "applied") {
+          run.titles.push(item.title);
+          report?.log(`✓ ${item.title}`);
+          report?.push({ ratingKey: item.ratingKey, title: item.title });
+        } else if (result === "skipped") {
+          report?.log(`· ${item.title} — no badges apply`);
+        }
+      } catch (err) {
+        run.failed++;
+        report?.log(`✗ ${item.title} — ${err instanceof Error ? err.message : "failed"}`);
+      }
+    });
+
+    report?.log(`• done: ${overlayRunSummary(run)}`);
+    return run;
+  });
 }
 
-export async function restoreAll(
+export function overlayRunSummary(run: OverlayRun): string {
+  return [
+    `${run.applied} updated`,
+    run.current && `${run.current} already up to date`,
+    run.skipped && `${run.skipped} without a matching badge`,
+    run.failed && `${run.failed} failed`,
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+export function restoreAll(
   client: PlexClient,
   ratingKeys: string[],
   report?: ProgressReporter<{ ratingKey: string }>,
 ): Promise<{ restored: number; failed: number }> {
-  let restored = 0;
-  let failed = 0;
-  for (const [i, ratingKey] of ratingKeys.entries()) {
-    report?.setCurrent(`Restoring ${i + 1}/${ratingKeys.length}…`);
-    try {
-      const ok = await restoreOriginal(client, ratingKey);
-      if (ok) {
-        restored++;
-        report?.log(`✓ restored ${ratingKey}`);
+  report?.setCurrent("Waiting for another overlay run to finish…");
+  return takeTurns(async () => {
+    let restored = 0;
+    let failed = 0;
+    let started = 0;
+    const listed = await client.items(ratingKeys).catch(() => []);
+    const byKey = new Map(listed.map((i) => [i.ratingKey, i]));
+    await mapLimit(ratingKeys, 3, async (ratingKey) => {
+      report?.setCurrent(`Restoring ${++started}/${ratingKeys.length}…`);
+      const item = byKey.get(ratingKey) ?? { ratingKey, title: `Item ${ratingKey}`, type: "movie" };
+      try {
+        await dropIfReplaced(client, item);
+        if (await restoreOriginal(client, ratingKey)) {
+          restored++;
+          report?.log(`✓ ${item.title}`);
+        } else {
+          report?.log(`· ${item.title} — has a newer poster, or the saved one is gone. Left as it is`);
+        }
+      } catch (err) {
+        if (err instanceof PlexError && err.status === 404) {
+          dropOriginal(ratingKey);
+          report?.log(`· ${item.title} — no longer in Plex`);
+          return;
+        }
+        failed++;
+        report?.log(`✗ ${item.title} — ${err instanceof Error ? err.message : "failed"}`);
       }
+    });
+    report?.log(`• restored ${restored}${failed ? `, ${failed} failed` : ""}`);
+    return { restored, failed };
+  });
+}
+
+// ---------- Keeping libraries up to date ----------
+
+/** Set when a poster changed or a title was still settling: look again soon. */
+let lookAgain = false;
+let lastRun = 0;
+const HOUR = 60 * 60 * 1000;
+
+/** Which preset each library is kept up to date with. */
+export function autoOverlays(): { sectionId: string; presetId: number }[] {
+  try {
+    const saved = JSON.parse(getAppSetting("overlay_auto") ?? "{}") as Record<string, number>;
+    return Object.entries(saved).map(([sectionId, presetId]) => ({ sectionId, presetId }));
+  } catch {
+    return [];
+  }
+}
+
+/** Keep a library up to date with a preset, or stop (no preset). */
+export function setAutoOverlay(sectionId: string, presetId?: number): void {
+  const others = autoOverlays().filter((a) => a.sectionId !== sectionId);
+  const next = presetId ? [...others, { sectionId, presetId }] : others;
+  setAppSetting(
+    "overlay_auto",
+    next.length ? JSON.stringify(Object.fromEntries(next.map((a) => [a.sectionId, a.presetId]))) : "",
+  );
+}
+
+/** A preset was saved or removed: redraw, or stop keeping libraries up to date with it. */
+export function overlayPresetChanged(presetId: number, removed = false): void {
+  for (const a of autoOverlays().filter((o) => o.presetId === presetId)) {
+    if (removed) setAutoOverlay(a.sectionId);
+    else lookAgain = true;
+  }
+}
+
+/** True when there's something to check before the hourly look. */
+export function overlaysNeedALook(): boolean {
+  return lookAgain && autoOverlays().length > 0;
+}
+
+/**
+ * Bring every library that keeps a preset up to date: badges for new titles and
+ * replaced posters, and new text where a title changed. Hourly, unless `now`.
+ */
+export async function runAutoOverlays(
+  client: PlexClient,
+  log: FastifyBaseLogger,
+  { now = false } = {},
+): Promise<void> {
+  if (!now && Date.now() - lastRun < HOUR) return;
+  lastRun = Date.now();
+  lookAgain = false;
+  for (const { sectionId, presetId } of autoOverlays()) {
+    const preset = getOverlayPreset(presetId);
+    if (!preset) continue;
+    try {
+      const run = await applyOverlays(client, preset, sectionId, undefined, undefined, true);
+      if (run.failed) log.warn({ sectionId, failed: run.failed }, "some overlays failed");
+      if (!run.applied) continue;
+      const more = run.titles.length - 3;
+      recordActivity({
+        kind: "overlay-apply",
+        title: `“${preset.name}” overlay`,
+        detail: `${run.titles.slice(0, 3).join(", ")}${more > 0 ? ` and ${more} more` : ""}`,
+        status: "ok",
+        trigger: "automatic",
+      });
     } catch (err) {
-      failed++;
-      report?.log(`✗ ${ratingKey} — ${err instanceof Error ? err.message : "failed"}`);
+      // The library is gone from Plex.
+      if (err instanceof PlexError && err.status === 404) setAutoOverlay(sectionId);
+      else log.error({ err, sectionId }, "automatic overlays threw");
     }
   }
-  report?.log(`• restored ${restored}, ${failed} failed`);
-  return { restored, failed };
 }

@@ -18,18 +18,20 @@ import type {
   ActorSuggestion,
   AutomationPresets,
   DiscoveredCollection,
-  JobStatus,
   LibraryScanResult,
   RuleInput,
   ScanFilm,
   StudioSuggestion,
 } from "@metamagic/shared";
 import { api } from "@/lib/api";
+import { useJob } from "@/lib/use-job";
 import { imageUrl } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { ErrorNote } from "@/components/ui/error-note";
+import { NumberInput } from "@/components/ui/input";
+import { Pill } from "@/components/ui/pill";
 import { RuleDialog } from "./rule-dialog";
 
 type Franchise = DiscoveredCollection & { kind: "franchise" };
@@ -67,7 +69,7 @@ async function addToAutomation(item: Actor | Studio): Promise<AutomationPresets>
     const actors = current.actor.actors;
     if (actors.some((x) => x.personId === item.personId)) return current;
     if (actors.length >= MAX_ACTORS) {
-      throw new Error(`The actor automation is full (${MAX_ACTORS} max) — remove one in Automations first.`);
+      throw new Error(`The actor automation is full (${MAX_ACTORS} max). Remove one in Automations first.`);
     }
     return api<AutomationPresets>("/api/automations/actor", {
       method: "PUT",
@@ -90,7 +92,7 @@ async function addToAutomation(item: Actor | Studio): Promise<AutomationPresets>
   const studios = current.studio.studios;
   if (studios.some((x) => x.companyId === item.companyId)) return current;
   if (studios.length >= MAX_STUDIOS) {
-    throw new Error(`The studio automation is full (${MAX_STUDIOS} max) — remove one in Automations first.`);
+    throw new Error(`The studio automation is full (${MAX_STUDIOS} max). Remove one in Automations first.`);
   }
   return api<AutomationPresets>("/api/automations/studio", {
     method: "PUT",
@@ -121,12 +123,7 @@ export function DiscoverPanel() {
     onSuccess: (data) => setJobId(data.jobId),
   });
 
-  const { data: job } = useQuery({
-    queryKey: ["job", jobId],
-    queryFn: () => api<JobStatus<LibraryScanResult>>(`/api/jobs/${jobId}`),
-    enabled: !!jobId,
-    refetchInterval: (query) => (query.state.data?.status === "running" ? 1000 : false),
-  });
+  const job = useJob<LibraryScanResult>(jobId);
 
   // Keep the last finished scan on screen (and the sections' open/filter state)
   // while a rescan runs; swap in the new results when it's done.
@@ -151,7 +148,11 @@ export function DiscoverPanel() {
     mutationFn: (v: { key: string; sectionId: string; title: string; ratingKeys: string[] }) =>
       api("/api/discover/create", {
         method: "POST",
-        body: JSON.stringify({ sectionId: v.sectionId, title: v.title, ratingKeys: v.ratingKeys }),
+        body: JSON.stringify({
+          sectionId: v.sectionId,
+          title: v.title,
+          itemRatingKeys: v.ratingKeys,
+        }),
       }),
     onSuccess: (_data, v) => {
       setCreated((s) => new Set(s).add(v.key));
@@ -220,9 +221,8 @@ export function DiscoverPanel() {
             <ScanSearch className="h-4 w-4 text-muted-foreground" /> Collections you could create
           </CardTitle>
           <CardDescription>
-            Scans your movie libraries for franchises, actors &amp; actresses, and studios you own
-            several films from. Create any of them now, or automate them so they stay up to date as
-            new films arrive — automated ones are managed on the Automations page.
+            Finds the film series, actors and studios you own several films from. Create a collection
+            once, or let it grow by itself as new films arrive.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -235,15 +235,14 @@ export function DiscoverPanel() {
                 <Loader2 className="h-3 w-3 animate-spin" /> {job.current}
               </span>
             )}
-            {job?.status === "error" && <span className="text-sm text-destructive">{job.error}</span>}
-            {scan.isError && <span className="text-sm text-destructive">{(scan.error as Error).message}</span>}
+            <ErrorNote error={scan.error ?? (job?.status === "error" ? job.error : undefined)} />
             {/* Partial results: some movies couldn't be looked up on TMDb. */}
             {job?.status === "done" &&
               job.log
                 ?.filter((l) => l.startsWith("·"))
                 .map((l) => (
                   <span key={l} className="text-xs text-warning">
-                    {l.replace(/^·\s*/, "")} — scan again later to fill them in.
+                    {l.replace(/^·\s*/, "")}. Scan again later to fill them in.
                   </span>
                 ))}
           </div>
@@ -418,7 +417,7 @@ export function DiscoverPanel() {
 
           {results !== null && all.length === 0 && (
             <p className="text-sm text-muted-foreground">
-              Nothing to suggest yet — no franchise, actor or studio has 2+ films in your movie libraries.
+              Nothing to suggest yet: no film series, actor or studio has two or more films in your libraries.
             </p>
           )}
         </CardContent>
@@ -453,7 +452,6 @@ function ScanSection<T>({
 }) {
   const [open, setOpen] = React.useState(defaultOpen);
   const [minOwned, setMinOwned] = React.useState(defaultMin);
-  const [minText, setMinText] = React.useState(String(defaultMin));
   const [hideExisting, setHideExisting] = React.useState(false);
   const visible = items.filter((d) => ownedCount(d) >= minOwned && (!hideExisting || !isExisting(d)));
 
@@ -470,27 +468,17 @@ function ScanSection<T>({
         </button>
         <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
           Min films owned
-          <Input
-            type="number"
+          <NumberInput
             min={1}
-            value={minText}
-            onChange={(e) => {
-              // Let the field be emptied while typing; filter on the last valid number.
-              setMinText(e.target.value);
-              const n = Math.floor(Number(e.target.value));
-              if (Number.isFinite(n) && n >= 1) setMinOwned(n);
-            }}
-            onBlur={() => setMinText(String(minOwned))}
-            className="h-7 w-16"
+            max={999}
+            value={minOwned}
+            onChange={setMinOwned}
+            className="h-8 w-16"
           />
         </label>
-        <Button
-          size="sm"
-          variant={hideExisting ? "default" : "outline"}
-          onClick={() => setHideExisting((v) => !v)}
-        >
-          {hideExisting ? "Showing new only" : "Hide ones I already have"}
-        </Button>
+        <Pill on={hideExisting} onClick={() => setHideExisting((v) => !v)}>
+          Hide the ones I have
+        </Pill>
         {note}
       </div>
       {open &&
@@ -555,7 +543,7 @@ function ScanRow({
         {/* Phones: actions get their own line so the name isn't squeezed. */}
         <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto">{actions}</div>
       </div>
-      {error && <p className="px-1 text-xs text-destructive">{error}</p>}
+      <ErrorNote error={error} className="px-1" />
     </div>
   );
 }
@@ -623,7 +611,7 @@ function AutomationNote({
   if (!anyAutomated) return null;
   return enabled === false ? (
     <span className="text-xs text-warning">
-      The “{label}” automation is off —{" "}
+      The “{label}” automation is off:{" "}
       <Link href="/rules" className="underline underline-offset-2">
         turn it on in Automations
       </Link>{" "}

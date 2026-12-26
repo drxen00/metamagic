@@ -1,4 +1,5 @@
 import type { TpdbSetResult } from "@metamagic/shared";
+import { CURRENT_VERSION } from "@metamagic/shared/changelog";
 import type { PlexClient } from "./plex.js";
 import type { ProgressReporter } from "./mediux.js";
 import { EDIT_TYPE_IDS, PlexError } from "./plex.js";
@@ -6,9 +7,8 @@ import { fetchRemoteImage } from "./remote-image.js";
 import { recordArtworkSource } from "./db.js";
 import { forgetOriginalPoster } from "./overlays.js";
 
-const BROWSER_HEADERS = {
-  "User-Agent":
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
+const HEADERS = {
+  "User-Agent": `MetaMagic/${CURRENT_VERSION}`,
   Accept: "text/html,application/xhtml+xml",
 };
 
@@ -22,6 +22,17 @@ export interface TpdbSetEntry {
 const ENTRY_RE =
   /data-poster-id='(\d+)'\s+data-poster-type='(\w+)'[\s\S]{0,900}?<p class="p-0 mb-1 text-break">([^<]+)<\/p>/g;
 
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+
+/** "Fast &amp; Furious" as a reader sees it, or it would never match the title in Plex. */
+export function decodeEntities(html: string): string {
+  return html.replace(/&(?:#(\d{1,6})|#x([\da-f]{1,5})|(\w+));/gi, (all, dec, hex, name) =>
+    dec || hex
+      ? String.fromCodePoint(dec ? Number(dec) : parseInt(hex, 16))
+      : (ENTITIES[name.toLowerCase()] ?? all),
+  );
+}
+
 export function parseTpdbSetUrl(url: string): string | undefined {
   return url.match(/^https?:\/\/(?:www\.)?theposterdb\.com\/set\/(\d+)/i)?.[1];
 }
@@ -30,7 +41,7 @@ export async function fetchTpdbSet(setId: string): Promise<TpdbSetEntry[]> {
   let res: Response;
   try {
     res = await fetch(`https://theposterdb.com/set/${setId}`, {
-      headers: BROWSER_HEADERS,
+      headers: HEADERS,
       signal: AbortSignal.timeout(30_000),
     });
   } catch {
@@ -42,7 +53,7 @@ export async function fetchTpdbSet(setId: string): Promise<TpdbSetEntry[]> {
   const html = await res.text();
   const entries: TpdbSetEntry[] = [];
   for (const m of html.matchAll(ENTRY_RE)) {
-    const raw = m[3].trim();
+    const raw = decodeEntities(m[3]).trim();
     const yearMatch = raw.match(/^(.*)\s+\((\d{4})\)$/);
     entries.push({
       posterId: m[1],
@@ -52,7 +63,7 @@ export async function fetchTpdbSet(setId: string): Promise<TpdbSetEntry[]> {
     });
   }
   if (entries.length === 0) {
-    throw new PlexError("Couldn't find any posters on that set page — is the link a /set/ URL?", 400);
+    throw new PlexError("Couldn't find any posters on that page. The link has to be a set, like theposterdb.com/set/123.", 400);
   }
   return entries;
 }

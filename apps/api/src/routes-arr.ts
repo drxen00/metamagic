@@ -56,12 +56,14 @@ export function registerArrRoutes(app: FastifyInstance): void {
 
   app.post("/api/settings/arr/test", async (req, reply) => {
     const input = arrTestSchema.parse(req.body);
-    // Test the just-typed creds when provided, otherwise the saved ones.
-    const cfg: ArrConfig | undefined =
-      input.url && input.apiKey
-        ? { url: input.url.replace(/\/+$/, ""), apiKey: input.apiKey }
-        : getArrConfig(input.kind);
-    if (!cfg) return reply.status(428).send({ error: `Enter a ${input.kind} URL and API key first.` });
+    // What was just typed, with the saved values for what wasn't: just what Save would give.
+    const saved = getArrConfig(input.kind);
+    const url = input.url?.replace(/\/+$/, "") || saved?.url;
+    const apiKey = input.apiKey || saved?.apiKey;
+    if (!url || !apiKey) {
+      return reply.status(428).send({ error: `Enter a ${input.kind} URL and API key first.` });
+    }
+    const cfg: ArrConfig = { url, apiKey };
     try {
       const { version } = await arrTest(input.kind, cfg);
       return { ok: true, version };

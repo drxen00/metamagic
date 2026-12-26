@@ -9,6 +9,8 @@ import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { LoadError } from "@/components/ui/error-note";
+import { Pill } from "@/components/ui/pill";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MediuxImportPanel } from "./mediux-import-panel";
 
@@ -70,7 +72,15 @@ export function MediuxSets({
     ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
     : "grid-cols-1 md:grid-cols-2 xl:grid-cols-3";
 
-  const { data, error, isLoading, hasNextPage, fetchNextPage, isFetchingNextPage } = useInfiniteQuery({
+  const {
+    data,
+    error,
+    isLoading,
+    hasNextPage,
+    fetchNextPage,
+    isFetchingNextPage,
+    refetch,
+  } = useInfiniteQuery({
     queryKey: ["mediux-sets", ratingKey],
     queryFn: ({ pageParam }) =>
       api<MediuxSetPage>(`/api/items/${ratingKey}/mediux-sets?offset=${pageParam}`),
@@ -112,19 +122,9 @@ export function MediuxSets({
         {hasBoth && (
           <div className="flex flex-wrap gap-2" role="group" aria-label="What to use from this set">
             {[false, true].map((only) => (
-              <button
-                key={String(only)}
-                aria-pressed={cardsOnly === only}
-                onClick={() => setCardsOnly(only)}
-                className={cn(
-                  "rounded-full border px-3.5 py-1.5 text-sm transition-colors",
-                  cardsOnly === only
-                    ? "border-foreground/80 text-foreground"
-                    : "border-border text-muted-foreground hover:border-foreground/30 hover:text-foreground",
-                )}
-              >
+              <Pill key={String(only)} on={cardsOnly === only} onClick={() => setCardsOnly(only)}>
                 {only ? "Title cards only" : "Whole set"}
-              </button>
+              </Pill>
             ))}
           </div>
         )}
@@ -173,8 +173,8 @@ export function MediuxSets({
             <Skeleton key={i} className={isMovie ? "aspect-[2/3]" : "h-48"} />
           ))}
         </div>
-      ) : error ? (
-        <p className="py-10 text-center text-sm text-muted-foreground">{(error as Error).message}</p>
+      ) : error && !data ? (
+        <LoadError error={error} onRetry={refetch} />
       ) : sets.length === 0 && !hasNextPage ? (
         <EmptyState
           icon={ImageIcon}

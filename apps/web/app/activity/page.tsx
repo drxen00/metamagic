@@ -28,10 +28,10 @@ import { Topbar } from "@/components/shell/topbar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorNote, LoadError } from "@/components/ui/error-note";
 import { Skeleton } from "@/components/ui/skeleton";
-import { JobLog } from "@/components/rules/job-log";
+import { JobDialog, Transcript } from "@/components/rules/job-log";
 
 function relativeTime(ts: number): string {
   const diff = Date.now() - ts;
@@ -82,23 +82,23 @@ function EventCard({ event }: { event: ActivityEvent }) {
             <Badge variant="outline">{meta.label}</Badge>
             {event.status === "error" && <Badge variant="destructive">failed</Badge>}
           </div>
-          <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+          <p className="mt-0.5 break-words text-xs text-muted-foreground">
             {event.trigger && (
               <>
-                <span>{event.trigger}</span>
-                <span aria-hidden>·</span>
+                {event.trigger}
+                <span aria-hidden> · </span>
               </>
             )}
             {relativeTime(event.ts)}
             {event.detail && (
               <>
-                <span aria-hidden>·</span>
+                <span aria-hidden> · </span>
                 <span className={cn(event.status === "error" && "text-destructive")}>{event.detail}</span>
               </>
             )}
             {event.url && (
               <>
-                <span aria-hidden>·</span>
+                <span aria-hidden> · </span>
                 <a
                   href={event.url}
                   target="_blank"
@@ -125,17 +125,19 @@ export default function ActivityPage() {
   const [expanded, setExpanded] = React.useState<number | null>(null);
   const [applyJobId, setApplyJobId] = React.useState<string | null>(null);
 
-  const { data: runs, isLoading } = useQuery({
+  const runQuery = useQuery({
     queryKey: ["runs"],
     queryFn: () => api<RuleRun[]>("/api/runs"),
     refetchInterval: 30_000,
   });
-
-  const { data: events } = useQuery({
+  const eventQuery = useQuery({
     queryKey: ["activity"],
     queryFn: () => api<ActivityEvent[]>("/api/activity"),
     refetchInterval: 30_000,
   });
+  const runs = runQuery.data;
+  const events = eventQuery.data;
+  const loadError = runQuery.error ?? eventQuery.error;
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["runs"] });
@@ -172,7 +174,15 @@ export default function ActivityPage() {
           </p>
         )}
 
-        {isLoading ? (
+        {loadError && (!runs || !events) ? (
+          <LoadError
+            error={loadError}
+            onRetry={() => {
+              runQuery.refetch();
+              eventQuery.refetch();
+            }}
+          />
+        ) : !runs || !events ? (
           <div className="space-y-3">
             {Array.from({ length: 4 }).map((_, i) => (
               <Skeleton key={i} className="h-20 rounded-xl" />
@@ -182,7 +192,7 @@ export default function ActivityPage() {
           <EmptyState
             icon={ActivityIcon}
             title="Nothing has happened yet"
-            description="Rule runs, MediUX auto-syncs, overlays, and collections you create all land here as they happen."
+            description="Automations, MediUX syncs, overlays and new collections show up here as they happen."
           />
         ) : (
           <div className="space-y-3">
@@ -199,6 +209,7 @@ export default function ActivityPage() {
                     <div className="flex flex-wrap items-center gap-3">
                       <button
                         onClick={() => setExpanded(isOpen ? null : run.id)}
+                        aria-expanded={isOpen}
                         className="flex min-w-0 flex-1 items-center gap-2 text-left"
                       >
                         {isOpen ? (
@@ -263,6 +274,15 @@ export default function ActivityPage() {
                       )}
                     </div>
 
+                    <ErrorNote
+                      error={
+                        (applyRun.variables?.id === run.id && applyRun.error) ||
+                        (dismissRun.variables?.id === run.id && dismissRun.error) ||
+                        null
+                      }
+                      className="mt-3"
+                    />
+
                     {isOpen && (
                       <div className="mt-3 space-y-3 pl-6">
                         {run.pending && (
@@ -285,22 +305,7 @@ export default function ActivityPage() {
                           </div>
                         )}
                         {run.log.length > 0 ? (
-                          <div className="max-h-64 overflow-y-auto rounded-md bg-background/60 p-2 font-mono text-xs leading-relaxed">
-                            {run.log.map((line, i) => (
-                              <p
-                                key={i}
-                                className={
-                                  line.startsWith("✗")
-                                    ? "text-destructive"
-                                    : line.startsWith("✓")
-                                      ? "text-success"
-                                      : "text-muted-foreground"
-                                }
-                              >
-                                {line}
-                              </p>
-                            ))}
-                          </div>
+                          <Transcript log={run.log} className="max-h-64" />
                         ) : (
                           <p className="text-xs text-muted-foreground">No log for this run.</p>
                         )}
@@ -314,28 +319,16 @@ export default function ActivityPage() {
         )}
       </div>
 
-      <Dialog
-        open={!!applyJobId}
+      <JobDialog
+        jobId={applyJobId}
+        title="Applying changes"
         onClose={() => {
           setApplyJobId(null);
           invalidate();
         }}
-        title="Applying changes"
-        className="max-w-2xl"
-      >
-        {applyJobId && <JobLog jobId={applyJobId} onFinished={invalidate} doneLabel="Changes applied" />}
-        <div className="mt-4 flex justify-end">
-          <Button
-            variant="outline"
-            onClick={() => {
-              setApplyJobId(null);
-              invalidate();
-            }}
-          >
-            Close
-          </Button>
-        </div>
-      </Dialog>
+        onFinished={invalidate}
+        doneLabel="Changes applied"
+      />
     </main>
   );
 }
