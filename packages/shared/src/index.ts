@@ -290,8 +290,31 @@ export const mediuxImportSchema = z.object({
 });
 export type MediuxImportInput = z.infer<typeof mediuxImportSchema>;
 
+/** A set on MediUX, ready to apply from the poster picker. */
+export interface MediuxSetOption {
+  id: number;
+  title: string;
+  /** MediUX username — shown wherever the artwork is. */
+  creator: string;
+  /** Two-letter code, or "xx" for textless. */
+  language: string;
+  url: string;
+  /** Up to four image ids: posters, or title cards when the set has no posters. */
+  previews: string[];
+  posterCount: number;
+  cardCount: number;
+  /** The set as YAML, for /api/mediux/preview and /api/mediux/apply. */
+  yaml: string;
+}
+
+export interface MediuxSetPage {
+  sets: MediuxSetOption[];
+  /** Pass as ?offset= for the next page; absent on the last one. */
+  nextOffset?: number;
+}
+
 export interface MediuxMatch {
-  /** TMDb id for movies, TVDb id for shows (MediUX keys shows by TVDb), or collection name */
+  /** TMDb id for movies, TVDb id for shows, "movie-1"/"show-1" from a picked set, or collection name */
   id: string;
   kind: "item" | "collection";
   title?: string;

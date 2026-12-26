@@ -466,8 +466,8 @@ function MediuxImportCard() {
           >
             mediux.io
           </a>{" "}
-          set page, hit “Copy YAML” and paste it here. Also available straight from any
-          poster picker’s YAML tab.
+          set page, hit “Copy YAML” and paste it here. To browse and apply sets without copying
+          anything, use the MediUX tab when you change a poster.
         </CardDescription>
       </CardHeader>
       <CardContent>

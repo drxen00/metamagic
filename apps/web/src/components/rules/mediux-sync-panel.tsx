@@ -28,6 +28,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
+import { PosterPicker } from "@/components/library/poster-picker";
 import { Label, NativeSelect } from "@/components/ui/input";
 import { JobLog } from "./job-log";
 
@@ -139,29 +140,10 @@ export function MediuxSyncPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [qc]);
 
-  // "Add a MediUX set" flow for an untracked collection: paste YAML, apply it
-  // scoped to the collection (which also remembers it for auto-sync).
+  // "Add a MediUX set" for an untracked collection: applying one from its
+  // poster picker also remembers it for auto-sync.
   const [addTo, setAddTo] = React.useState<UntrackedCollection | null>(null);
-  const [yamlText, setYamlText] = React.useState("");
   const [untrackedOpen, setUntrackedOpen] = React.useState(false);
-
-  const applySet = useMutation({
-    mutationFn: (v: { ratingKey: string; yaml: string }) =>
-      api<{ jobId: string }>("/api/mediux/apply", {
-        method: "POST",
-        body: JSON.stringify({
-          yaml: v.yaml,
-          scopeRatingKey: v.ratingKey,
-          scopeType: "collection",
-        }),
-      }),
-    onSuccess: (res) => {
-      setRunJobId(res.jobId);
-      setRunningTitle(addTo?.title ?? "collection");
-      setAddTo(null);
-      setYamlText("");
-    },
-  });
 
   const enabled = data?.enabled ?? false;
   const mode: MediuxSyncMode = data?.mode ?? "detect";
@@ -432,10 +414,7 @@ export function MediuxSyncPanel() {
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() => {
-                            setAddTo(c);
-                            setYamlText("");
-                          }}
+                          onClick={() => setAddTo(c)}
                         >
                           <Plus className="h-3.5 w-3.5" /> Add MediUX set
                         </Button>
@@ -463,47 +442,17 @@ export function MediuxSyncPanel() {
         </div>
       </Dialog>
 
-      <Dialog
-        open={!!addTo}
-        onClose={() => setAddTo(null)}
-        title={`Add a MediUX set to “${addTo?.title ?? ""}”`}
-        className="max-w-2xl"
-      >
-        <div className="space-y-3">
-          <p className="text-sm text-muted-foreground">
-            On the collection&apos;s{" "}
-            <a
-              href="https://mediux.io"
-              target="_blank"
-              rel="noreferrer"
-              className="text-primary underline-offset-2 hover:underline"
-            >
-              mediux.io
-            </a>{" "}
-            set page, hit <strong>Copy YAML</strong> and paste it here. MetaMagic applies it and
-            starts keeping this collection in sync.
-          </p>
-          <textarea
-            value={yamlText}
-            onChange={(e) => setYamlText(e.target.value)}
-            rows={10}
-            placeholder="Paste MediUX YAML…"
-            className="w-full rounded-md border border-input bg-background/50 px-3 py-2 font-mono text-xs leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          />
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setAddTo(null)}>
-              Cancel
-            </Button>
-            <Button
-              loading={applySet.isPending}
-              disabled={!yamlText.trim()}
-              onClick={() => addTo && applySet.mutate({ ratingKey: addTo.ratingKey, yaml: yamlText })}
-            >
-              <Plus className="h-4 w-4" /> Apply &amp; track
-            </Button>
-          </div>
-        </div>
-      </Dialog>
+      {addTo && (
+        <PosterPicker
+          open
+          onClose={() => setAddTo(null)}
+          ratingKey={addTo.ratingKey}
+          itemTitle={addTo.title}
+          kind="poster"
+          itemType="collection"
+          initialTab="mediux"
+        />
+      )}
     </>
   );
 }

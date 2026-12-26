@@ -9,12 +9,13 @@ import { imageUrl } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
-/** Paste-YAML → preview → apply flow with live job transcript. */
+/** Paste YAML (or take a picked set's) → preview → apply, with a live job transcript. */
 export function MediuxImportPanel({
   rows = 6,
   onDone,
   scope,
   slot = "main",
+  yaml,
 }: {
   rows?: number;
   /** When set, a "Done" button appears once an apply finishes (e.g. to close the poster picker). */
@@ -26,9 +27,11 @@ export function MediuxImportPanel({
    * episode title cards from the pasted set and remembers it separately.
    */
   slot?: "main" | "episodes";
+  /** A set picked in the app: used as is, with no paste box. */
+  yaml?: string;
 }) {
   const qc = useQueryClient();
-  const [yamlText, setYamlText] = React.useState("");
+  const [yamlText, setYamlText] = React.useState(yaml ?? "");
   const [previewResults, setPreviewResults] = React.useState<MediuxMatch[] | null>(null);
   const [mode, setMode] = React.useState<"preview" | "apply" | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -90,6 +93,7 @@ export function MediuxImportPanel({
       qc.invalidateQueries({ queryKey: ["artwork"] });
       qc.invalidateQueries({ queryKey: ["mediux-tracked"] });
       qc.invalidateQueries({ queryKey: ["mediux-sync"] });
+      qc.invalidateQueries({ queryKey: ["mediux-untracked"] });
     }
   }, [jobFinished, qc]);
 
@@ -121,22 +125,24 @@ export function MediuxImportPanel({
 
   return (
     <div className="space-y-4">
-      <textarea
-        value={yamlText}
-        onChange={(e) => {
-          setYamlText(e.target.value);
-          setPreviewResults(null);
-          setMode(null);
-          setJobId(null);
-        }}
-        rows={rows}
-        placeholder={
-          slot === "episodes"
-            ? "Paste a MediUX set whose episode title cards you want — only the cards are used"
-            : "metadata:\n  \"603692\":\n    url_poster: https://img.mediux.io/assets/…"
-        }
-        className="w-full rounded-md border border-input bg-background/50 px-3 py-2 font-mono text-xs leading-relaxed placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      />
+      {yaml === undefined && (
+        <textarea
+          value={yamlText}
+          onChange={(e) => {
+            setYamlText(e.target.value);
+            setPreviewResults(null);
+            setMode(null);
+            setJobId(null);
+          }}
+          rows={rows}
+          placeholder={
+            slot === "episodes"
+              ? "Paste a MediUX set whose episode title cards you want — only the cards are used"
+              : "metadata:\n  \"603692\":\n    url_poster: https://img.mediux.io/assets/…"
+          }
+          className="w-full rounded-md border border-input bg-background/50 px-3 py-2 font-mono text-xs leading-relaxed placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        />
+      )}
       {cardsOnlyInPostersBox && (
         <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
           This set only has episode title cards. Paste it into the <strong>Episode title cards</strong>{" "}
@@ -248,12 +254,11 @@ export function MediuxImportPanel({
           </div>
         </div>
       )}
-      {!isShowScope && (
+      {yaml === undefined && !isShowScope && (
       <p className="rounded-2xl border border-border/60 bg-secondary/30 px-3 py-2 text-xs text-muted-foreground">
         <strong className="font-medium text-foreground/80">Collection posters:</strong> MediUX set
-        YAML almost never includes the collection’s own poster — only the movies’. To set it, open
-        the collection, hit Change poster, and paste the collection image link from MediUX in the
-        URL / Upload tab.
+        YAML almost never includes the collection’s own poster — only the movies’. To get it too,
+        open the collection, hit Change poster, and pick the set from the MediUX tab.
       </p>
       )}
       <div className="flex gap-2">

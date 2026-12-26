@@ -20,6 +20,7 @@ import type {
   MediuxMatch,
   MissingCollectionItem,
   MediuxImportInput,
+  MediuxSetPage,
   PosterGenerateInput,
   PosterSources,
   TpdbSetResult,
@@ -48,6 +49,7 @@ import {
 import { cleanCollectionTitle, resolveTmdbCollection } from "./collection-match.js";
 import { indexByIds } from "./mediux.js";
 import { applyMediux, filterSet, parseMediuxYaml, previewMediux } from "./mediux.js";
+import { listMediuxSets } from "./mediux-api.js";
 import { fetchRemoteImage } from "./remote-image.js";
 import { startJob, getJob } from "./jobs.js";
 import { applyTpdbSetToCollection } from "./tpdb.js";
@@ -60,6 +62,19 @@ function editTypeId(itemType: string): number {
   const id = EDIT_TYPE_IDS[itemType];
   if (!id) throw new PlexError(`Editing is not supported for type "${itemType}"`, 400);
   return id;
+}
+
+const MEDIUX_PAGES = { movie: "movies", show: "shows", collection: "collections" } as const;
+
+/** The TMDb id MediUX files an item under. A collection goes by its TMDb franchise. */
+async function mediuxTmdbId(client: PlexClient, item: MediaItem): Promise<string | undefined> {
+  if (item.type !== "collection") return item.tmdbId;
+  if (!getAppSetting("tmdb_api_key")) return undefined;
+  // Same accurate resolver as "missing from collection": a user pin wins, else
+  // infer from the collection's own movies, else fall back to title search.
+  const children = await client.collectionChildren(item.ratingKey).catch(() => []);
+  const resolved = await resolveTmdbCollection(item.ratingKey, item.title, children).catch(() => undefined);
+  return resolved && String(resolved.id);
 }
 
 /** Classify a user-supplied "where's it from" page link into a provenance entry. */
@@ -277,25 +292,9 @@ export function registerEditingRoutes(app: FastifyInstance): void {
       const links: ArtworkLinks = {
         tpdbUrl: `https://theposterdb.com/search?term=${encodeURIComponent(cleaned)}`,
       };
-      if (item.type === "collection") {
-        if (getAppSetting("tmdb_api_key")) {
-          // Use the same accurate resolver as "missing from collection":
-          // a user pin wins, else infer from the collection's own movies,
-          // else fall back to title search. MediUX /collections/{id} keys on
-          // the TMDb collection id.
-          const children = await client.collectionChildren(req.params.ratingKey).catch(() => []);
-          const resolved = await resolveTmdbCollection(
-            req.params.ratingKey,
-            item.title,
-            children,
-          ).catch(() => undefined);
-          if (resolved) {
-            links.mediuxUrl = `https://mediux.io/collections/${resolved.id}`;
-          }
-        }
-      } else if (item.tmdbId) {
-        links.mediuxUrl = `https://mediux.io/${item.type === "show" ? "shows" : "movies"}/${item.tmdbId}`;
-      }
+      const page = MEDIUX_PAGES[item.type as keyof typeof MEDIUX_PAGES];
+      const tmdbId = page && (await mediuxTmdbId(client, item));
+      if (tmdbId) links.mediuxUrl = `https://mediux.io/${page}/${tmdbId}`;
       return links;
     },
   );
@@ -410,6 +409,30 @@ export function registerEditingRoutes(app: FastifyInstance): void {
   });
 
   // ---------- MediUX set import ----------
+
+  // The sets MediUX has for a movie, show (a season uses its show) or collection.
+  app.get<{ Params: { ratingKey: string }; Querystring: { offset?: string } }>(
+    "/api/items/:ratingKey/mediux-sets",
+    async (req): Promise<MediuxSetPage> => {
+      const client = requirePlex();
+      let item = await client.item(req.params.ratingKey);
+      if (item.type === "season" && item.parentRatingKey) item = await client.item(item.parentRatingKey);
+      const { type, title } = item;
+      if (type !== "movie" && type !== "show" && type !== "collection") {
+        throw new PlexError("MediUX sets are for movies, shows and collections.", 400);
+      }
+      const tmdbId = await mediuxTmdbId(client, item);
+      if (!tmdbId) {
+        throw new PlexError(
+          type === "collection"
+            ? "MetaMagic couldn't match this collection to a franchise on TMDb, so it can't look up MediUX sets for it."
+            : "This item has no TMDb id in Plex, so MetaMagic can't look up MediUX sets for it.",
+          404,
+        );
+      }
+      return listMediuxSets({ type, tmdbId, title }, Math.max(0, Math.trunc(Number(req.query.offset)) || 0));
+    },
+  );
 
   /**
    * The part of a set to preview/apply from a picker: an episode-cards box only

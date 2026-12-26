@@ -241,6 +241,9 @@ export async function indexByIds(client: PlexClient): Promise<Map<string, Indexe
         if (item.tmdbId && !index.has(`tmdb:${item.tmdbId}`)) {
           index.set(`tmdb:${item.tmdbId}`, indexed);
         }
+        // Sets picked in the app say which kind of id they mean ("show-549").
+        const typed = `tmdb:${item.type}-${item.tmdbId}`;
+        if (item.tmdbId && !index.has(typed)) index.set(typed, indexed);
         if (item.tvdbId && !index.has(`tvdb:${item.tvdbId}`)) {
           index.set(`tvdb:${item.tvdbId}`, indexed);
         }
