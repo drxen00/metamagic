@@ -25,8 +25,8 @@ These are done and are our differentiators — keep them sharp:
       (e.g. every Batman film) via TMDb keywords. Explicitly parked for now.
 - [ ] **Dynamic collections** — user-defined smart/dynamic collection rules beyond
       franchise/studio (an early idea we didn't pursue).
-- [x] ~~MediUX boxset import~~ — attempted and removed; boxsets aren't YAML-backed,
-      so there's nothing to apply. Revisit only if MediUX exposes an API.
+- [x] **Mediux set picker** — browse and apply sets from the poster picker, through
+      Mediux's public API.
 
 ## Feature parity gaps vs. Kometa (tabled for future expansion)
 
@@ -34,7 +34,8 @@ These are done and are our differentiators — keep them sharp:
 Today we have franchise, studio, and TMDb-keyword. Kometa also builds from many
 list/chart sources. Highest-impact to add:
 
-- [ ] **Chart collections** — IMDb Top 250, TMDb Trending/Popular, Letterboxd.
+- [x] **Chart collections** — TMDb trending, popular and top rated.
+- [ ] **More charts** — IMDb Top 250, Letterboxd.
 - [ ] **Streaming-service collections** — Netflix, Disney+, Max, Prime, Apple TV+, etc.
 - [ ] **"Based on…"** — based on a book / true story / comic / video game.
 - [ ] **Shared-universe collections** — MCU, DCEU, Wizarding World, MonsterVerse…
@@ -49,7 +50,7 @@ One-click category collections, same engine as studio collections:
       and library-scan suggestions (actors who lead the most of your films)
 - [ ] **Genre**, **Decade/Year**, **Director**, **Writer**
 - [ ] **Country / region**, **Resolution**, **Audio/Subtitle language**
-- [ ] **Seasonal** (holidays) collections
+- [x] **Seasonal** (holidays) collections
 
 ### C. Award collections
 - [ ] Oscars, BAFTA, Cannes, Emmy, Golden Globes, SAG, Sundance, Venice, Razzies…
