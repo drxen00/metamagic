@@ -107,8 +107,6 @@ MetaMagic ships as a single Docker image: `ghcr.io/drxen00/metamagic:latest`. It
 2. Click **Install**, set the **Config** path (e.g. `/mnt/user/appdata/metamagic`) and the **WebUI Port** (default `3800`), and apply.
 3. Open the WebUI and follow [First-run setup](#first-run-setup).
 
-> Not listed yet? You can add the template manually by pointing a container at `ghcr.io/drxen00/metamagic:latest` with the settings below, or use the template at [`docker/unraid-template.xml`](docker/unraid-template.xml).
-
 ### Docker
 
 ```bash
@@ -204,7 +202,9 @@ Planned features, and what Kometa still does that MetaMagic doesn't, are in [ROA
 
 ## Support
 
-MetaMagic is free and built by one person. If it's made your Plex library nicer to live with, you can support development:
+Questions and feature ideas go in [Discussions](https://github.com/drxen00/metamagic/discussions). Found a bug? [Open an issue](https://github.com/drxen00/metamagic/issues).
+
+MetaMagic is free and built by one person, with help from AI coding tools. If it's made your Plex library nicer to live with, you can support development:
 
 <a href="https://buymeacoffee.com/drxen00" target="_blank"><img src="https://img.shields.io/badge/Buy_me_a_Beer-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Buy me a Beer" /></a>
 
