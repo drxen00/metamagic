@@ -13,6 +13,16 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.42.0",
+    title: "MediUX, built in",
+    date: "2026-12-26",
+    added: [
+      "Change poster has a MediUX tab: browse the sets published for a movie, show or collection, see who made them, and apply one without leaving MetaMagic. No YAML to copy.",
+      "Collection sets bring the collection's own poster along. For shows, you can take a whole set or only its title cards.",
+      "Adding a set to an untracked collection in Auto-Sync opens the same list.",
+    ],
+  },
+  {
     version: "0.41.1",
     title: "MediUX's new address",
     date: "2026-12-26",

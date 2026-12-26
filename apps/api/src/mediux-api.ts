@@ -1,0 +1,200 @@
+import { stringify } from "yaml";
+import type { MediuxSetOption, MediuxSetPage } from "@metamagic/shared";
+import { PlexError } from "./plex.js";
+import { posterLanguagePrefs } from "./tmdb.js";
+
+/** MediUX asks apps to keep concurrency low and ask for each URL once. */
+const CONCURRENCY = 4;
+const PAGE_SIZE = 12;
+const FRESH_MS = 5 * 60_000;
+
+const cache = new Map<string, { at: number; etag: string | null; data: unknown }>();
+const inflight = new Map<string, Promise<unknown>>();
+let pausedUntil = 0;
+
+/** GET a path from MediUX's public API. Undefined when MediUX doesn't have it. */
+export function mediuxGet<T>(path: string): Promise<T | undefined> {
+  const hit = cache.get(path);
+  if (hit && Date.now() - hit.at < FRESH_MS) return Promise.resolve(hit.data as T);
+  let pending = inflight.get(path);
+  if (!pending) {
+    pending = request(path).finally(() => inflight.delete(path));
+    inflight.set(path, pending);
+  }
+  return pending as Promise<T | undefined>;
+}
+
+async function request(path: string): Promise<unknown> {
+  const wait = pausedUntil - Date.now();
+  if (wait > 60_000) throw new PlexError("MediUX asked for fewer requests. Try again in a few minutes.", 503);
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+
+  const hit = cache.get(path);
+  const ask = () =>
+    fetch(`https://api.mediux.io${path}`, {
+      headers: hit?.etag ? { "If-None-Match": hit.etag } : {},
+      signal: AbortSignal.timeout(20_000),
+    });
+  const res = await ask()
+    .catch(ask) // one retry for a dropped connection
+    .catch((err: unknown) => {
+      throw new PlexError(`Couldn't reach MediUX (${err instanceof Error ? err.message : "network error"}).`, 502);
+    });
+
+  if (res.status === 304 && hit) {
+    hit.at = Date.now();
+    return hit.data;
+  }
+  if (res.status === 404 || res.status === 410) return undefined;
+  if (res.status === 429 || res.status === 503) {
+    // MediUX's rules: wait as long as it says, or 10 minutes after a bare 429.
+    const seconds = Number(res.headers.get("retry-after")) || (res.status === 429 ? 600 : 30);
+    pausedUntil = Date.now() + seconds * 1000;
+  }
+  if (!res.ok) throw new PlexError(`MediUX returned ${res.status}. Try again later.`, 502);
+  const { data } = (await res.json()) as { data: unknown };
+  // shortcut: drops everything when full, use an LRU if 500 paths ever gets tight
+  if (cache.size >= 500) cache.clear();
+  cache.set(path, { at: Date.now(), etag: res.headers.get("etag"), data });
+  return data;
+}
+
+interface ApiImage {
+  id: string;
+  extension: string;
+}
+
+interface ApiTitle {
+  id: number;
+  title: string;
+  poster?: ApiImage | null;
+  backdrop?: ApiImage | null;
+  seasons?: {
+    seasonNumber: number;
+    poster?: ApiImage | null;
+    episodes?: { episodeNumber: number; titlecard?: ApiImage | null }[];
+  }[];
+  movies?: ApiTitle[];
+}
+
+interface ApiSet {
+  id: number;
+  title: string;
+  creator: { username: string };
+  language: string;
+  downloadCount: number;
+  show?: ApiTitle | null;
+  movie?: ApiTitle | null;
+  collection?: ApiTitle | null;
+}
+
+type ApiSetSummary = Pick<ApiSet, "id" | "language" | "downloadCount">;
+
+const originalUrl = (img: ApiImage | null | undefined) =>
+  img ? `https://img.mediux.io/assets/original/${img.id}.${img.extension}` : undefined;
+
+const titleArt = (t: ApiTitle) => ({
+  url_poster: originalUrl(t.poster),
+  url_background: originalUrl(t.backdrop),
+});
+
+/** What a set is being picked for. `title` is the Plex title, which a collection is matched by. */
+export interface MediuxTarget {
+  type: "movie" | "show" | "collection";
+  tmdbId: string;
+  title: string;
+}
+
+/**
+ * A set in the same shape as MediUX's "Copy YAML", so applying and auto-sync
+ * treat picked and pasted sets alike. Ids carry their type ("show-549") because
+ * TMDb numbers movies and shows separately. Picked for a single movie, a
+ * franchise set is cut down to that movie.
+ */
+export function setToOption(set: ApiSet, target: MediuxTarget): MediuxSetOption | undefined {
+  const doc: Record<string, unknown> = {};
+  const posters: (ApiImage | null | undefined)[] = [];
+  const cards: ApiImage[] = [];
+
+  if (target.type === "movie") {
+    const movie = [set.movie, ...(set.collection?.movies ?? [])].find((m) => String(m?.id) === target.tmdbId);
+    if (movie) {
+      doc[`movie-${movie.id}`] = titleArt(movie);
+      posters.push(movie.poster);
+    }
+  } else if (set.collection) {
+    doc.collections = { [target.title]: titleArt(set.collection) };
+    posters.push(set.collection.poster);
+    for (const m of set.collection.movies ?? []) {
+      doc[`movie-${m.id}`] = titleArt(m);
+      posters.push(m.poster);
+    }
+  } else if (set.show) {
+    const seasons: Record<string, unknown> = {};
+    posters.push(set.show.poster);
+    for (const s of set.show.seasons ?? []) {
+      const episodes: Record<string, unknown> = {};
+      for (const e of s.episodes ?? []) {
+        if (!e.titlecard) continue;
+        episodes[e.episodeNumber] = { url_poster: originalUrl(e.titlecard) };
+        cards.push(e.titlecard);
+      }
+      seasons[s.seasonNumber] = { url_poster: originalUrl(s.poster), episodes };
+      posters.push(s.poster);
+    }
+    doc[`show-${set.show.id}`] = { ...titleArt(set.show), seasons };
+  }
+
+  const shown = posters.filter((p): p is ApiImage => !!p);
+  const yaml = stringify(doc);
+  if (!yaml.includes("url_")) return undefined;
+  const url = `https://mediux.io/sets/${set.id}`;
+  return {
+    id: set.id,
+    title: set.title,
+    creator: set.creator.username,
+    language: set.language,
+    url,
+    previews: (shown.length > 0 ? shown : cards).slice(0, 4).map((i) => i.id),
+    posterCount: shown.length,
+    cardCount: cards.length,
+    yaml: `# ${url}\n${yaml}`,
+  };
+}
+
+/** One page of the sets MediUX has for a title: your languages first, then most downloaded. */
+export async function listMediuxSets(target: MediuxTarget, offset: number): Promise<MediuxSetPage> {
+  const refs: (ApiSetSummary & { path: string })[] = [];
+  const add = async (listPath: string, family: string) => {
+    for (const s of (await mediuxGet<ApiSetSummary[]>(listPath)) ?? []) {
+      refs.push({ ...s, path: `/${family}/${s.id}` });
+    }
+  };
+  if (target.type === "movie") {
+    await add(`/movies/${target.tmdbId}/sets`, "movie-set");
+    // Most movie art is published in sets for the whole franchise.
+    const movie = await mediuxGet<{ collection?: { id: number } | null }>(`/movies/${target.tmdbId}`);
+    if (movie?.collection) await add(`/collections/${movie.collection.id}/sets`, "collection-set");
+  } else {
+    await add(`/${target.type}s/${target.tmdbId}/sets`, `${target.type}-set`);
+  }
+
+  const prefs = posterLanguagePrefs();
+  const preferred = (l: string) => (l === "xx" ? prefs.includeTextless : prefs.languages.includes(l));
+  refs.sort(
+    (a, b) =>
+      Number(preferred(b.language)) - Number(preferred(a.language)) || b.downloadCount - a.downloadCount,
+  );
+
+  const page = refs.slice(offset, offset + PAGE_SIZE);
+  const sets: MediuxSetOption[] = [];
+  for (let i = 0; i < page.length; i += CONCURRENCY) {
+    const batch = await Promise.all(page.slice(i, i + CONCURRENCY).map((r) => mediuxGet<ApiSet>(r.path)));
+    for (const set of batch) {
+      const option = set && setToOption(set, target);
+      if (option) sets.push(option);
+    }
+  }
+  const next = offset + PAGE_SIZE;
+  return { sets, nextOffset: next < refs.length ? next : undefined };
+}

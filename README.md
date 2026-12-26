@@ -25,7 +25,7 @@ MetaMagic gives you Kometa-grade automation — collections, artwork, overlays �
 ## Features
 
 - **Library browser** — poster grids for huge libraries with search, sort, genre/unwatched filters, and infinite scroll.
-- **Metadata & artwork editing** — edit titles, summaries, labels, and genres; pick posters/backgrounds from TMDb, MediUX, and ThePosterDB, per item or across a multi-select.
+- **Metadata & artwork editing** — edit titles, summaries, labels, and genres; pick posters/backgrounds from TMDb, MediUX, and ThePosterDB, per item or across a multi-select. Browse and apply MediUX sets right in the poster picker, no account or YAML needed.
 - **Collections** — create, edit, and delete collections; a "Collections you could create" scan finds franchises you own films from; per-collection completeness against TMDb; put any collection on Home, friends' Home or Recommended, and set its order and how it shows in the library.
 - **Automations** (no YAML):
   - **MediUX Auto-Sync** — apply a MediUX set once and MetaMagic keeps that collection/show styled and complete as new content arrives.
@@ -136,7 +136,7 @@ Everything else (internal API port, config dir) is preset inside the image and d
 - **Library** — browse and filter posters; open any item to edit metadata, swap artwork (TMDb / MediUX / ThePosterDB), manage labels and genres, set season posters, or (for shows) request missing seasons in Sonarr. Multi-select posters for bulk actions.
 - **Collections** — create and curate collections; run **Scan my library** to discover franchises you could turn into collections; see what each collection is missing versus TMDb and add or request those titles.
 - **Automations** — toggle-and-forget automations:
-  - **MediUX Auto-Sync** keeps every item you've styled with a MediUX set up to date. Collections without a set yet appear in a **"not synced yet"** list where you can paste a set to start tracking them.
+  - **MediUX Auto-Sync** keeps every item you've styled with a MediUX set up to date. Collections without a set yet appear in a **"not synced yet"** list where you can pick a set to start tracking them.
   - **Franchise auto-create**, **Auto-add to existing**, and **Studio collections**, each with a **Run now** button and a live transcript.
 - **Overlays** — design a badge overlay, preview it live on any title (drag badges to position them), then apply it across a library. **Restore originals** undoes everything.
 - **Activity** — a timeline of everything MetaMagic has done, with optional Discord fan-out.

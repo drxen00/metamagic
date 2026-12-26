@@ -28,6 +28,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MediuxImportPanel } from "./mediux-import-panel";
+import { MediuxSets, type MediuxScopeType } from "./mediux-sets";
 
 interface PosterPickerProps {
   open: boolean;
@@ -37,9 +38,13 @@ interface PosterPickerProps {
   kind: ArtworkKind;
   /** Plex item type ("movie" | "show" | "season" | "collection"…) */
   itemType?: string;
+  initialTab?: Tab;
 }
 
-type Tab = "plex" | "tmdb" | "url" | "yaml";
+type Tab = "plex" | "tmdb" | "mediux" | "url" | "yaml";
+
+const hasMediuxSets = (type?: string): type is MediuxScopeType =>
+  type === "movie" || type === "show" || type === "season" || type === "collection";
 
 const TPDB_SET_RE = /^https?:\/\/(?:www\.)?theposterdb\.com\/set\/\d+/i;
 
@@ -50,9 +55,10 @@ export function PosterPicker({
   itemTitle,
   kind,
   itemType,
+  initialTab = "plex",
 }: PosterPickerProps) {
   const qc = useQueryClient();
-  const [tab, setTab] = React.useState<Tab>("plex");
+  const [tab, setTab] = React.useState<Tab>(initialTab);
   const [url, setUrl] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   const [setJobId, setSetJobId] = React.useState<string | null>(null);
@@ -79,7 +85,7 @@ export function PosterPicker({
     queryKey: ["artwork", ratingKey, kind, tab],
     queryFn: () =>
       api<ArtworkOption[]>(`/api/items/${ratingKey}/artwork?kind=${kind}&source=${tab}`),
-    enabled: open && tab !== "url",
+    enabled: open && (tab === "plex" || tab === "tmdb"),
     retry: false,
   });
 
@@ -167,6 +173,7 @@ export function PosterPicker({
             [
               { id: "plex", label: "Plex" },
               { id: "tmdb", label: "TMDb" },
+              ...(hasMediuxSets(itemType) ? [{ id: "mediux", label: "MediUX" }] : []),
               { id: "url", label: "URL / Upload" },
               { id: "yaml", label: "MediUX YAML" },
             ] as { id: Tab; label: string }[]
@@ -206,7 +213,9 @@ export function PosterPicker({
           </span>
         </div>
 
-        {tab === "yaml" ? (
+        {tab === "mediux" && hasMediuxSets(itemType) ? (
+          <MediuxSets ratingKey={ratingKey} itemType={itemType} onDone={onClose} />
+        ) : tab === "yaml" ? (
           <div className="mx-auto max-h-[74vh] w-full max-w-3xl overflow-y-auto px-1 py-2">
             <p className="mb-3 text-sm text-muted-foreground">
               Paste the “Copy YAML” block from a MediUX set page — it applies to everything it

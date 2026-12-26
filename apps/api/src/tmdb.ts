@@ -512,6 +512,11 @@ function toResolved(r: TmdbTitleResponse | undefined): ResolvedTitle | undefined
  */
 export async function resolveTitleById(id: string): Promise<ResolvedTitle | undefined> {
   if (!tmdbConfigured()) return undefined;
+  const typed = id.match(/^(movie|show)-(\d+)$/);
+  if (typed) {
+    const path = `/${typed[1] === "show" ? "tv" : "movie"}/${typed[2]}`;
+    return toResolved(await tmdbFetch<TmdbTitleResponse>(path));
+  }
   // TVDb id (shows) via TMDb's find endpoint first — MediUX show sets use TVDb.
   try {
     const found = await tmdbFetch<TmdbFindResponse>(`/find/${id}?external_source=tvdb_id`);
