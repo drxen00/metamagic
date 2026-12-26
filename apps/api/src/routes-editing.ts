@@ -15,6 +15,7 @@ import type {
   ArtworkOption,
   ArtworkProvenance,
   CollectionCompleteness,
+  EpisodeCard,
   IntegrationsStatus,
   MediaItem,
   MediuxMatch,
@@ -43,13 +44,14 @@ import {
   tmdbCollectionBackdropUrl,
   posterLanguagePrefs,
   tmdbConfigured,
+  tmdbEpisodeArtwork,
   tmdbSeasonArtwork,
   validateTmdbKey,
 } from "./tmdb.js";
 import { cleanCollectionTitle, resolveTmdbCollection } from "./collection-match.js";
 import { indexByIds } from "./mediux.js";
 import { applyMediux, filterSet, parseMediuxYaml, previewMediux } from "./mediux.js";
-import { listMediuxSets } from "./mediux-api.js";
+import { listEpisodeCards, listMediuxSets } from "./mediux-api.js";
 import { fetchRemoteImage } from "./remote-image.js";
 import { startJob, getJob } from "./jobs.js";
 import { applyTpdbSetToCollection } from "./tpdb.js";
@@ -75,6 +77,17 @@ async function mediuxTmdbId(client: PlexClient, item: MediaItem): Promise<string
   const children = await client.collectionChildren(item.ratingKey).catch(() => []);
   const resolved = await resolveTmdbCollection(item.ratingKey, item.title, children).catch(() => undefined);
   return resolved && String(resolved.id);
+}
+
+/** How TMDb and MediUX file a title card: the show's TMDb id, then season and episode. */
+async function episodeNumbers(client: PlexClient, item: MediaItem) {
+  const season = item.parentRatingKey ? await client.item(item.parentRatingKey) : undefined;
+  const show = season?.parentRatingKey ? await client.item(season.parentRatingKey) : undefined;
+  if (item.type !== "episode" || item.index === undefined || season?.index === undefined || !show) {
+    throw new PlexError("Could not resolve this episode's show and season.", 404);
+  }
+  if (!show.tmdbId) throw new PlexError("The show has no TMDb id in Plex.", 404);
+  return { showTmdbId: show.tmdbId, season: season.index, episode: item.index };
 }
 
 /** Classify a user-supplied "where's it from" page link into a provenance entry. */
@@ -114,7 +127,7 @@ function classifyArtworkUrl(
     return { source: "tpdb", label: "ThePosterDB", url: `https://theposterdb.com/poster/${tpdbAsset[1]}` };
   }
   if (/^https?:\/\/image\.tmdb\.org\//i.test(rawUrl)) {
-    const url = item.tmdbId
+    const url = item.tmdbId && (item.type === "movie" || item.type === "show")
       ? `https://www.themoviedb.org/${item.type === "show" ? "tv" : "movie"}/${item.tmdbId}/images/posters`
       : undefined;
     return { source: "tmdb", label: "TMDb", url };
@@ -234,6 +247,10 @@ export function registerEditingRoutes(app: FastifyInstance): void {
 
       if (source === "tmdb") {
         const item = await client.item(req.params.ratingKey);
+        if (item.type === "episode") {
+          const { showTmdbId, season, episode } = await episodeNumbers(client, item);
+          return tmdbEpisodeArtwork(showTmdbId, season, episode);
+        }
         if (item.type === "season") {
           if (!item.parentRatingKey || item.index === undefined) {
             throw new PlexError("Could not resolve this season's show.", 404);
@@ -260,6 +277,12 @@ export function registerEditingRoutes(app: FastifyInstance): void {
         return tmdbArtwork(item.tmdbId, item.type === "show" ? "tv" : "movie", kind);
       }
 
+      // Single title cards. Whole sets are listed by /mediux-sets.
+      if (source === "mediux") {
+        const { showTmdbId, season, episode } = await episodeNumbers(client, await client.item(req.params.ratingKey));
+        return listEpisodeCards(showTmdbId, season, episode);
+      }
+
       throw new PlexError(`Unknown artwork source "${source}"`, 400);
     },
   );
@@ -267,6 +290,23 @@ export function registerEditingRoutes(app: FastifyInstance): void {
   // Children of a show (seasons) or season (episodes)
   app.get<{ Params: { ratingKey: string } }>("/api/items/:ratingKey/children", async (req) =>
     requirePlex().children(req.params.ratingKey),
+  );
+
+  // A season's episodes, and which of them have a title card
+  app.get<{ Params: { ratingKey: string } }>(
+    "/api/items/:ratingKey/title-cards",
+    async (req): Promise<EpisodeCard[]> => {
+      const client = requirePlex();
+      const episodes = await client.children(req.params.ratingKey);
+      const full = await client.items(episodes.map((e) => e.ratingKey));
+      // Plex locks a poster once someone picks one, so this also sees cards set
+      // before MetaMagic recorded sources, or by another tool.
+      const locked = new Set(full.filter((e) => e.thumbLocked).map((e) => e.ratingKey));
+      return episodes.map((e) => {
+        const hasCard = locked.has(e.ratingKey);
+        return { ...e, hasCard, source: hasCard ? getArtworkSources(e.ratingKey).poster : undefined };
+      });
+    },
   );
 
   // Where the current artwork came from (recorded on every apply)
@@ -466,7 +506,7 @@ export function registerEditingRoutes(app: FastifyInstance): void {
     filterSet(parseMediuxYaml(input.yaml), part);
     const job = startJob<MediuxMatch>("mediux", async (report) => {
       if (part === "posters") report.log("• skipping this set's episode cards — a separate card set is tracked");
-      const results = await applyMediux(client, input.yaml, report, part);
+      const results = await applyMediux(client, input.yaml, report, part, { replacePicked: true });
       const applied = results.filter((r) => r.applied);
       // Name what it was for: the scoped collection/show if applied from a
       // picker, otherwise the item(s) the set actually matched.

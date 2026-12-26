@@ -236,6 +236,13 @@ export default function OverlaysPage() {
   // The item shown in the preview: whatever the user picked, else the sample.
   const previewItem = pickedItem ?? sample ?? null;
 
+  const shuffle = useMutation({
+    mutationFn: () =>
+      api<MediaItem>(`/api/overlays/sample?sectionId=${sectionId}&not=${previewItem?.ratingKey ?? ""}`),
+    onSuccess: setPickedItem,
+    onError: (e) => setError((e as Error).message),
+  });
+
   React.useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(previewSearch), 300);
     return () => clearTimeout(t);
@@ -566,7 +573,10 @@ export default function OverlaysPage() {
                 <NativeSelect
                   id="overlay-section"
                   value={sectionId}
-                  onChange={(e) => setSectionId(e.target.value)}
+                  onChange={(e) => {
+                    setSectionId(e.target.value);
+                    setPickedItem(null);
+                  }}
                 >
                   {sections?.map((s) => (
                     <option key={s.id} value={s.id}>
@@ -633,11 +643,13 @@ export default function OverlaysPage() {
                 <Button
                   size="sm"
                   variant="ghost"
-                  disabled={previewLoading}
-                  onClick={() => void renderPreview()}
-                  title="Refresh preview"
+                  disabled={!sectionId || previewLoading || shuffle.isPending}
+                  onClick={() => shuffle.mutate()}
+                  title="Preview on another title"
                 >
-                  <RefreshCw className={cn("h-3.5 w-3.5", previewLoading && "animate-spin")} />
+                  <RefreshCw
+                    className={cn("h-3.5 w-3.5", (previewLoading || shuffle.isPending) && "animate-spin")}
+                  />
                 </Button>
               </CardTitle>
               <CardDescription>

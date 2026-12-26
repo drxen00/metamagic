@@ -13,6 +13,17 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.43.0",
+    title: "Title cards, one by one",
+    date: "2026-12-26",
+    added: [
+      "Every season has a Title cards view. It shows each episode's image as it looks in Plex now, says which set a card came from, and marks episodes that have none.",
+      "Pick a title card for a single episode, for when a set leaves one out. The MediUX tab lists every card made for that episode. Auto-Sync keeps the ones you pick.",
+      "Opening a MediUX set shows everything in it: posters, backgrounds and title cards.",
+    ],
+    fixed: ["The refresh button on the overlay preview switches to another title."],
+  },
+  {
     version: "0.42.1",
     title: "Lighter on MediUX",
     date: "2026-12-26",

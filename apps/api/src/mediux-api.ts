@@ -1,6 +1,6 @@
 import { stringify } from "yaml";
 import { CURRENT_VERSION } from "@metamagic/shared/changelog";
-import type { MediuxSetOption, MediuxSetPage } from "@metamagic/shared";
+import type { ArtworkOption, MediuxSetImage, MediuxSetOption, MediuxSetPage } from "@metamagic/shared";
 import { PlexError } from "./plex.js";
 import { posterLanguagePrefs } from "./tmdb.js";
 
@@ -135,39 +135,46 @@ export interface MediuxTarget {
  */
 export function setToOption(set: ApiSet, target: MediuxTarget): MediuxSetOption | undefined {
   const doc: Record<string, unknown> = {};
-  const posters: (ApiImage | null | undefined)[] = [];
-  const cards: ApiImage[] = [];
+  const images: MediuxSetImage[] = [];
+  const add = (kind: MediuxSetImage["kind"], label: string, img: ApiImage | null | undefined) => {
+    if (img) images.push({ id: img.id, kind, label });
+  };
+  const addTitle = (t: ApiTitle) => {
+    add("poster", t.title, t.poster);
+    add("background", t.title, t.backdrop);
+  };
 
   if (target.type === "movie") {
     const movie = [set.movie, ...(set.collection?.movies ?? [])].find((m) => String(m?.id) === target.tmdbId);
     if (movie) {
       doc[`movie-${movie.id}`] = titleArt(movie);
-      posters.push(movie.poster);
+      addTitle(movie);
     }
   } else if (set.collection) {
     doc.collections = { [target.title]: titleArt(set.collection) };
-    posters.push(set.collection.poster);
+    addTitle(set.collection);
     for (const m of set.collection.movies ?? []) {
       doc[`movie-${m.id}`] = titleArt(m);
-      posters.push(m.poster);
+      addTitle(m);
     }
   } else if (set.show) {
     const seasons: Record<string, unknown> = {};
-    posters.push(set.show.poster);
+    addTitle(set.show);
     for (const s of set.show.seasons ?? []) {
+      add("poster", s.seasonNumber === 0 ? "Specials" : `Season ${s.seasonNumber}`, s.poster);
       const episodes: Record<string, unknown> = {};
       for (const e of s.episodes ?? []) {
         if (!e.titlecard) continue;
         episodes[e.episodeNumber] = { url_poster: originalUrl(e.titlecard) };
-        cards.push(e.titlecard);
+        add("card", `S${s.seasonNumber} E${e.episodeNumber}`, e.titlecard);
       }
       seasons[s.seasonNumber] = { url_poster: originalUrl(s.poster), episodes };
-      posters.push(s.poster);
     }
     doc[`show-${set.show.id}`] = { ...titleArt(set.show), seasons };
   }
 
-  const shown = posters.filter((p): p is ApiImage => !!p);
+  const posters = images.filter((i) => i.kind === "poster");
+  const cards = images.filter((i) => i.kind === "card");
   const yaml = stringify(doc);
   if (!yaml.includes("url_")) return undefined;
   const url = `https://mediux.io/sets/${set.id}`;
@@ -177,11 +184,43 @@ export function setToOption(set: ApiSet, target: MediuxTarget): MediuxSetOption 
     creator: set.creator.username,
     language: set.language,
     url,
-    previews: (shown.length > 0 ? shown : cards).slice(0, 4).map((i) => i.id),
-    posterCount: shown.length,
+    previews: ([posters, cards].find((l) => l.length > 0) ?? images).slice(0, 4).map((i) => i.id),
+    posterCount: posters.length,
     cardCount: cards.length,
+    images,
     yaml: `# ${url}\n${yaml}`,
   };
+}
+
+/** Sorts your poster languages (Settings → Integrations) before the rest. */
+function byLanguage(): (a: { language: string }, b: { language: string }) => number {
+  const prefs = posterLanguagePrefs();
+  const preferred = (l: string) => (l === "xx" ? prefs.includeTextless : prefs.languages.includes(l));
+  return (a, b) => Number(preferred(b.language)) - Number(preferred(a.language));
+}
+
+/** Every title card on MediUX for one episode: your languages first, then newest. */
+export async function listEpisodeCards(
+  showTmdbId: string,
+  season: number,
+  episode: number,
+): Promise<ArtworkOption[]> {
+  const show = await mediuxGet<{ seasons?: { id: number; seasonNumber: number }[] }>(`/shows/${showTmdbId}`);
+  const seasonId = show?.seasons?.find((s) => s.seasonNumber === season)?.id;
+  if (!seasonId) return [];
+  const assets = await mediuxGet<{
+    episodes: {
+      episodeNumber: number;
+      titlecards: (ApiImage & { language: string; creator: { username: string }; set?: { id: number } | null })[];
+    }[];
+  }>(`/seasons/${seasonId}/assets`);
+  const cards = assets?.episodes.find((e) => e.episodeNumber === episode)?.titlecards ?? [];
+  return [...cards].sort(byLanguage()).map((c) => ({
+    applyUrl: originalUrl(c)!,
+    previewUrl: `https://img.mediux.io/assets/w300/${c.id}.avif`,
+    provider: `${c.creator.username} · ${c.language === "xx" ? "textless" : c.language}`,
+    sourceUrl: c.set ? `https://mediux.io/sets/${c.set.id}` : undefined,
+  }));
 }
 
 /** One page of the sets MediUX has for a title: your languages first, then most downloaded. */
@@ -201,12 +240,8 @@ export async function listMediuxSets(target: MediuxTarget, offset: number): Prom
     await add(`/${target.type}s/${target.tmdbId}/sets`, `${target.type}-set`);
   }
 
-  const prefs = posterLanguagePrefs();
-  const preferred = (l: string) => (l === "xx" ? prefs.includeTextless : prefs.languages.includes(l));
-  refs.sort(
-    (a, b) =>
-      Number(preferred(b.language)) - Number(preferred(a.language)) || b.downloadCount - a.downloadCount,
-  );
+  const language = byLanguage();
+  refs.sort((a, b) => language(a, b) || b.downloadCount - a.downloadCount);
 
   const page = refs.slice(offset, offset + PAGE_SIZE);
   const sets: MediuxSetOption[] = [];

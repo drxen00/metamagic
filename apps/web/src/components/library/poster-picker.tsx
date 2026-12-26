@@ -16,6 +16,7 @@ import type {
   ArtworkKind,
   ArtworkLinks,
   ArtworkOption,
+  EpisodeCard,
   IntegrationsStatus,
   JobStatus,
   MediuxTrackedSets,
@@ -27,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { EpisodeCards } from "./episode-cards";
 import { MediuxImportPanel } from "./mediux-import-panel";
 import { MediuxSets, type MediuxScopeType } from "./mediux-sets";
 
@@ -36,12 +38,13 @@ interface PosterPickerProps {
   ratingKey: string;
   itemTitle: string;
   kind: ArtworkKind;
-  /** Plex item type ("movie" | "show" | "season" | "collection"…) */
+  /** Plex item type ("movie" | "show" | "season" | "episode" | "collection"…) */
   itemType?: string;
-  initialTab?: Tab;
+  initialTab?: PosterPickerTab;
 }
 
-type Tab = "plex" | "tmdb" | "mediux" | "url" | "yaml";
+/** "cards" lists a season's episodes; the rest are places to get artwork from. */
+export type PosterPickerTab = "plex" | "tmdb" | "mediux" | "url" | "yaml" | "cards";
 
 const hasMediuxSets = (type?: string): type is MediuxScopeType =>
   type === "movie" || type === "show" || type === "season" || type === "collection";
@@ -58,13 +61,18 @@ export function PosterPicker({
   initialTab = "plex",
 }: PosterPickerProps) {
   const qc = useQueryClient();
-  const [tab, setTab] = React.useState<Tab>(initialTab);
+  const [tab, setTab] = React.useState<PosterPickerTab>(initialTab);
+  const [episode, setEpisode] = React.useState<EpisodeCard | null>(null);
   const [url, setUrl] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   const [setJobId, setSetJobId] = React.useState<string | null>(null);
   const fileRef = React.useRef<HTMLInputElement>(null);
 
   const isCollection = itemType === "collection";
+  const isEpisode = itemType === "episode";
+  const portrait = kind === "poster" && !isEpisode;
+  // One grid of images to choose from. For everything but an episode, MediUX lists whole sets instead.
+  const isGrid = tab === "plex" || tab === "tmdb" || (tab === "mediux" && isEpisode);
   const cleanUrl = url.trim();
   const isSetUrl = TPDB_SET_RE.test(cleanUrl);
   const isValidUrl = /^https?:\/\//i.test(cleanUrl);
@@ -85,7 +93,7 @@ export function PosterPicker({
     queryKey: ["artwork", ratingKey, kind, tab],
     queryFn: () =>
       api<ArtworkOption[]>(`/api/items/${ratingKey}/artwork?kind=${kind}&source=${tab}`),
-    enabled: open && (tab === "plex" || tab === "tmdb"),
+    enabled: open && isGrid,
     retry: false,
   });
 
@@ -112,10 +120,10 @@ export function PosterPicker({
   }, [jobFinished, invalidate]);
 
   const apply = useMutation({
-    mutationFn: (applyUrl: string) =>
+    mutationFn: (art: Pick<ArtworkOption, "applyUrl" | "sourceUrl">) =>
       api(`/api/items/${ratingKey}/artwork`, {
         method: "POST",
-        body: JSON.stringify({ kind, url: applyUrl }),
+        body: JSON.stringify({ kind, url: art.applyUrl, sourceUrl: art.sourceUrl }),
       }),
     onSuccess: () => {
       invalidate();
@@ -156,15 +164,30 @@ export function PosterPicker({
     onMutate: () => setError(null),
   });
 
-  const label = kind === "poster" ? "poster" : "background";
+  const label = isEpisode ? "title card" : portrait ? "poster" : "background";
   const tpdbSearch =
     links?.tpdbUrl ?? `https://theposterdb.com/search?term=${encodeURIComponent(itemTitle)}`;
+
+  // Closing or applying comes back here, to the season's list of cards.
+  if (episode) {
+    return (
+      <PosterPicker
+        open
+        onClose={() => setEpisode(null)}
+        ratingKey={episode.ratingKey}
+        itemTitle={`${itemTitle} · ${episode.index}. ${episode.title}`}
+        kind="poster"
+        itemType="episode"
+        initialTab="mediux"
+      />
+    );
+  }
 
   return (
     <Dialog
       open={open}
       onClose={onClose}
-      title={`Change ${label} — ${itemTitle}`}
+      title={tab === "cards" ? `Title cards — ${itemTitle}` : `Change ${label} — ${itemTitle}`}
       className="w-[96vw] max-w-[1500px]"
     >
       <div className="space-y-4">
@@ -173,10 +196,11 @@ export function PosterPicker({
             [
               { id: "plex", label: "Plex" },
               { id: "tmdb", label: "TMDb" },
-              ...(hasMediuxSets(itemType) ? [{ id: "mediux", label: "MediUX" }] : []),
+              ...(hasMediuxSets(itemType) || isEpisode ? [{ id: "mediux", label: "MediUX" }] : []),
               { id: "url", label: "URL / Upload" },
-              { id: "yaml", label: "MediUX YAML" },
-            ] as { id: Tab; label: string }[]
+              ...(isEpisode ? [] : [{ id: "yaml", label: "MediUX YAML" }]),
+              ...(itemType === "season" ? [{ id: "cards", label: "Title cards" }] : []),
+            ] as { id: PosterPickerTab; label: string }[]
           ).map((t) => (
             <button
               key={t.id}
@@ -191,7 +215,8 @@ export function PosterPicker({
               {t.label}
             </button>
           ))}
-          <span className="ml-auto flex items-center gap-3">
+          {/* These search by title, which finds nothing for a single episode. */}
+          <span className={cn("ml-auto flex items-center gap-3", isEpisode && "hidden")}>
             {links?.mediuxUrl && (
               <a
                 href={links.mediuxUrl}
@@ -213,7 +238,11 @@ export function PosterPicker({
           </span>
         </div>
 
-        {tab === "mediux" && hasMediuxSets(itemType) ? (
+        {tab === "cards" ? (
+          <div className="max-h-[74vh] min-h-[40vh] overflow-y-auto pr-1">
+            <EpisodeCards seasonKey={ratingKey} onPick={setEpisode} />
+          </div>
+        ) : tab === "mediux" && hasMediuxSets(itemType) ? (
           <MediuxSets ratingKey={ratingKey} itemType={itemType} onDone={onClose} />
         ) : tab === "yaml" ? (
           <div className="mx-auto max-h-[74vh] w-full max-w-3xl overflow-y-auto px-1 py-2">
@@ -246,7 +275,7 @@ export function PosterPicker({
               <div
                 className={cn(
                   "grid gap-4",
-                  kind === "poster"
+                  portrait
                     ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
                     : "grid-cols-1 md:grid-cols-2 xl:grid-cols-3",
                 )}
@@ -254,7 +283,7 @@ export function PosterPicker({
                 {Array.from({ length: 10 }).map((_, i) => (
                   <Skeleton
                     key={i}
-                    className={kind === "poster" ? "aspect-[2/3]" : "aspect-video"}
+                    className={portrait ? "aspect-[2/3]" : "aspect-video"}
                   />
                 ))}
               </div>
@@ -275,7 +304,7 @@ export function PosterPicker({
               <div
                 className={cn(
                   "grid gap-4",
-                  kind === "poster"
+                  portrait
                     ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
                     : "grid-cols-1 md:grid-cols-2 xl:grid-cols-3",
                 )}
@@ -284,10 +313,10 @@ export function PosterPicker({
                   <button
                     key={`${o.applyUrl}-${i}`}
                     disabled={apply.isPending}
-                    onClick={() => apply.mutate(o.applyUrl)}
+                    onClick={() => apply.mutate(o)}
                     className={cn(
                       "group relative overflow-hidden rounded-md border transition-colors",
-                      kind === "poster" ? "aspect-[2/3]" : "aspect-video",
+                      portrait ? "aspect-[2/3]" : "aspect-video",
                       o.selected
                         ? "border-primary ring-2 ring-primary"
                         : "border-border/60 hover:border-foreground/25",
@@ -334,12 +363,12 @@ export function PosterPicker({
                 onKeyDown={(e) => {
                   if (e.key !== "Enter" || !isValidUrl) return;
                   if (isCollection && isSetUrl) applySet.mutate();
-                  else apply.mutate(cleanUrl);
+                  else apply.mutate({ applyUrl: cleanUrl });
                 }}
               />
               <Button
                 onClick={() =>
-                  isCollection && isSetUrl ? applySet.mutate() : apply.mutate(cleanUrl)
+                  isCollection && isSetUrl ? applySet.mutate() : apply.mutate({ applyUrl: cleanUrl })
                 }
                 disabled={
                   !isValidUrl || apply.isPending || applySet.isPending || setJob?.status === "running"

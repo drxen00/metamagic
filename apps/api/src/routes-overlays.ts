@@ -88,18 +88,18 @@ export function registerOverlayRoutes(app: FastifyInstance): void {
     },
   );
 
-  /** A sensible item to preview against — first item of a section. */
-  app.get<{ Querystring: { sectionId?: string } }>("/api/overlays/sample", async (req, reply) => {
+  /** An item to preview against: a section's newest, or with `not`, a random other one. */
+  app.get<{ Querystring: { sectionId?: string; not?: string } }>("/api/overlays/sample", async (req, reply) => {
     const client = requirePlex();
     const sectionId = req.query.sectionId ?? (await client.sections())[0]?.id;
     if (!sectionId) return reply.status(404).send({ error: "No libraries found" });
-    const page = await client.sectionItems(sectionId, {
-      offset: 0,
-      limit: 1,
-      sort: "addedAt:desc",
-      excludeCollections: true,
-    });
-    const item = page.items[0];
+    const { not } = req.query;
+    // Two at a time, so one of them is always different.
+    const page = (offset: number) =>
+      client.sectionItems(sectionId, { offset, limit: 2, sort: "addedAt:desc", excludeCollections: true });
+    let { items, totalSize } = await page(0);
+    if (not && totalSize > 2) ({ items } = await page(Math.floor(Math.random() * (totalSize - 1))));
+    const item = items.find((i) => i.ratingKey !== not) ?? items[0];
     if (!item) return reply.status(404).send({ error: "That library is empty" });
     return client.item(item.ratingKey);
   });
