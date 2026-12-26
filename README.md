@@ -20,7 +20,7 @@
 
 ---
 
-MetaMagic gives you Kometa-grade automation — collections, artwork, overlays — through a fast web UI instead of hand-edited config files. Browse huge libraries as poster grids, fix metadata and artwork per item or in bulk, build collections automatically by franchise or studio, keep artwork in sync with [MediUX](https://mediux.pro), and request missing movies and seasons from Radarr/Sonarr. Your Plex token is encrypted at rest and never reaches the browser.
+MetaMagic gives you Kometa-grade automation — collections, artwork, overlays — through a fast web UI instead of hand-edited config files. Browse huge libraries as poster grids, fix metadata and artwork per item or in bulk, build collections automatically by franchise or studio, keep artwork in sync with [MediUX](https://mediux.io), and request missing movies and seasons from Radarr/Sonarr. Your Plex token is encrypted at rest and never reaches the browser.
 
 ## Features
 
@@ -185,7 +185,7 @@ MetaMagic is free and built by one person. If it's made your Plex library nicer 
 
 ## Credits
 
-The visual design system (color tokens and theme presets) is ported from [arr-dashboard](https://github.com/Kha-kis/arr-dashboard) by the arr-dashboard contributors, used under the MIT License. Artwork and set data come from [TMDb](https://www.themoviedb.org), [MediUX](https://mediux.pro), and [ThePosterDB](https://theposterdb.com).
+The visual design system (color tokens and theme presets) is ported from [arr-dashboard](https://github.com/Kha-kis/arr-dashboard) by the arr-dashboard contributors, used under the MIT License. Artwork and set data come from [TMDb](https://www.themoviedb.org), [MediUX](https://mediux.io), and [ThePosterDB](https://theposterdb.com).
 
 ## License
 

@@ -203,6 +203,17 @@ ensureColumn("mediux_watches", "thumb", "thumb TEXT");
 // A show can track a second MediUX set just for episode title cards.
 ensureColumn("mediux_watches", "episodes_yaml", "episodes_yaml TEXT");
 ensureColumn("mediux_watches", "episodes_set_url", "episodes_set_url TEXT");
+// MediUX moved to mediux.io with the same ids; its old links no longer resolve.
+db.exec(`
+  UPDATE mediux_watches SET
+    set_url = replace(set_url, 'mediux.pro/sets/', 'mediux.io/sets/'),
+    episodes_set_url = replace(episodes_set_url, 'mediux.pro/sets/', 'mediux.io/sets/');
+  UPDATE artwork_sources
+    SET url = 'https://img.mediux.io/assets/jpg/' || substr(url, 31, 36) || '.jpg'
+    WHERE url LIKE 'https://api.mediux.pro/assets/%';
+  UPDATE artwork_sources SET url = replace(url, 'mediux.pro/', 'mediux.io/')
+    WHERE source = 'mediux' AND url LIKE '%mediux.pro/%';
+`);
 
 export interface StoredConnection {
   url: string;
