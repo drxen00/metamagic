@@ -9,8 +9,8 @@ import { forgetOriginalPoster } from "./overlays.js";
 
 /** MediUX "Copy YAML" embeds the set link in a comment — pull it out for provenance. */
 export function extractSetUrl(yamlText: string): { url?: string; label: string } {
-  const m = yamlText.match(/https?:\/\/(?:www\.)?mediux\.pro\/sets\/(\d+)/i);
-  if (m) return { url: `https://mediux.pro/sets/${m[1]}`, label: `MediUX set ${m[1]}` };
+  const m = yamlText.match(/https?:\/\/(?:www\.)?mediux\.(?:pro|io)\/sets\/(\d+)/i);
+  if (m) return { url: `https://mediux.io/sets/${m[1]}`, label: `MediUX set ${m[1]}` };
   return { label: "MediUX YAML" };
 }
 

@@ -459,12 +459,12 @@ function MediuxImportCard() {
         <CardDescription>
           On any{" "}
           <a
-            href="https://mediux.pro"
+            href="https://mediux.io"
             target="_blank"
             rel="noreferrer"
             className="text-primary underline-offset-2 hover:underline"
           >
-            mediux.pro
+            mediux.io
           </a>{" "}
           set page, hit “Copy YAML” and paste it here. Also available straight from any
           poster picker’s YAML tab.

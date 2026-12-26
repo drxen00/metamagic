@@ -13,6 +13,15 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.41.1",
+    title: "MediUX's new address",
+    date: "2026-12-26",
+    fixed: [
+      "MediUX moved to mediux.io, which broke the images in sets you had already pasted. They download again, in Auto-Sync too, with nothing to re-paste.",
+      "Links to MediUX sets, titles and collections open the right page on the new site.",
+    ],
+  },
+  {
     version: "0.41.0",
     title: "Home rows, charts and holidays",
     date: "2026-12-20",

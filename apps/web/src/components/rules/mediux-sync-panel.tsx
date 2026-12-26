@@ -473,12 +473,12 @@ export function MediuxSyncPanel() {
           <p className="text-sm text-muted-foreground">
             On the collection&apos;s{" "}
             <a
-              href="https://mediux.pro"
+              href="https://mediux.io"
               target="_blank"
               rel="noreferrer"
               className="text-primary underline-offset-2 hover:underline"
             >
-              mediux.pro
+              mediux.io
             </a>{" "}
             set page, hit <strong>Copy YAML</strong> and paste it here. MetaMagic applies it and
             starts keeping this collection in sync.
@@ -528,7 +528,7 @@ function TrackedSets({
         rel="noreferrer"
         className="text-primary underline-offset-2 hover:underline"
       >
-        {url.replace(/^https?:\/\/(www\.)?mediux\.pro\/sets\//, "set ")}
+        {url.replace(/^https?:\/\/(www\.)?mediux\.io\/sets\//, "set ")}
       </a>
     ) : (
       "pasted YAML"

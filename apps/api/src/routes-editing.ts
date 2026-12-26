@@ -64,16 +64,16 @@ function editTypeId(itemType: string): number {
 
 /** Classify a user-supplied "where's it from" page link into a provenance entry. */
 function classifySourcePage(pageUrl: string): { source: string; label: string; url?: string } {
-  const mediuxSet = pageUrl.match(/^https?:\/\/(?:www\.)?mediux\.pro\/sets\/(\d+)/i);
+  const mediuxSet = pageUrl.match(/^https?:\/\/(?:www\.)?mediux\.(?:pro|io)\/sets\/(\d+)/i);
   if (mediuxSet) {
     return {
       source: "mediux",
       label: `MediUX set ${mediuxSet[1]}`,
-      url: `https://mediux.pro/sets/${mediuxSet[1]}`,
+      url: `https://mediux.io/sets/${mediuxSet[1]}`,
     };
   }
-  if (/^https?:\/\/(?:www\.)?mediux\.pro\//i.test(pageUrl)) {
-    return { source: "mediux", label: "MediUX", url: pageUrl };
+  if (/^https?:\/\/(?:www\.)?mediux\.(?:pro|io)\//i.test(pageUrl)) {
+    return { source: "mediux", label: "MediUX", url: pageUrl.replace(/mediux\.pro/i, "mediux.io") };
   }
   if (/^https?:\/\/(?:www\.)?theposterdb\.com\//i.test(pageUrl)) {
     return { source: "tpdb", label: "ThePosterDB", url: pageUrl };
@@ -104,7 +104,7 @@ function classifyArtworkUrl(
       : undefined;
     return { source: "tmdb", label: "TMDb", url };
   }
-  if (/^https?:\/\/api\.mediux\.pro\//i.test(rawUrl)) {
+  if (/^https?:\/\/(?:api\.mediux\.pro|img\.mediux\.io)\//i.test(rawUrl)) {
     // Keep the pasted asset link — no set page is derivable from it, but a
     // link back to the exact image is still useful provenance.
     return { source: "mediux", label: "MediUX", url: rawUrl };
@@ -290,11 +290,11 @@ export function registerEditingRoutes(app: FastifyInstance): void {
             children,
           ).catch(() => undefined);
           if (resolved) {
-            links.mediuxUrl = `https://mediux.pro/collections/${resolved.id}`;
+            links.mediuxUrl = `https://mediux.io/collections/${resolved.id}`;
           }
         }
       } else if (item.tmdbId) {
-        links.mediuxUrl = `https://mediux.pro/${item.type === "show" ? "shows" : "movies"}/${item.tmdbId}`;
+        links.mediuxUrl = `https://mediux.io/${item.type === "show" ? "shows" : "movies"}/${item.tmdbId}`;
       }
       return links;
     },

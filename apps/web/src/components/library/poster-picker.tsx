@@ -450,7 +450,7 @@ function ShowMediuxSets({
             rel="noreferrer"
             className="text-primary underline-offset-2 hover:underline"
           >
-            {set.setUrl.replace(/^https?:\/\/(www\.)?mediux\.pro\/sets\//, "MediUX set ")}
+            {set.setUrl.replace(/^https?:\/\/(www\.)?mediux\.io\/sets\//, "MediUX set ")}
           </a>
         ) : (
           "a pasted set"
