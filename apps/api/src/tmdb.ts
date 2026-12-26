@@ -61,6 +61,7 @@ interface TmdbImage {
 interface TmdbImages {
   posters?: TmdbImage[];
   backdrops?: TmdbImage[];
+  stills?: TmdbImage[];
 }
 
 export interface PosterLanguagePrefs {
@@ -133,6 +134,19 @@ export async function tmdbSeasonArtwork(
     `/tv/${tmdbShowId}/season/${seasonNumber}/images?include_image_language=${imageLanguageParam(prefs)}`,
   );
   return toArtworkOptions(data.posters ?? [], prefs);
+}
+
+/** Episode stills, TMDb's nearest thing to title cards. */
+export async function tmdbEpisodeArtwork(
+  tmdbShowId: string,
+  seasonNumber: number,
+  episodeNumber: number,
+): Promise<ArtworkOption[]> {
+  const prefs = posterLanguagePrefs();
+  const data = await tmdbFetch<TmdbImages>(
+    `/tv/${tmdbShowId}/season/${seasonNumber}/episode/${episodeNumber}/images?include_image_language=${imageLanguageParam(prefs)}`,
+  );
+  return toArtworkOptions(data.stills ?? [], prefs);
 }
 
 interface TmdbCollectionSearch {

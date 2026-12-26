@@ -20,7 +20,7 @@ import { Sheet } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AddToCollectionDialog } from "./add-to-collection-dialog";
 import { ArrRequestDialog } from "./arr-request-dialog";
-import { PosterPicker } from "./poster-picker";
+import { PosterPicker, type PosterPickerTab } from "./poster-picker";
 import { ProvenanceNote } from "./provenance-note";
 
 interface ItemDrawerProps {
@@ -34,7 +34,7 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
   const [addOpen, setAddOpen] = React.useState(false);
   const [editing, setEditing] = React.useState(false);
   const [pickerKind, setPickerKind] = React.useState<ArtworkKind | null>(null);
-  const [seasonPicker, setSeasonPicker] = React.useState<MediaItem | null>(null);
+  const [seasonPicker, setSeasonPicker] = React.useState<{ season: MediaItem; tab?: PosterPickerTab } | null>(null);
   const [requestOpen, setRequestOpen] = React.useState(false);
   const [title, setTitle] = React.useState("");
   const [summary, setSummary] = React.useState("");
@@ -300,36 +300,44 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
             {item.type === "show" && seasons && seasons.length > 0 && (
               <div className="space-y-2 pt-2">
                 <h3 className="text-sm font-medium text-muted-foreground">
-                  Season posters
+                  Seasons
                 </h3>
                 <div className="flex gap-3 overflow-x-auto pb-2">
                   {seasons.map((season) => (
-                    <button
-                      key={season.ratingKey}
-                      onClick={() => setSeasonPicker(season)}
-                      className="group/season w-20 shrink-0 text-left"
-                      title={`Change poster — ${season.title}`}
-                    >
-                      <div className="relative aspect-[2/3] overflow-hidden rounded-2xl border border-border/60 bg-secondary/40 transition-colors group-hover/season:border-foreground/25">
-                        {season.thumb ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={imageUrl(season.thumb, 120, 180)}
-                            alt=""
-                            loading="lazy"
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          <span className="flex h-full items-center justify-center">
-                            <ImageIcon className="h-5 w-5 text-muted-foreground" />
+                    <div key={season.ratingKey} className="w-20 shrink-0">
+                      <button
+                        onClick={() => setSeasonPicker({ season })}
+                        className="group/season block w-full text-left"
+                        title={`Change poster — ${season.title}`}
+                      >
+                        <div className="relative aspect-[2/3] overflow-hidden rounded-2xl border border-border/60 bg-secondary/40 transition-colors group-hover/season:border-foreground/25">
+                          {season.thumb ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={imageUrl(season.thumb, 120, 180)}
+                              alt=""
+                              loading="lazy"
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <span className="flex h-full items-center justify-center">
+                              <ImageIcon className="h-5 w-5 text-muted-foreground" />
+                            </span>
+                          )}
+                          <span className="absolute inset-0 flex items-center justify-center bg-black/60 text-[10px] font-medium text-white opacity-0 transition-opacity group-hover/season:opacity-100">
+                            Change
                           </span>
-                        )}
-                        <span className="absolute inset-0 flex items-center justify-center bg-black/60 text-[10px] font-medium text-white opacity-0 transition-opacity group-hover/season:opacity-100">
-                          Change
-                        </span>
-                      </div>
-                      <p className="mt-1 truncate text-xs text-muted-foreground">{season.title}</p>
-                    </button>
+                        </div>
+                        <p className="mt-1 truncate text-xs text-muted-foreground">{season.title}</p>
+                      </button>
+                      <button
+                        onClick={() => setSeasonPicker({ season, tab: "cards" })}
+                        className="py-1 text-xs text-primary underline-offset-2 hover:underline"
+                        aria-label={`Title cards — ${season.title}`}
+                      >
+                        Title cards
+                      </button>
+                    </div>
                   ))}
                 </div>
               </div>
@@ -423,10 +431,11 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
                 <PosterPicker
                   open
                   onClose={() => setSeasonPicker(null)}
-                  ratingKey={seasonPicker.ratingKey}
-                  itemTitle={`${item.title} — ${seasonPicker.title}`}
+                  ratingKey={seasonPicker.season.ratingKey}
+                  itemTitle={`${item.title} — ${seasonPicker.season.title}`}
                   kind="poster"
                   itemType="season"
+                  initialTab={seasonPicker.tab}
                 />
               )}
               <ArrRequestDialog

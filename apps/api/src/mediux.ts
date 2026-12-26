@@ -4,7 +4,7 @@ import type { PlexClient } from "./plex.js";
 import { EDIT_TYPE_IDS } from "./plex.js";
 import { fetchRemoteImage } from "./remote-image.js";
 import { BACKGROUND_WAIT_MS } from "./mediux-api.js";
-import { recordArtworkSource } from "./db.js";
+import { getArtworkSources, recordArtworkSource } from "./db.js";
 import { resolveTitleById } from "./tmdb.js";
 import { forgetOriginalPoster } from "./overlays.js";
 
@@ -389,7 +389,8 @@ export async function applyMediux(
   yamlText: string,
   report?: ProgressReporter<MediuxMatch>,
   part: MediuxPart = "all",
-  opts: { onlySeasons?: string[] } = {},
+  /** Syncs keep title cards picked one by one; applying a set by hand replaces them. */
+  opts: { onlySeasons?: string[]; replacePicked?: boolean } = {},
 ): Promise<MediuxMatch[]> {
   let set = filterSet(parseMediuxYaml(yamlText), part);
   if (opts.onlySeasons) set = restrictToSeasons(set, opts.onlySeasons);
@@ -507,6 +508,7 @@ export async function applyMediux(
                 hit.sectionId,
                 EDIT_TYPE_IDS.season,
               );
+              recordArtworkSource(season.ratingKey, "poster", "mediux", origin.label, origin.url);
               result.appliedSeasons = (result.appliedSeasons ?? 0) + 1;
               result.applied = true;
               report?.log(`✓ ${hit.title} — season ${num} poster applied`);
@@ -525,6 +527,11 @@ export async function applyMediux(
                 report?.log(`✗ ${hit.title} — s${num}e${eNum} not in Plex`);
                 continue;
               }
+              const current = getArtworkSources(episode.ratingKey).poster;
+              if (!opts.replacePicked && current && current.label !== origin.label) {
+                report?.log(`• ${hit.title} — s${num}e${eNum} keeps its own card (${current.label})`);
+                continue;
+              }
               report?.setCurrent(`${hit.title} — applying s${num}e${eNum} card…`);
               try {
                 await applyImage(
@@ -535,6 +542,7 @@ export async function applyMediux(
                   hit.sectionId,
                   EDIT_TYPE_IDS.episode,
                 );
+                recordArtworkSource(episode.ratingKey, "poster", "mediux", origin.label, origin.url);
                 result.appliedEpisodes = (result.appliedEpisodes ?? 0) + 1;
                 result.applied = true;
                 report?.log(`✓ ${hit.title} — s${num}e${eNum} card applied`);

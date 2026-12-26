@@ -20,6 +20,7 @@ const count = (n: number, noun: string) => n > 0 && `${n} ${noun}${n === 1 ? "" 
 function describe(set: MediuxSetOption): string {
   return [
     count(set.posterCount, "poster"),
+    count(set.images.filter((i) => i.kind === "background").length, "background"),
     count(set.cardCount, "title card"),
     set.language === "xx" ? "Textless" : set.language && languageNames.of(set.language),
   ]
@@ -30,21 +31,27 @@ function describe(set: MediuxSetOption): string {
 /** MediUX's 300px rendition over its tiny placeholder, which stays if the first can't load. */
 function Preview({ id, className }: { id: string; className: string }) {
   return (
-    <span
-      className={cn("block overflow-hidden rounded-md bg-secondary bg-cover bg-center", className)}
-      style={{ backgroundImage: `url(https://img.mediux.io/assets/placeholder/${id}.avif)` }}
-    >
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={`https://img.mediux.io/assets/w300/${id}.avif`}
-        alt=""
-        loading="lazy"
-        onError={(e) => (e.currentTarget.style.visibility = "hidden")}
-        className="h-full w-full object-cover"
-      />
+    <span className={cn("relative block overflow-hidden rounded-md bg-secondary", className)}>
+      {["placeholder", "w300"].map((size) => (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          key={size}
+          src={`https://img.mediux.io/assets/${size}/${id}.avif`}
+          alt=""
+          loading="lazy"
+          onError={(e) => (e.currentTarget.style.visibility = "hidden")}
+          className="absolute inset-0 h-full w-full object-cover"
+        />
+      ))}
     </span>
   );
 }
+
+const ART = [
+  { kind: "poster", heading: "Posters", grid: "grid-cols-3 sm:grid-cols-5 xl:grid-cols-8", aspect: "aspect-[2/3]" },
+  { kind: "background", heading: "Backgrounds", grid: "grid-cols-2 sm:grid-cols-3 xl:grid-cols-5", aspect: "aspect-video" },
+  { kind: "card", heading: "Title cards", grid: "grid-cols-2 sm:grid-cols-3 xl:grid-cols-5", aspect: "aspect-video" },
+] as const;
 
 /** Browse the sets MediUX has for an item, then preview and apply one. */
 export function MediuxSets({
@@ -84,24 +91,10 @@ export function MediuxSets({
     const hasBoth = picked.posterCount > 0 && picked.cardCount > 0;
     const slot = picked.cardCount > 0 && (cardsOnly || picked.posterCount === 0) ? "episodes" : "main";
     return (
-      <div className="mx-auto max-h-[74vh] w-full max-w-3xl space-y-4 overflow-y-auto px-1 py-2">
+      <div className="max-h-[74vh] space-y-4 overflow-y-auto px-1 py-2">
         <Button variant="ghost" size="sm" className="-ml-3" onClick={() => setPicked(null)}>
           <ArrowLeft className="h-4 w-4" /> All sets
         </Button>
-        <div
-          className={cn(
-            "grid max-w-lg gap-2",
-            picked.posterCount > 0 ? "grid-cols-4" : "grid-cols-2",
-          )}
-        >
-          {picked.previews.map((id) => (
-            <Preview
-              key={id}
-              id={id}
-              className={picked.posterCount > 0 ? "aspect-[2/3]" : "aspect-video"}
-            />
-          ))}
-        </div>
         <div>
           <h3 className="text-base font-medium">{picked.title}</h3>
           <p className="text-sm text-muted-foreground">
@@ -148,6 +141,25 @@ export function MediuxSets({
           scope={{ ratingKey, type: itemType }}
           onDone={onDone}
         />
+        {ART.map(({ kind, heading, grid, aspect }) => {
+          const images = picked.images.filter((i) => i.kind === kind);
+          if (images.length === 0 || (cardsOnly && kind !== "card")) return null;
+          return (
+            <section key={kind} className="space-y-2 pt-2">
+              <h4 className="text-sm font-medium">
+                {heading} <span className="font-normal text-muted-foreground">{images.length}</span>
+              </h4>
+              <div className={cn("grid gap-3", grid)}>
+                {images.map((image, i) => (
+                  <figure key={`${image.id}-${i}`} className="min-w-0 space-y-1">
+                    <Preview id={image.id} className={aspect} />
+                    <figcaption className="truncate text-xs text-muted-foreground">{image.label}</figcaption>
+                  </figure>
+                ))}
+              </div>
+            </section>
+          );
+        })}
       </div>
     );
   }

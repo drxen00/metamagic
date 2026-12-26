@@ -77,6 +77,8 @@ interface PlexMetadata {
   Collection?: { tag: string; id?: number }[];
   Label?: { tag: string }[];
   Guid?: { id: string }[];
+  /** Fields a refresh won't touch. Only the per-item metadata call has these. */
+  Field?: { name: string; locked?: boolean | number | string }[];
   Media?: {
     videoResolution?: string;
     audioCodec?: string;
@@ -242,6 +244,16 @@ export class PlexClient {
     const meta = data.MediaContainer.Metadata?.[0];
     if (!meta) throw new PlexError(`Item ${ratingKey} not found`, 404);
     return toMediaItem(meta);
+  }
+
+  /** Several items at once, each with what item() returns (listings leave some fields out). */
+  async items(ratingKeys: string[]): Promise<MediaItem[]> {
+    const items: MediaItem[] = [];
+    for (let i = 0; i < ratingKeys.length; i += 100) {
+      const data = await this.request(`/library/metadata/${ratingKeys.slice(i, i + 100).join(",")}`);
+      items.push(...(data.MediaContainer.Metadata ?? []).map(toMediaItem));
+    }
+    return items;
   }
 
   async collections(sectionId?: string): Promise<PlexCollection[]> {
@@ -562,6 +574,7 @@ function toMediaItem(m: PlexMetadata): MediaItem {
     index: m.index,
     leafCount: m.leafCount !== undefined ? Number(m.leafCount) : undefined,
     parentRatingKey: m.parentRatingKey,
+    thumbLocked: m.Field?.some((f) => f.name === "thumb" && Number(f.locked) === 1),
     videoResolution: m.Media?.[0]?.videoResolution,
     audioCodec: m.Media?.[0]?.audioCodec,
     audioChannels: m.Media?.[0]?.audioChannels,

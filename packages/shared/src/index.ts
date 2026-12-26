@@ -66,6 +66,8 @@ export interface MediaItem {
   /** Seasons/shows: how many episodes Plex has. */
   leafCount?: number;
   parentRatingKey?: string;
+  /** The poster was picked (in MetaMagic, Plex or elsewhere). Per-item metadata only. */
+  thumbLocked?: boolean;
   videoResolution?: string;
   audioCodec?: string;
   audioChannels?: number;
@@ -197,6 +199,8 @@ export interface ArtworkOption {
   previewUrl: string;
   provider: string;
   selected?: boolean;
+  /** Page to credit; POST it back with applyUrl */
+  sourceUrl?: string;
 }
 
 export const applyArtworkSchema = z.object({
@@ -290,6 +294,13 @@ export const mediuxImportSchema = z.object({
 });
 export type MediuxImportInput = z.infer<typeof mediuxImportSchema>;
 
+export interface MediuxSetImage {
+  id: string;
+  kind: "poster" | "background" | "card";
+  /** What it's for: "Season 1", "S1 E3" or a title */
+  label: string;
+}
+
 /** A set on MediUX, ready to apply from the poster picker. */
 export interface MediuxSetOption {
   id: number;
@@ -303,6 +314,8 @@ export interface MediuxSetOption {
   previews: string[];
   posterCount: number;
   cardCount: number;
+  /** Everything in the set */
+  images: MediuxSetImage[];
   /** The set as YAML, for /api/mediux/preview and /api/mediux/apply. */
   yaml: string;
 }
@@ -347,6 +360,13 @@ export interface ArtworkSource {
 export interface ArtworkProvenance {
   poster?: ArtworkSource;
   art?: ArtworkSource;
+}
+
+/** An episode and whether it has its own title card or still Plex's image. */
+export interface EpisodeCard extends MediaItem {
+  hasCard: boolean;
+  /** Where the card came from, when MetaMagic applied it */
+  source?: ArtworkSource;
 }
 
 // ---------- External artwork links ----------

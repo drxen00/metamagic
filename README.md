@@ -34,6 +34,7 @@ Open a movie, show or collection, choose **Change poster**, and browse its [Medi
 
 - A collection set brings the collection's own poster as well as the movies'.
 - For a show, take the whole set or only its title cards.
+- See which episodes still have no title card, and pick one for a single episode.
 - **Auto-Sync** remembers the set you picked for a show or collection, and styles new movies, seasons and episodes from it as they arrive.
 
 <p align="center">
