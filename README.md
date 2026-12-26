@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/drxen00/metamagic/pkgs/container/metamagic"><img alt="Version" src="https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdrxen00%2Fmetamagic%2Fmain%2Fapps%2Fweb%2Fsrc%2Flib%2Fchangelog.ts&search=version%3A%20%22(%5B%5E%22%5D%2B)%22&replace=%241&label=version&color=f5a623" /></a>
+  <a href="https://github.com/drxen00/metamagic/pkgs/container/metamagic"><img alt="Version" src="https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdrxen00%2Fmetamagic%2Fmain%2Fpackages%2Fshared%2Fsrc%2Fchangelog.ts&search=version%3A%20%22(%5B%5E%22%5D%2B)%22&replace=%241&label=version&color=f5a623" /></a>
   <a href="https://github.com/drxen00/metamagic/actions/workflows/docker.yml"><img alt="Docker build" src="https://img.shields.io/github/actions/workflow/status/drxen00/metamagic/docker.yml?branch=main&label=docker&logo=docker&logoColor=white" /></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/drxen00/metamagic?color=f5a623" /></a>
   <a href="https://buymeacoffee.com/drxen00"><img alt="Buy me a beer" src="https://img.shields.io/badge/buy_me_a_beer-FFDD00?logo=buymeacoffee&logoColor=black" /></a>

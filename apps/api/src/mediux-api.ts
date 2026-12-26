@@ -1,4 +1,5 @@
 import { stringify } from "yaml";
+import { CURRENT_VERSION } from "@metamagic/shared/changelog";
 import type { MediuxSetOption, MediuxSetPage } from "@metamagic/shared";
 import { PlexError } from "./plex.js";
 import { posterLanguagePrefs } from "./tmdb.js";
@@ -12,32 +13,58 @@ const cache = new Map<string, { at: number; etag: string | null; data: unknown }
 const inflight = new Map<string, Promise<unknown>>();
 let pausedUntil = 0;
 
+/** How long background work waits when MediUX says to slow down (a bare 429 means 10 minutes). */
+export const BACKGROUND_WAIT_MS = 15 * 60_000;
+
+/**
+ * Every request to MediUX, API or image, goes through here. It says who we are,
+ * and after a 429 or 503 it holds everything back for as long as MediUX asks,
+ * then tries once more. A wait longer than `maxWaitMs` fails instead.
+ */
+export async function mediuxFetch(
+  url: string,
+  { headers, timeoutMs, maxWaitMs = 60_000 }: { headers?: Record<string, string>; timeoutMs: number; maxWaitMs?: number },
+): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    for (let wait = pausedUntil - Date.now(); wait > 0; wait = pausedUntil - Date.now()) {
+      if (wait > maxWaitMs) throw new PlexError("MediUX asked for fewer requests. Try again in a few minutes.", 503);
+      await new Promise((r) => setTimeout(r, wait));
+    }
+    const res = await fetch(url, {
+      headers: { ...headers, "User-Agent": `MetaMagic/${CURRENT_VERSION}` },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (res.status !== 429 && res.status !== 503) return res;
+    const seconds = Number(res.headers.get("retry-after")) || (res.status === 429 ? 600 : 30);
+    pausedUntil = Math.max(pausedUntil, Date.now() + seconds * 1000);
+    if (attempt > 0) return res;
+  }
+}
+
 /** GET a path from MediUX's public API. Undefined when MediUX doesn't have it. */
-export function mediuxGet<T>(path: string): Promise<T | undefined> {
+export function mediuxGet<T>(path: string, maxWaitMs?: number): Promise<T | undefined> {
   const hit = cache.get(path);
   if (hit && Date.now() - hit.at < FRESH_MS) return Promise.resolve(hit.data as T);
   let pending = inflight.get(path);
   if (!pending) {
-    pending = request(path).finally(() => inflight.delete(path));
+    pending = request(path, maxWaitMs).finally(() => inflight.delete(path));
     inflight.set(path, pending);
   }
   return pending as Promise<T | undefined>;
 }
 
-async function request(path: string): Promise<unknown> {
-  const wait = pausedUntil - Date.now();
-  if (wait > 60_000) throw new PlexError("MediUX asked for fewer requests. Try again in a few minutes.", 503);
-  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-
+async function request(path: string, maxWaitMs?: number): Promise<unknown> {
   const hit = cache.get(path);
   const ask = () =>
-    fetch(`https://api.mediux.io${path}`, {
+    mediuxFetch(`https://api.mediux.io${path}`, {
       headers: hit?.etag ? { "If-None-Match": hit.etag } : {},
-      signal: AbortSignal.timeout(20_000),
+      timeoutMs: 20_000,
+      maxWaitMs,
     });
   const res = await ask()
     .catch(ask) // one retry for a dropped connection
     .catch((err: unknown) => {
+      if (err instanceof PlexError) throw err;
       throw new PlexError(`Couldn't reach MediUX (${err instanceof Error ? err.message : "network error"}).`, 502);
     });
 
@@ -45,14 +72,9 @@ async function request(path: string): Promise<unknown> {
     hit.at = Date.now();
     return hit.data;
   }
-  if (res.status === 404 || res.status === 410) return undefined;
-  if (res.status === 429 || res.status === 503) {
-    // MediUX's rules: wait as long as it says, or 10 minutes after a bare 429.
-    const seconds = Number(res.headers.get("retry-after")) || (res.status === 429 ? 600 : 30);
-    pausedUntil = Date.now() + seconds * 1000;
-  }
-  if (!res.ok) throw new PlexError(`MediUX returned ${res.status}. Try again later.`, 502);
-  const { data } = (await res.json()) as { data: unknown };
+  const gone = res.status === 404 || res.status === 410; // remembered like any other answer
+  if (!res.ok && !gone) throw new PlexError(`MediUX returned ${res.status}. Try again later.`, 502);
+  const { data } = gone ? { data: undefined } : ((await res.json()) as { data: unknown });
   // shortcut: drops everything when full, use an LRU if 500 paths ever gets tight
   if (cache.size >= 500) cache.clear();
   cache.set(path, { at: Date.now(), etag: res.headers.get("etag"), data });

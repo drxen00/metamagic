@@ -109,11 +109,12 @@ export function startScheduler(log: FastifyBaseLogger): void {
     }
   };
 
-  // A short delay so the first tick doesn't race container startup.
+  // A short delay so the first tick doesn't race container startup, plus up to
+  // 5 random minutes: containers updated on the hour shouldn't all sync at once.
   setTimeout(() => {
     void runTick();
     setInterval(() => void runTick(), TICK_MS);
-  }, 30_000).unref?.();
+  }, 30_000 + Math.random() * 5 * 60_000).unref?.();
 
   setTimeout(() => {
     void watchTick();

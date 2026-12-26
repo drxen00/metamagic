@@ -3,6 +3,7 @@ import type { MediuxMatch } from "@metamagic/shared";
 import type { PlexClient } from "./plex.js";
 import { EDIT_TYPE_IDS } from "./plex.js";
 import { fetchRemoteImage } from "./remote-image.js";
+import { BACKGROUND_WAIT_MS } from "./mediux-api.js";
 import { recordArtworkSource } from "./db.js";
 import { resolveTitleById } from "./tmdb.js";
 import { forgetOriginalPoster } from "./overlays.js";
@@ -324,7 +325,7 @@ async function applyImage(
   sectionId: string | undefined,
   typeId: number,
 ): Promise<void> {
-  const img = await fetchRemoteImage(url);
+  const img = await fetchRemoteImage(url, BACKGROUND_WAIT_MS);
   await client.uploadArtwork(ratingKey, kind, img.buffer, img.contentType);
   // A new poster replaces whatever overlay backup we had for this item.
   if (kind === "poster") forgetOriginalPoster(ratingKey);

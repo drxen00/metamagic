@@ -3,7 +3,7 @@
 import * as React from "react";
 import { usePathname } from "next/navigation";
 import { Check, Plus, Wrench } from "lucide-react";
-import { CHANGELOG, CURRENT_VERSION, type ChangelogEntry } from "@/lib/changelog";
+import { CHANGELOG, CURRENT_VERSION, type ChangelogEntry } from "@metamagic/shared/changelog";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 

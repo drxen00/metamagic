@@ -1,12 +1,11 @@
-import { mediuxGet } from "./mediux-api.js";
+import { mediuxFetch, mediuxGet } from "./mediux-api.js";
+import { replaceMediuxLink } from "./db.js";
 import { PlexError } from "./plex.js";
 
 const BROWSER_HEADERS = {
   "User-Agent":
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
   Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
-  // MediUX's Cloudflare CDN is happier with a same-site referer.
-  Referer: "https://mediux.io/",
 };
 
 const MAX_BYTES = 25 * 1024 * 1024;
@@ -17,7 +16,7 @@ const RETRIES = 2;
  * Convert common artwork *page* URLs into direct image URLs.
  * ThePosterDB: /poster/{id} pages serve HTML, but /api/assets/{id} is the image.
  */
-export async function normalizeImageUrl(raw: string): Promise<string> {
+export async function normalizeImageUrl(raw: string, maxWaitMs?: number): Promise<string> {
   const tpdb = raw.match(/^https?:\/\/(?:www\.)?theposterdb\.com\/poster\/(\d+)/i);
   if (tpdb) return `https://theposterdb.com/api/assets/${tpdb[1]}`;
   const mediux = raw.match(/^https?:\/\/api\.mediux\.pro\/assets\/([0-9a-f-]{36})/i);
@@ -25,23 +24,28 @@ export async function normalizeImageUrl(raw: string): Promise<string> {
     // Dead since the move to mediux.io, but saved sets are full of them. The ids
     // carried over; only the API knows the extension the new link needs.
     const id = mediux[1].toLowerCase();
-    const asset = await mediuxGet<{ extension: string }>(`/assets/${id}`);
+    const asset = await mediuxGet<{ extension: string }>(`/assets/${id}`, maxWaitMs);
     if (!asset) throw new PlexError("This image is no longer on MediUX. Pick another set or image.", 404);
-    return `https://img.mediux.io/assets/original/${id}.${asset.extension}`;
+    const url = `https://img.mediux.io/assets/original/${id}.${asset.extension}`;
+    replaceMediuxLink(raw, url); // so the lookup happens once, not on every sync
+    return url;
   }
   return raw;
 }
 
-async function fetchWithRetry(url: string): Promise<Response> {
+async function fetchWithRetry(url: string, maxWaitMs?: number): Promise<Response> {
+  const isMediux = new URL(url).hostname === "img.mediux.io";
   let lastError: unknown;
   for (let attempt = 0; attempt <= RETRIES; attempt++) {
     try {
+      if (isMediux) return await mediuxFetch(url, { timeoutMs: FETCH_TIMEOUT_MS, maxWaitMs });
       return await fetch(url, {
         headers: BROWSER_HEADERS,
         redirect: "follow",
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
     } catch (err) {
+      if (err instanceof PlexError) throw err; // MediUX asked us to wait
       lastError = err;
       // Back off briefly before retrying transient network/timeout failures.
       if (attempt < RETRIES) await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
@@ -57,9 +61,10 @@ async function fetchWithRetry(url: string): Promise<Response> {
 
 export async function fetchRemoteImage(
   rawUrl: string,
+  maxWaitMs?: number,
 ): Promise<{ buffer: Buffer; contentType: string }> {
-  const url = await normalizeImageUrl(rawUrl);
-  const res = await fetchWithRetry(url);
+  const url = await normalizeImageUrl(rawUrl, maxWaitMs);
+  const res = await fetchWithRetry(url, maxWaitMs);
   if (!res.ok) {
     throw new PlexError(
       `The image host returned ${res.status}. If the site blocks server downloads, save the file and use Upload instead.`,
