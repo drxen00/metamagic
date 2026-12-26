@@ -162,7 +162,7 @@ export function MediuxSyncPanel() {
     ? "Auto-sync is off — your remembered sets won't change on their own."
     : mode === "detect"
       ? `Auto-detecting — checks about every 15 minutes and acts only when a collection or show changes. Last checked ${relTime(data?.lastCheckedAt)}.`
-      : `Re-applying on a ${mode} schedule. Last checked ${relTime(data?.lastCheckedAt)}.`;
+      : `Applying new artwork on a ${mode} schedule. Last checked ${relTime(data?.lastCheckedAt)}.`;
 
   return (
     <>
@@ -224,9 +224,9 @@ export function MediuxSyncPanel() {
                 </NativeSelect>
               </div>
               <p className="max-w-md text-xs text-muted-foreground">
-                <strong>On detection</strong> reacts when Plex gains a movie or season. A{" "}
-                <strong>schedule</strong> re-applies your sets at a fixed interval whether or not
-                anything changed.
+                <strong>On detection</strong> styles new movies, seasons and episodes soon after
+                they reach Plex. A <strong>schedule</strong> does the same, but at most once an
+                hour, day or week. To re-apply everything, use <strong>Sync all now</strong>.
               </p>
             </div>
           )}
@@ -234,8 +234,8 @@ export function MediuxSyncPanel() {
           {watches.length === 0 ? (
             <p className="rounded-2xl border border-border/60 bg-secondary/20 p-3 text-sm text-muted-foreground">
               Nothing here yet. Open a collection or show, hit <strong>Change poster</strong> → the{" "}
-              <strong>MediUX YAML</strong> tab, and apply a set — it&apos;ll appear here, ready to keep
-              in sync.
+              <strong>MediUX</strong> tab, and apply a set — it&apos;ll appear here, ready to keep in
+              sync.
             </p>
           ) : (
             <>

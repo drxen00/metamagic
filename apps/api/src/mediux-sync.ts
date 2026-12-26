@@ -73,6 +73,9 @@ export async function computeSignature(
   return `coll:${children.length}:${total}`;
 }
 
+/** Collection size from a "coll:" signature; 0 for any other. */
+const memberCount = (sig: string | undefined) => Number(sig?.match(/^coll:(\d+):/)?.[1] ?? 0);
+
 /** The collection/show a picker scope tracks sets for (a season → its show). */
 export interface WatchTarget {
   ratingKey: string;
@@ -251,7 +254,7 @@ export interface SyncOutcome {
  * Sync one watch: for collections, add any newly-owned franchise films and
  * re-apply the set to them (via the rules engine); for shows, re-apply the set
  * so new seasons/episode cards get their art. `force` re-applies even when a
- * collection gained no new members (used by "Run now" / scheduled cadence).
+ * collection gained no new members (used by "Run now").
  */
 export async function syncWatch(
   client: PlexClient,
@@ -259,14 +262,14 @@ export async function syncWatch(
   opts: {
     force: boolean;
     report?: ProgressReporter<MediuxMatch>;
-    /** Shows: re-apply only these seasons (detect mode); everything when unset. */
+    /** Shows: re-apply only these seasons (auto-sync); everything when unset. */
     onlySeasons?: string[];
   },
 ): Promise<SyncOutcome> {
   const log = (line: string) => opts.report?.log(line);
 
   if (watch.type === "show") {
-    // Detect mode: only the seasons that gained episodes. Nothing new (e.g. an
+    // Auto-sync: only the seasons that gained episodes. Nothing new (e.g. an
     // episode was deleted) means nothing to re-apply.
     if (opts.onlySeasons && opts.onlySeasons.length === 0) {
       return { changed: false, added: 0, result: "no change" };
@@ -328,14 +331,28 @@ export async function syncWatch(
 }
 
 /**
- * Scheduler entry point. In `detect` mode a watch is synced when its
- * fingerprint changed; in a scheduled mode it's re-applied on that cadence.
+ * Scheduler entry point. A watch is synced when its fingerprint changed: right
+ * away in `detect` mode, at most once per interval in a scheduled mode. Nothing
+ * is re-applied on a timer, because a MediUX image never changes at its link.
  * Items that turn out not to have changed advance their signature silently — no
  * timeline entry, no Discord ping. Everything that did change is logged to the
  * timeline individually and reported to Discord as a single batched message.
  */
 export async function runMediuxAutoSync(client: PlexClient, log: FastifyBaseLogger): Promise<void> {
-  if (!mediuxAutoSyncEnabled()) return;
+  // The scheduler and the watcher both call this; overlapping sweeps would
+  // download the same images twice. Whatever this one misses, the next tick gets.
+  if (sweeping || !mediuxAutoSyncEnabled()) return;
+  sweeping = true;
+  try {
+    await sweep(client, log);
+  } finally {
+    sweeping = false;
+  }
+}
+
+let sweeping = false;
+
+async function sweep(client: PlexClient, log: FastifyBaseLogger): Promise<void> {
   const mode = mediuxSyncMode();
   const now = Date.now();
   setAppSetting("mediux_last_check", String(now));
@@ -362,19 +379,15 @@ export async function runMediuxAutoSync(client: PlexClient, log: FastifyBaseLogg
 
     const changed = !watch.lastSignature || current !== watch.lastSignature;
     const due =
-      mode === "detect"
-        ? changed
-        : !watch.lastSyncedAt || now - watch.lastSyncedAt >= SCHEDULE_INTERVALS[mode];
-    if (!due) continue;
+      mode === "detect" || !watch.lastSyncedAt || now - watch.lastSyncedAt >= SCHEDULE_INTERVALS[mode];
+    if (!changed || !due) continue;
 
     try {
       const outcome = await syncWatch(client, watch, {
-        force: mode !== "detect",
-        // Detect mode on a show: just the seasons that gained episodes.
-        onlySeasons:
-          mode === "detect" && watch.type === "show"
-            ? changedSeasons(watch.lastSignature, current)
-            : undefined,
+        // A schedule also restyles a collection that got new members some other way.
+        force: mode !== "detect" && memberCount(current) > memberCount(watch.lastSignature),
+        // A show: just the seasons that gained episodes.
+        onlySeasons: watch.type === "show" ? changedSeasons(watch.lastSignature, current) : undefined,
       });
       const after = await computeSignature(client, watch).catch(() => current);
       recordMediuxWatchSync(watch.ratingKey, after, outcome.changed ? outcome.result : "no change");

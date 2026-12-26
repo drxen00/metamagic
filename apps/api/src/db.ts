@@ -215,6 +215,14 @@ db.exec(`
     WHERE source = 'mediux' AND url LIKE '%mediux.pro/%';
 `);
 
+/** Point saved sets at an image's new MediUX link. */
+export function replaceMediuxLink(from: string, to: string): void {
+  db.prepare(
+    "UPDATE mediux_watches SET yaml = replace(yaml, @from, @to), episodes_yaml = replace(episodes_yaml, @from, @to)",
+  ).run({ from, to });
+  db.prepare("UPDATE rules SET mediux_yaml = replace(mediux_yaml, @from, @to)").run({ from, to });
+}
+
 export interface StoredConnection {
   url: string;
   token: string;

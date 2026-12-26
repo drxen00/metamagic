@@ -452,10 +452,20 @@ export function registerRuleRoutes(app: FastifyInstance): void {
     const client = requirePlex();
     const job = startJob<MediuxMatch>("mediux-sync-all", async (report) => {
       const changes: MediuxSweepChange[] = [];
+      // Collections or shows can share one set (a boxset). Applying it styles
+      // everything in it, so don't download it all again for the next one.
+      const applied = new Set<string>();
       for (const w of watches) {
         report.setCurrent(`Syncing ${w.title}…`);
         try {
-          const outcome = await syncWatch(client, w, { force: true, report });
+          const sets = `${w.yaml}\n${w.episodesYaml ?? ""}`;
+          const repeat = applied.has(sets);
+          const outcome = await syncWatch(client, w, {
+            force: !repeat,
+            onlySeasons: repeat ? [] : undefined,
+            report,
+          });
+          applied.add(sets);
           const after = await computeSignature(client, w).catch(() => w.lastSignature);
           recordMediuxWatchSync(w.ratingKey, after, outcome.result);
           recordActivity(

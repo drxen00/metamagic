@@ -13,6 +13,16 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.42.1",
+    title: "Lighter on MediUX",
+    date: "2026-12-26",
+    fixed: [
+      "Scheduled Auto-Sync downloads only new artwork. It used to fetch every image again each hour, day or week. Sync all now still re-applies everything.",
+      "When MediUX asks apps to slow down, artwork jobs wait and then carry on, instead of skipping images.",
+      "MetaMagic now tells MediUX its name and version, as their guidelines ask.",
+    ],
+  },
+  {
     version: "0.42.0",
     title: "MediUX, built in",
     date: "2026-12-26",
