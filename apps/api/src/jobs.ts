@@ -19,8 +19,8 @@ export function startJob<T>(
   runner: (report: JobReporter<T>) => Promise<void>,
 ): JobStatus<T> {
   for (const [id, job] of jobs) {
-    if (Date.now() - Number(id.split(":")[0]) > JOB_TTL_MS) jobs.delete(id);
-    else if (job.status !== "running" && jobs.size > 50) jobs.delete(id);
+    if (job.status === "running") continue;
+    if (jobs.size > 50 || Date.now() - Number(id.split(":")[0]) > JOB_TTL_MS) jobs.delete(id);
   }
 
   const id = `${Date.now()}:${crypto.randomBytes(8).toString("hex")}`;

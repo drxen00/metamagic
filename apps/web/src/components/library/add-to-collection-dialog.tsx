@@ -8,6 +8,7 @@ import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { ErrorNote } from "@/components/ui/error-note";
 import { Input } from "@/components/ui/input";
 
 interface AddToCollectionDialogProps {
@@ -27,12 +28,13 @@ export function AddToCollectionDialog({
 }: AddToCollectionDialogProps) {
   const qc = useQueryClient();
   const [newName, setNewName] = React.useState("");
-  const [error, setError] = React.useState<string | null>(null);
 
-  const { data: collections } = useQuery({
+  const { data: collections, error } = useQuery({
     queryKey: ["collections", sectionId],
     queryFn: () => api<PlexCollection[]>(`/api/collections?sectionId=${sectionId}`),
     enabled: open,
+    // Plex fills smart ones by itself.
+    select: (all) => all.filter((c) => !c.smart),
   });
 
   const finish = () => {
@@ -41,7 +43,6 @@ export function AddToCollectionDialog({
     qc.invalidateQueries({ queryKey: ["item"] });
     qc.invalidateQueries({ queryKey: ["dashboard"] });
     setNewName("");
-    setError(null);
     onDone?.();
     onClose();
   };
@@ -53,7 +54,6 @@ export function AddToCollectionDialog({
         body: JSON.stringify({ itemRatingKeys }),
       }),
     onSuccess: finish,
-    onError: (e) => setError((e as Error).message),
   });
 
   const createNew = useMutation({
@@ -63,7 +63,6 @@ export function AddToCollectionDialog({
         body: JSON.stringify({ sectionId, title: newName.trim(), itemRatingKeys }),
       }),
     onSuccess: finish,
-    onError: (e) => setError((e as Error).message),
   });
 
   const busy = addExisting.isPending || createNew.isPending;
@@ -74,15 +73,17 @@ export function AddToCollectionDialog({
       <div className="space-y-4">
         <div className="flex gap-2">
           <Input
+            data-autofocus
+            aria-label="New collection name"
             placeholder="New collection name"
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && newName.trim() && createNew.mutate()}
+            onKeyDown={(e) => e.key === "Enter" && newName.trim() && !busy && createNew.mutate()}
             disabled={busy}
           />
           <Button
             onClick={() => createNew.mutate()}
-            disabled={!newName.trim()}
+            disabled={!newName.trim() || busy}
             loading={createNew.isPending}
           >
             <Plus className="h-4 w-4" /> Create
@@ -114,7 +115,7 @@ export function AddToCollectionDialog({
           </div>
         )}
 
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        <ErrorNote error={addExisting.error ?? createNew.error ?? error} />
       </div>
     </Dialog>
   );

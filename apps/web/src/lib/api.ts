@@ -34,7 +34,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     const timedOut = err instanceof DOMException && err.name === "TimeoutError";
     throw new ApiRequestError(
       timedOut
-        ? "The server didn't respond — it may be restarting. Try again in a moment."
+        ? "The server didn’t respond. It may be restarting, so try again in a moment."
         : "Couldn't reach the MetaMagic server.",
       0,
     );

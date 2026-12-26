@@ -17,6 +17,8 @@ import { encrypt, decrypt } from "./crypto.js";
 
 const db = new Database(path.join(CONFIG_DIR, "metamagic.db"));
 db.pragma("journal_mode = WAL");
+// Safe with WAL, and it saves a disk flush on every write (a library scan makes thousands).
+db.pragma("synchronous = NORMAL");
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS plex_connection (
@@ -114,6 +116,16 @@ db.exec(`
     saved_at INTEGER NOT NULL
   );
 
+  /* What each poster in an overlaid library shows, to redraw only what changed:
+     a fingerprint of the design and its labels, and the poster as Plex listed it
+     afterwards (its address, and the key of the one we uploaded, if any). */
+  CREATE TABLE IF NOT EXISTS overlay_state (
+    rating_key TEXT PRIMARY KEY,
+    hash TEXT NOT NULL,
+    thumb TEXT,
+    poster TEXT
+  );
+
   /* Retired (0.30.0): collections that had a streaming logo stamped on their
      poster. Kept only so the one-time cleanup can restore the clean poster
      (base_file) — see collection-logo.ts. */
@@ -200,6 +212,9 @@ ensureColumn("activity_events", "url", "url TEXT");
 ensureColumn("tmdb_movie_cache", "companies_json", "companies_json TEXT");
 ensureColumn("mediux_watches", "created_at", "created_at INTEGER");
 ensureColumn("mediux_watches", "thumb", "thumb TEXT");
+// Plex's key for the saved poster, so a restore can pick the very same one again.
+ensureColumn("original_artwork", "poster_key", "poster_key TEXT");
+ensureColumn("rules", "keep_order", "keep_order INTEGER NOT NULL DEFAULT 0");
 // A show can track a second MediUX set just for episode title cards.
 ensureColumn("mediux_watches", "episodes_yaml", "episodes_yaml TEXT");
 ensureColumn("mediux_watches", "episodes_set_url", "episodes_set_url TEXT");
@@ -436,6 +451,7 @@ interface RuleRow {
   collection_rating_key: string | null;
   add_matching: number;
   remove_strays: number;
+  keep_order: number;
   mediux_yaml: string | null;
   schedule: string;
   last_run_at: number | null;
@@ -454,6 +470,7 @@ function toRule(row: RuleRow): Rule {
     collectionRatingKey: row.collection_rating_key ?? undefined,
     addMatching: !!row.add_matching,
     removeStrays: !!row.remove_strays,
+    keepOrder: !!row.keep_order,
     mediuxYaml: row.mediux_yaml ?? undefined,
     schedule: row.schedule as Rule["schedule"],
     lastRunAt: row.last_run_at ?? undefined,
@@ -474,10 +491,11 @@ export function createRule(input: RuleInput): Rule {
   const info = db
     .prepare(
       `INSERT INTO rules (name, enabled, require_approval, section_id, source_json,
-        collection_title, collection_rating_key, add_matching, remove_strays, mediux_yaml,
-        schedule, created_at)
+        collection_title, collection_rating_key, add_matching, remove_strays, keep_order,
+        mediux_yaml, schedule, created_at)
        VALUES (@name, @enabled, @requireApproval, @sectionId, @sourceJson, @collectionTitle,
-        @collectionRatingKey, @addMatching, @removeStrays, @mediuxYaml, @schedule, @createdAt)`,
+        @collectionRatingKey, @addMatching, @removeStrays, @keepOrder, @mediuxYaml, @schedule,
+        @createdAt)`,
     )
     .run({
       name: input.name,
@@ -489,6 +507,7 @@ export function createRule(input: RuleInput): Rule {
       collectionRatingKey: input.collectionRatingKey ?? null,
       addMatching: input.addMatching ? 1 : 0,
       removeStrays: input.removeStrays ? 1 : 0,
+      keepOrder: input.keepOrder ? 1 : 0,
       mediuxYaml: input.mediuxYaml ?? null,
       schedule: input.schedule,
       createdAt: Date.now(),
@@ -501,7 +520,8 @@ export function updateRule(id: number, input: RuleInput): Rule | undefined {
     `UPDATE rules SET name = @name, enabled = @enabled, require_approval = @requireApproval,
        section_id = @sectionId, source_json = @sourceJson, collection_title = @collectionTitle,
        collection_rating_key = @collectionRatingKey, add_matching = @addMatching,
-       remove_strays = @removeStrays, mediux_yaml = @mediuxYaml, schedule = @schedule
+       remove_strays = @removeStrays, keep_order = @keepOrder, mediux_yaml = @mediuxYaml,
+       schedule = @schedule
      WHERE id = @id`,
   ).run({
     id,
@@ -514,6 +534,7 @@ export function updateRule(id: number, input: RuleInput): Rule | undefined {
     collectionRatingKey: input.collectionRatingKey ?? null,
     addMatching: input.addMatching ? 1 : 0,
     removeStrays: input.removeStrays ? 1 : 0,
+    keepOrder: input.keepOrder ? 1 : 0,
     mediuxYaml: input.mediuxYaml ?? null,
     schedule: input.schedule,
   });
@@ -589,7 +610,25 @@ export function recordRun(run: Omit<RuleRun, "id">): RuleRun {
       logJson: JSON.stringify(run.log),
       pendingJson: run.pending ? JSON.stringify(run.pending) : null,
     });
+  // Keep the history bounded, but never drop something that waits for an answer.
+  db.prepare(
+    `DELETE FROM rule_runs WHERE status != 'pending'
+       AND id NOT IN (SELECT id FROM rule_runs ORDER BY id DESC LIMIT 500)`,
+  ).run();
   return { ...run, id: Number(info.lastInsertRowid) };
+}
+
+/** A rule's runs that wait for approval, newest first. */
+export function listPendingRuns(ruleId: number): RuleRun[] {
+  return (
+    db
+      .prepare("SELECT * FROM rule_runs WHERE rule_id = ? AND status = 'pending' ORDER BY id DESC")
+      .all(ruleId) as RuleRunRow[]
+  ).map(toRuleRun);
+}
+
+export function deleteRun(id: number): void {
+  db.prepare("DELETE FROM rule_runs WHERE id = ?").run(id);
 }
 
 export function listRuns(limit = 60): RuleRun[] {
@@ -663,16 +702,24 @@ export interface OriginalArtworkRow {
   ratingKey: string;
   fileName: string;
   contentType: string;
+  posterKey?: string;
 }
 
 export function getOriginalArtwork(ratingKey: string): OriginalArtworkRow | undefined {
   const row = db
-    .prepare("SELECT rating_key, file_name, content_type FROM original_artwork WHERE rating_key = ?")
+    .prepare(
+      "SELECT rating_key, file_name, content_type, poster_key FROM original_artwork WHERE rating_key = ?",
+    )
     .get(ratingKey) as
-    | { rating_key: string; file_name: string; content_type: string }
+    | { rating_key: string; file_name: string; content_type: string; poster_key: string | null }
     | undefined;
   return row
-    ? { ratingKey: row.rating_key, fileName: row.file_name, contentType: row.content_type }
+    ? {
+        ratingKey: row.rating_key,
+        fileName: row.file_name,
+        contentType: row.content_type,
+        posterKey: row.poster_key ?? undefined,
+      }
     : undefined;
 }
 
@@ -680,12 +727,13 @@ export function recordOriginalArtwork(
   ratingKey: string,
   fileName: string,
   contentType: string,
+  posterKey?: string,
 ): void {
   db.prepare(
-    `INSERT INTO original_artwork (rating_key, file_name, content_type, saved_at)
-     VALUES (?, ?, ?, ?)
+    `INSERT INTO original_artwork (rating_key, file_name, content_type, poster_key, saved_at)
+     VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(rating_key) DO NOTHING`,
-  ).run(ratingKey, fileName, contentType, Date.now());
+  ).run(ratingKey, fileName, contentType, posterKey ?? null, Date.now());
 }
 
 export function deleteOriginalArtwork(ratingKey: string): void {
@@ -700,6 +748,30 @@ export function listOriginalArtwork(): OriginalArtworkRow[] {
       content_type: string;
     }[]
   ).map((r) => ({ ratingKey: r.rating_key, fileName: r.file_name, contentType: r.content_type }));
+}
+
+export interface OverlayState {
+  hash: string;
+  thumb?: string;
+  poster?: string;
+}
+
+export function getOverlayState(ratingKey: string): OverlayState | undefined {
+  const row = db
+    .prepare("SELECT hash, thumb, poster FROM overlay_state WHERE rating_key = ?")
+    .get(ratingKey) as { hash: string; thumb: string | null; poster: string | null } | undefined;
+  return row && { hash: row.hash, thumb: row.thumb ?? undefined, poster: row.poster ?? undefined };
+}
+
+export function saveOverlayState(ratingKey: string, state: OverlayState): void {
+  db.prepare(
+    "INSERT OR REPLACE INTO overlay_state (rating_key, hash, thumb, poster) VALUES (?, ?, ?, ?)",
+  ).run(ratingKey, state.hash, state.thumb ?? null, state.poster ?? null);
+}
+
+/** Returns whether there was anything to forget. */
+export function deleteOverlayState(ratingKey: string): boolean {
+  return db.prepare("DELETE FROM overlay_state WHERE rating_key = ?").run(ratingKey).changes > 0;
 }
 
 export function countCuratedPosters(): number {
@@ -918,6 +990,11 @@ export function recordMediuxWatchSync(
   db.prepare(
     "UPDATE mediux_watches SET last_signature = ?, last_synced_at = ?, last_result = ? WHERE rating_key = ?",
   ).run(signature ?? null, Date.now(), result, ratingKey);
+}
+
+/** Note why a watch isn't synced (no "last synced" change). */
+export function setMediuxWatchResult(ratingKey: string, result: string): void {
+  db.prepare("UPDATE mediux_watches SET last_result = ? WHERE rating_key = ?").run(result, ratingKey);
 }
 
 /** Update only the stored fingerprint (no "last synced" change) — used to adopt

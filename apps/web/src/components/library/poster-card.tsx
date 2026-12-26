@@ -49,12 +49,12 @@ export function PosterCard({ item, selected, selectionMode, onClick, onToggleSel
           e.stopPropagation();
           onToggleSelect();
         }}
-        aria-label={selected ? "Deselect" : "Select"}
+        aria-label={`${selected ? "Deselect" : "Select"} ${item.title}`}
         className={cn(
           "absolute left-2 top-2 flex h-6 w-6 items-center justify-center rounded-full border transition-[background-color,border-color,opacity,transform] duration-300 ease-[var(--spring)]",
           selected
             ? "scale-110 border-primary bg-primary text-primary-foreground"
-            : "border-white/50 bg-black/50 text-transparent opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100",
+            : "border-white/50 bg-black/50 text-transparent opacity-0 group-hover:opacity-100 focus-visible:text-white focus-visible:opacity-100 [@media(hover:none)]:opacity-100",
           selectionMode && "opacity-100",
         )}
       >

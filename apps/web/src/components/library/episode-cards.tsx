@@ -6,6 +6,7 @@ import type { EpisodeCard } from "@metamagic/shared";
 import { api } from "@/lib/api";
 import { cn, imageUrl } from "@/lib/utils";
 import { EmptyState } from "@/components/ui/empty-state";
+import { LoadError } from "@/components/ui/error-note";
 import { Skeleton } from "@/components/ui/skeleton";
 
 const GRID = "grid grid-cols-2 gap-4 lg:grid-cols-3 xl:grid-cols-4";
@@ -18,18 +19,17 @@ export function EpisodeCards({
   seasonKey: string;
   onPick: (episode: EpisodeCard) => void;
 }) {
-  const { data: episodes, error } = useQuery({
+  const { data: episodes, error, refetch } = useQuery({
     // Under "children" so that applying any artwork refreshes it.
     queryKey: ["children", seasonKey, "title-cards"],
     queryFn: () => api<EpisodeCard[]>(`/api/items/${seasonKey}/title-cards`),
     retry: false,
   });
 
-  if (error) {
-    return <p className="py-10 text-center text-sm text-muted-foreground">{(error as Error).message}</p>;
-  }
   if (!episodes) {
-    return (
+    return error ? (
+      <LoadError error={error} onRetry={refetch} />
+    ) : (
       <div className={GRID}>
         {Array.from({ length: 8 }).map((_, i) => (
           <Skeleton key={i} className="aspect-video" />

@@ -2,17 +2,18 @@
 
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, CheckCircle2, ChevronDown, MessageSquare, XCircle } from "lucide-react";
+import { Check, CheckCircle2, ChevronDown, MessageSquare } from "lucide-react";
 import type { DiscordEvents, DiscordSettings } from "@metamagic/shared";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ErrorNote } from "@/components/ui/error-note";
 import { Input, Label } from "@/components/ui/input";
 
 const EVENT_ROWS: { key: keyof DiscordEvents; label: string; hint: string }[] = [
-  { key: "rules", label: "Rule runs", hint: "Scheduled or manual rules that changed something" },
+  { key: "rules", label: "List changes", hint: "A list you follow that changed its collection, or needs your approval" },
   { key: "mediuxSync", label: "MediUX auto-sync", hint: "Tracked collections and shows syncing, and why" },
   { key: "mediuxApply", label: "MediUX set applied", hint: "A MediUX set applied from a picker" },
   { key: "collections", label: "Collection changes", hint: "Collections created, updated or deleted" },
@@ -25,9 +26,8 @@ const EVENT_ROWS: { key: keyof DiscordEvents; label: string; hint: string }[] = 
 export function DiscordCard() {
   const qc = useQueryClient();
   const [webhook, setWebhook] = React.useState("");
-  const [error, setError] = React.useState<string | null>(null);
 
-  const { data } = useQuery({
+  const { data, error } = useQuery({
     queryKey: ["discord"],
     queryFn: () => api<DiscordSettings>("/api/settings/discord"),
   });
@@ -35,18 +35,20 @@ export function DiscordCard() {
   const save = useMutation({
     mutationFn: (body: Record<string, unknown>) =>
       api<DiscordSettings>("/api/settings/discord", { method: "PUT", body: JSON.stringify(body) }),
-    onSuccess: () => {
-      setWebhook("");
-      setError(null);
-      qc.invalidateQueries({ queryKey: ["discord"] });
+    onMutate: () => {
+      test.reset();
     },
-    onError: (e) => setError((e as Error).message),
+    onSuccess: (next, body) => {
+      if (body.webhookUrl !== undefined) setWebhook("");
+      qc.setQueryData(["discord"], next);
+    },
   });
 
   const test = useMutation({
     mutationFn: () => api("/api/settings/discord/test", { method: "POST" }),
-    onError: (e) => setError((e as Error).message),
-    onMutate: () => setError(null),
+    onMutate: () => {
+      save.reset();
+    },
   });
 
   const configured = data?.configured ?? false;
@@ -60,8 +62,8 @@ export function DiscordCard() {
           {configured && <Badge variant="success">configured</Badge>}
         </CardTitle>
         <CardDescription>
-          Paste a channel webhook URL (Server Settings → Integrations → Webhooks) and MetaMagic posts
-          updates there. Everything also appears on the Activity page.
+          Paste a channel’s webhook URL and MetaMagic posts updates there. In Discord it’s under
+          Server settings, Integrations, Webhooks. Everything also appears on the Activity page.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -77,7 +79,7 @@ export function DiscordCard() {
         </div>
 
         <div className="space-y-1.5">
-          <Label>Notify on</Label>
+          <p className="text-sm font-medium leading-none">Notify on</p>
           <EventsDropdown
             events={events}
             disabled={!configured}
@@ -85,18 +87,14 @@ export function DiscordCard() {
             onToggle={(key, on) => save.mutate({ events: { [key]: on } })}
           />
           {!configured && (
-            <p className="text-xs text-muted-foreground">Save a webhook first to pick notifications.</p>
+            <p className="text-xs text-muted-foreground">Save a webhook first to pick notifications</p>
           )}
         </div>
 
-        {error && (
-          <p className="flex items-center gap-2 text-sm text-destructive">
-            <XCircle className="h-4 w-4 shrink-0" /> {error}
-          </p>
-        )}
-        {test.isSuccess && !error && (
+        <ErrorNote error={save.error ?? test.error ?? error} />
+        {test.isSuccess && (
           <p className="flex items-center gap-2 text-sm text-success">
-            <CheckCircle2 className="h-4 w-4" /> Test message sent.
+            <CheckCircle2 className="h-4 w-4" /> Test message sent
           </p>
         )}
 
@@ -163,6 +161,7 @@ function EventsDropdown({
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={open}
+        aria-label={`Notify on: ${summary}`}
         className="flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-input bg-background px-3 text-sm transition-colors hover:border-foreground/30 disabled:opacity-50"
       >
         <span className={cn("truncate", chosen.length === 0 && "text-muted-foreground")}>{summary}</span>

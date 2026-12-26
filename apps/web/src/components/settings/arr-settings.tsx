@@ -2,14 +2,15 @@
 
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, Clapperboard, Tv, XCircle } from "lucide-react";
+import { CheckCircle2, Clapperboard, Tv } from "lucide-react";
 import type { ArrOptions, ArrSettings } from "@metamagic/shared";
 import { api } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
-import { Input, Label, NativeSelect } from "@/components/ui/input";
+import { ErrorNote } from "@/components/ui/error-note";
+import { Check, Input, Label, NativeSelect } from "@/components/ui/input";
 import { DiscordCard } from "./discord-card";
 
 type Kind = "radarr" | "sonarr";
@@ -18,8 +19,6 @@ function ArrKindCard({ kind, label, icon: Icon }: { kind: Kind; label: string; i
   const qc = useQueryClient();
   const [url, setUrl] = React.useState("");
   const [apiKey, setApiKey] = React.useState("");
-  const [error, setError] = React.useState<string | null>(null);
-  const [tested, setTested] = React.useState<string | null>(null);
 
   const { data: settings } = useQuery({
     queryKey: ["arr-settings"],
@@ -32,7 +31,7 @@ function ArrKindCard({ kind, label, icon: Icon }: { kind: Kind; label: string; i
     if (cfg?.url) setUrl((u) => u || cfg.url!);
   }, [cfg?.url]);
 
-  const { data: options } = useQuery({
+  const { data: options, error: optionsError } = useQuery({
     queryKey: ["arr-options", kind],
     queryFn: () => api<ArrOptions>(`/api/settings/arr/options?kind=${kind}`),
     enabled: configured,
@@ -42,13 +41,14 @@ function ArrKindCard({ kind, label, icon: Icon }: { kind: Kind; label: string; i
   const save = useMutation({
     mutationFn: (body: Record<string, unknown>) =>
       api("/api/settings/arr", { method: "PUT", body: JSON.stringify({ kind, ...body }) }),
+    onMutate: () => {
+      test.reset();
+    },
     onSuccess: () => {
       setApiKey("");
-      setError(null);
       qc.invalidateQueries({ queryKey: ["arr-settings"] });
       qc.invalidateQueries({ queryKey: ["arr-options", kind] });
     },
-    onError: (e) => setError((e as Error).message),
   });
 
   const test = useMutation({
@@ -58,11 +58,8 @@ function ArrKindCard({ kind, label, icon: Icon }: { kind: Kind; label: string; i
         body: JSON.stringify({ kind, url: url.trim() || undefined, apiKey: apiKey.trim() || undefined }),
       }),
     onMutate: () => {
-      setError(null);
-      setTested(null);
+      save.reset();
     },
-    onSuccess: (r) => setTested(r.version),
-    onError: (e) => setError((e as Error).message),
   });
 
   return (
@@ -74,8 +71,8 @@ function ArrKindCard({ kind, label, icon: Icon }: { kind: Kind; label: string; i
         </CardTitle>
         <CardDescription>
           {kind === "radarr"
-            ? "Request missing collection movies straight from MetaMagic."
-            : "Request missing shows/seasons (used by show automations)."}
+            ? "Request the movies a collection is missing, straight from MetaMagic"
+            : "Request the seasons a show is missing, straight from MetaMagic"}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -94,7 +91,7 @@ function ArrKindCard({ kind, label, icon: Icon }: { kind: Kind; label: string; i
             <Input
               id={`${kind}-key`}
               type="password"
-              placeholder={configured ? "•••••••• (saved)" : "Settings → General in " + label}
+              placeholder={configured ? "•••••••• (saved)" : `In ${label}: Settings, General`}
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
             />
@@ -104,8 +101,10 @@ function ArrKindCard({ kind, label, icon: Icon }: { kind: Kind; label: string; i
         {configured && options && (
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label>Root folder</Label>
+              <Label htmlFor={`${kind}-root`}>Root folder</Label>
               <NativeSelect
+                id={`${kind}-root`}
+                className="w-full"
                 value={cfg?.rootFolder ?? ""}
                 onChange={(e) => save.mutate({ rootFolder: e.target.value })}
               >
@@ -120,8 +119,10 @@ function ArrKindCard({ kind, label, icon: Icon }: { kind: Kind; label: string; i
               </NativeSelect>
             </div>
             <div className="space-y-1.5">
-              <Label>Quality profile</Label>
+              <Label htmlFor={`${kind}-profile`}>Quality profile</Label>
               <NativeSelect
+                id={`${kind}-profile`}
+                className="w-full"
                 value={cfg?.qualityProfileId ?? ""}
                 onChange={(e) => save.mutate({ qualityProfileId: Number(e.target.value) })}
               >
@@ -138,23 +139,19 @@ function ArrKindCard({ kind, label, icon: Icon }: { kind: Kind; label: string; i
           </div>
         )}
 
-        {configured && (!cfg?.rootFolder || !cfg?.qualityProfileId) && (
+        {options && (!cfg?.rootFolder || !cfg?.qualityProfileId) && (
           <p className="text-xs text-warning">
-            Pick a root folder and quality profile so requests know where to send downloads.
+            Pick a root folder and a quality profile, so requests know where downloads go.
           </p>
         )}
-        {error && (
-          <p className="flex items-center gap-2 text-sm text-destructive">
-            <XCircle className="h-4 w-4 shrink-0" /> {error}
-          </p>
-        )}
-        {tested && !error && (
+        <ErrorNote error={save.error ?? test.error ?? optionsError} />
+        {test.data && (
           <p className="flex items-center gap-2 text-sm text-success">
-            <CheckCircle2 className="h-4 w-4" /> Connected — {label} v{tested}.
+            <CheckCircle2 className="h-4 w-4 shrink-0" /> Connected to {label} v{test.data.version}
           </p>
         )}
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button
             loading={save.isPending && save.variables?.url !== undefined}
             disabled={!url.trim() || (!apiKey.trim() && !configured)}
@@ -212,15 +209,17 @@ function AutoRequestCard() {
       <CardHeader>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <CardTitle>Auto-request missing movies</CardTitle>
+            <CardTitle>Request missing movies by itself</CardTitle>
             <CardDescription className="mt-1 max-w-2xl">
-              When on, MetaMagic asks Radarr to add &amp; search for released movies missing from your
-              collections (each requested once, a few dozen per day). Explicit per-movie requests
-              always work regardless.
+              MetaMagic asks Radarr for the released movies your collections are missing, each one
+              once and a few dozen a day at most. Requesting one yourself always works.
             </CardDescription>
           </div>
           <Button
+            size="sm"
             variant={auto.enabled ? "default" : "outline"}
+            aria-pressed={auto.enabled}
+            aria-label="Request missing movies by itself"
             loading={save.isPending && save.variables?.enabled === false}
             disabled={!radarrReady}
             onClick={() => (auto.enabled ? save.mutate({ enabled: false }) : setAckOpen(true))}
@@ -228,34 +227,24 @@ function AutoRequestCard() {
             {auto.enabled ? "On" : "Off"}
           </Button>
         </div>
-      </CardHeader>
-      {!radarrReady && (
-        <CardContent>
-          <p className="text-xs text-warning">
-            Connect Radarr and pick a root folder + quality profile above first.
+        {data && !radarrReady && (
+          <p className="pt-1 text-xs text-warning">
+            Connect Radarr above and pick its root folder and quality profile first.
           </p>
-        </CardContent>
-      )}
+        )}
+        {!ackOpen && <ErrorNote error={save.error} className="pt-1" />}
+      </CardHeader>
 
-      <Dialog open={ackOpen} onClose={() => setAckOpen(false)} title="Turn on auto-requests?">
+      <Dialog open={ackOpen} onClose={() => setAckOpen(false)} title="Request missing movies by itself?">
         <div className="space-y-4">
-          <div className="flex gap-2.5 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
-            <p className="text-foreground/90">
-              MetaMagic will automatically add and search for every released movie missing from your
-              collections. Depending on your Radarr settings this can be a <strong>lot</strong> of
-              downloads. It&apos;s capped and deduped, but make sure that&apos;s what you want.
-            </p>
-          </div>
-          <label className="flex cursor-pointer items-start gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={ack}
-              onChange={(e) => setAck(e.target.checked)}
-              className="mt-0.5 h-4 w-4 accent-[hsl(var(--primary))]"
-            />
-            <span>I understand this will automatically request downloads in Radarr.</span>
-          </label>
+          <p className="text-sm text-muted-foreground">
+            MetaMagic will add every released movie your collections are missing to Radarr and search
+            for it. Depending on your Radarr settings that can be a lot of downloads.
+          </p>
+          <Check checked={ack} onChange={setAck}>
+            I understand this starts downloads in Radarr by itself
+          </Check>
+          <ErrorNote error={save.error} />
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setAckOpen(false)}>
               Cancel

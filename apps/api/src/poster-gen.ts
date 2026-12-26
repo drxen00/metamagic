@@ -88,7 +88,7 @@ function overlaySvg(title: string, accent: string): Buffer {
 }
 
 export interface PosterOptions {
-  /** Accent bar color; defaults to the MetaMagic purple. */
+  /** Accent bar color; defaults to the MetaMagic gold. */
   accent?: string;
 }
 
@@ -98,7 +98,7 @@ export async function generatePoster(
   title: string,
   options: PosterOptions = {},
 ): Promise<Buffer> {
-  const accent = options.accent?.trim() || "#5b36e0";
+  const accent = options.accent?.trim() || "#f5c032";
   const base = sharp(source)
     .resize(W, H, { fit: "cover", position: "attention" })
     .modulate({ brightness: 0.92 });

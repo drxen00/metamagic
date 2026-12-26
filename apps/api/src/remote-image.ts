@@ -1,10 +1,10 @@
+import { CURRENT_VERSION } from "@metamagic/shared/changelog";
 import { mediuxFetch, mediuxGet } from "./mediux-api.js";
 import { replaceMediuxLink } from "./db.js";
 import { PlexError } from "./plex.js";
 
-const BROWSER_HEADERS = {
-  "User-Agent":
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
+const HEADERS = {
+  "User-Agent": `MetaMagic/${CURRENT_VERSION}`,
   Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
 };
 
@@ -40,7 +40,7 @@ async function fetchWithRetry(url: string, maxWaitMs?: number): Promise<Response
     try {
       if (isMediux) return await mediuxFetch(url, { timeoutMs: FETCH_TIMEOUT_MS, maxWaitMs });
       return await fetch(url, {
-        headers: BROWSER_HEADERS,
+        headers: HEADERS,
         redirect: "follow",
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
@@ -54,7 +54,7 @@ async function fetchWithRetry(url: string, maxWaitMs?: number): Promise<Response
   const host = new URL(url).hostname;
   const detail = lastError instanceof Error ? lastError.message : String(lastError);
   throw new PlexError(
-    `Could not download the image from ${host} (${detail}). This is a network problem reaching ${host} from the MetaMagic container, not a MetaMagic bug — check the container's internet/DNS.`,
+    `Could not download the image from ${host} (${detail}). This is a network problem reaching ${host} from the MetaMagic container. Check the container's internet/DNS.`,
     502,
   );
 }
@@ -74,7 +74,7 @@ export async function fetchRemoteImage(
   const contentType = res.headers.get("content-type")?.split(";")[0].trim() ?? "";
   if (!contentType.startsWith("image/")) {
     throw new PlexError(
-      `That link returned ${contentType || "unknown content"}, not an image. Paste a direct image link (for ThePosterDB, the poster page link works — it's converted automatically).`,
+      `That link returned ${contentType || "unknown content"}, not an image. Paste a direct image link (for ThePosterDB, the poster page link works too).`,
       400,
     );
   }

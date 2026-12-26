@@ -1,13 +1,16 @@
 "use client";
 
 import * as React from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Loader2, XCircle } from "lucide-react";
-import type { JobStatus, MediuxMatch } from "@metamagic/shared";
+import type { MediuxMatch } from "@metamagic/shared";
 import { api } from "@/lib/api";
+import { useJob } from "@/lib/use-job";
 import { imageUrl } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ErrorNote } from "@/components/ui/error-note";
+import { Transcript } from "@/components/rules/job-log";
 
 /** Paste YAML (or take a picked set's) → preview → apply, with a live job transcript. */
 export function MediuxImportPanel({
@@ -73,12 +76,7 @@ export function MediuxImportPanel({
     onError: (e) => setError((e as Error).message),
   });
 
-  const { data: job } = useQuery({
-    queryKey: ["job", jobId],
-    queryFn: () => api<JobStatus<MediuxMatch>>(`/api/jobs/${jobId}`),
-    enabled: !!jobId,
-    refetchInterval: (query) => (query.state.data?.status === "running" ? 1200 : false),
-  });
+  const job = useJob<MediuxMatch>(jobId);
 
   const jobRunning = job?.status === "running";
   const jobFinished = job?.status === "done" || job?.status === "error";
@@ -113,16 +111,6 @@ export function MediuxImportPanel({
     ) &&
     previewResults.some((r) => r.episodeCount > 0);
 
-  const logRef = React.useRef<HTMLDivElement>(null);
-  const logLength = job?.log?.length ?? 0;
-  React.useEffect(() => {
-    const el = logRef.current;
-    if (!el) return;
-    // Follow the tail unless the user scrolled up to inspect earlier lines
-    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-    if (nearBottom) el.scrollTop = el.scrollHeight;
-  }, [logLength]);
-
   return (
     <div className="space-y-4">
       {yaml === undefined && (
@@ -137,23 +125,19 @@ export function MediuxImportPanel({
           rows={rows}
           placeholder={
             slot === "episodes"
-              ? "Paste a MediUX set whose episode title cards you want — only the cards are used"
+              ? "Paste a MediUX set whose episode title cards you want. Only the cards are used"
               : "metadata:\n  \"603692\":\n    url_poster: https://img.mediux.io/assets/…"
           }
           className="w-full rounded-md border border-input bg-background/50 px-3 py-2 font-mono text-xs leading-relaxed placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
       )}
       {cardsOnlyInPostersBox && (
-        <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-          This set only has episode title cards. Paste it into the <strong>Episode title cards</strong>{" "}
-          box instead, so you can still track a separate set for the show &amp; season posters.
+        <p className="text-sm text-warning">
+          This set only has episode title cards. Paste it into the Episode title cards box instead,
+          so you can still track another set for the show and season posters.
         </p>
       )}
-      {error && (
-        <p className="flex items-center gap-2 text-sm text-destructive">
-          <XCircle className="h-4 w-4 shrink-0" /> {error}
-        </p>
-      )}
+      <ErrorNote error={error} />
       {results && (mode === "preview" || job) && (
         <div className="space-y-2 rounded-md border border-border bg-secondary/30 p-3">
           <p className="flex items-center gap-2 text-sm font-medium">
@@ -175,27 +159,7 @@ export function MediuxImportPanel({
             )}
           </p>
 
-          {mode === "apply" && job && job.log.length > 0 && (
-            <div
-              ref={logRef}
-              className="max-h-44 overflow-y-auto rounded-md bg-background/60 p-2 font-mono text-xs leading-relaxed"
-            >
-              {job.log.map((line, i) => (
-                <p
-                  key={i}
-                  className={
-                    line.startsWith("✗")
-                      ? "text-destructive"
-                      : line.startsWith("✓")
-                        ? "text-success"
-                        : "text-muted-foreground"
-                  }
-                >
-                  {line}
-                </p>
-              ))}
-            </div>
-          )}
+          {mode === "apply" && job && <Transcript log={job.log} live className="max-h-44" />}
 
           <div className="max-h-56 space-y-1 overflow-y-auto pr-1">
             {results.map((r) => (
@@ -255,11 +219,10 @@ export function MediuxImportPanel({
         </div>
       )}
       {yaml === undefined && !isShowScope && (
-      <p className="rounded-2xl border border-border/60 bg-secondary/30 px-3 py-2 text-xs text-muted-foreground">
-        <strong className="font-medium text-foreground/80">Collection posters:</strong> MediUX set
-        YAML almost never includes the collection’s own poster — only the movies’. To get it too,
-        open the collection, hit Change poster, and pick the set from the MediUX tab.
-      </p>
+        <p className="text-xs text-muted-foreground">
+          A set’s YAML almost never has the collection’s own poster, only the movies’. To get that
+          too, open the collection, choose Change poster and pick the set from the MediUX tab.
+        </p>
       )}
       <div className="flex gap-2">
         <Button

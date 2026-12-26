@@ -13,6 +13,23 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.44.0",
+    title: "Runs itself",
+    date: "2026-12-26",
+    added: [
+      "Overlays keep themselves up to date. New titles get your badges within minutes, and a poster is redrawn when its badge changes. Turn it on when you apply an overlay.",
+      "Collections that follow a list. Paste a link to a public MDBList list, no key needed, or a TMDb list. With a free MDBList key you can also search lists, and use the IMDb, Trakt and Letterboxd ones you added to your MDBList account.",
+      "Smart collections: choose a genre, years, rating, quality or unwatched, and Plex keeps the collection filled.",
+      "Settings uses the whole width on a big screen, and the dashboard counts every automation you have on.",
+    ],
+    fixed: [
+      "Scanning a big library for the first time takes about half as long. Automatic runs and the dashboard are quicker too.",
+      "When TMDb asks for a pause, MetaMagic waits and carries on instead of skipping films.",
+      "Clearer error messages, with a way to try again on every page.",
+      "Restore originals works even when a saved poster is missing, if Plex still has it.",
+    ],
+  },
+  {
     version: "0.43.0",
     title: "Title cards, one by one",
     date: "2026-12-26",

@@ -30,20 +30,29 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
   loading?: boolean;
 }
 
+/** The look of a button, for a link that should have it: a button inside a link isn't valid. */
+export function buttonClass({
+  variant = "default",
+  size = "md",
+  className,
+}: Pick<ButtonProps, "variant" | "size" | "className"> = {}): string {
+  return cn(
+    "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full font-medium",
+    // Press sinks fast; release springs back.
+    "transition-[background-color,border-color,color,box-shadow,filter,transform] duration-300 ease-[var(--spring)]",
+    "active:scale-[0.97] active:duration-75 active:ease-out disabled:pointer-events-none disabled:opacity-50",
+    variants[variant],
+    sizes[size],
+    className,
+  );
+}
+
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant = "default", size = "md", loading, disabled, children, ...props }, ref) => (
+  ({ className, variant, size, loading, disabled, children, ...props }, ref) => (
     <button
       ref={ref}
       disabled={disabled || loading}
-      className={cn(
-        "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full font-medium",
-        // Press sinks fast; release springs back.
-        "transition-[background-color,border-color,color,box-shadow,filter,transform] duration-300 ease-[var(--spring)]",
-        "active:scale-[0.97] active:duration-75 active:ease-out disabled:pointer-events-none disabled:opacity-50",
-        variants[variant],
-        sizes[size],
-        className,
-      )}
+      className={buttonClass({ variant, size, className })}
       {...props}
     >
       {loading && <Loader2 className="h-4 w-4 animate-spin" />}

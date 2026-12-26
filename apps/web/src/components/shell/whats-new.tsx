@@ -45,16 +45,11 @@ export function WhatsNew() {
   if (!entries || entries.length === 0) return null;
 
   return (
-    <Dialog open onClose={dismiss} title="" className="max-w-lg">
+    <Dialog open onClose={dismiss} title="What’s new" className="max-w-lg">
       <div className="space-y-5">
-        <div>
-          <div>
-            <h2 className="text-lg font-medium">What&apos;s new</h2>
-            <p className="mt-1 font-mono text-xs text-muted-foreground">
-              MetaMagic {CURRENT_VERSION} · thanks for updating
-            </p>
-          </div>
-        </div>
+        <p className="-mt-3 text-xs text-muted-foreground">
+          MetaMagic <span className="font-mono">{CURRENT_VERSION}</span> · thanks for updating
+        </p>
 
         <div className="max-h-[60vh] space-y-6 overflow-y-auto pr-1">
           {entries.map((entry) => (

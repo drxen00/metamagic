@@ -23,8 +23,8 @@ These are done and are our differentiators — keep them sharp:
       "feels instant" goal, so this is a nice-to-have.
 - [ ] **Character-based auto-collections** — build collections around a character
       (e.g. every Batman film) via TMDb keywords. Explicitly parked for now.
-- [ ] **Dynamic collections** — user-defined smart/dynamic collection rules beyond
-      franchise/studio (an early idea we didn't pursue).
+- [x] **Smart collections** — by genre, years, rating, quality or unwatched, kept
+      filled by Plex.
 - [x] **Mediux set picker** — browse and apply sets from the poster picker, through
       Mediux's public API.
 
@@ -35,12 +35,12 @@ Today we have franchise, studio, and TMDb-keyword. Kometa also builds from many
 list/chart sources. Highest-impact to add:
 
 - [x] **Chart collections** — TMDb trending, popular and top rated.
-- [ ] **More charts** — IMDb Top 250, Letterboxd.
+- [x] **Lists** — MDBList and TMDb by link; IMDb, Letterboxd and Trakt through an
+      MDBList account.
 - [ ] **Streaming-service collections** — Netflix, Disney+, Max, Prime, Apple TV+, etc.
 - [ ] **"Based on…"** — based on a book / true story / comic / video game.
 - [ ] **Shared-universe collections** — MCU, DCEU, Wizarding World, MonsterVerse…
-- [ ] Other list sources as demand appears: MDBList, Tautulli "most-watched",
-      Trakt (note: Kometa itself dropped Trakt over API churn), anime lists
+- [ ] Other list sources as demand appears: Tautulli "most-watched", anime lists
       (AniList / MAL / Simkl) if we want anime coverage.
 
 ### B. Pre-made "category" collection sets
@@ -48,7 +48,8 @@ One-click category collections, same engine as studio collections:
 
 - [x] **Actor** — lead-role actor collections (TMDb billing order), with portrait posters
       and library-scan suggestions (actors who lead the most of your films)
-- [ ] **Genre**, **Decade/Year**, **Director**, **Writer**
+- [ ] One click for the whole set: every **genre**, **decade**, **director**, **writer**
+      (one at a time already works, as a smart collection)
 - [ ] **Country / region**, **Resolution**, **Audio/Subtitle language**
 - [x] **Seasonal** (holidays) collections
 
@@ -82,10 +83,12 @@ assets (no lifting Kometa's trademarked logo PNGs). Asset strategy:
 
 ### D. Auto-badge overlay layer
 Our overlay tool is a custom drag-to-place builder. Kometa auto-applies a catalog
-of badges library-wide. Add a rule-driven auto-badge layer on top of the existing
-overlay renderer:
+of badges library-wide.
 
-- [ ] Resolution / 4K, HDR / Dolby Vision, audio codec, video format
+- [x] Overlays keep themselves up to date for new and changed titles
+- [x] Resolution / 4K, HDR / Dolby Vision, audio codec
+
+- [ ] Video format
 - [ ] Ratings badges (IMDb / Rotten Tomatoes / Metacritic — needs OMDb/MDBList)
 - [x] Streaming service (real logo, auto-detected per title)
 - [ ] Network, runtime, airing status
@@ -102,14 +105,17 @@ overlay renderer:
 ### G. Smaller gaps
 - [ ] Multi-source **ratings** ingestion (OMDb / MDBList API keys).
 - [ ] **Music library** support (artist/album/track metadata).
-- [ ] Collection **sort / mode / pin-to-home** controls.
+- [x] Collection **sort / mode / pin-to-home** controls.
 - [ ] Local **asset-folder** support (pull artwork from a mounted folder).
 - [ ] More **notification targets** — Notifiarr, ntfy, Gotify, generic webhooks
       (currently Discord-only).
 
 ## Suggested next targets (best value-to-effort)
 
-1. Chart / streaming-service collection builders (A) — reuses TMDb discovery.
-2. Category collection sets (B) — genre / decade / director.
-3. Award collections (C).
-4. Auto-badge overlay layer (D) — the overlay renderer already exists.
+1. More badges (D): IMDb, Rotten Tomatoes and Metacritic scores, airing status, runtime.
+2. Webhooks from Radarr and Sonarr, to react the moment something is imported.
+3. Follow favourite Mediux creators, so new titles get their set by themselves.
+4. Back up and restore settings and artwork.
+5. More notification targets (G).
+6. Jellyfin and Emby: the most requested feature across every tool in this space, and
+   the biggest job, because nearly every screen talks to Plex directly.

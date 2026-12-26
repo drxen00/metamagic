@@ -1,52 +1,50 @@
 import type {
+  LibraryType,
   Rule,
   RuleChange,
+  RuleDiff,
   RuleEvaluation,
   RuleRun,
   RuleSource,
 } from "@metamagic/shared";
 import type { PlexClient } from "./plex.js";
 import { PlexError } from "./plex.js";
-import { indexByIds, applyMediux, type ProgressReporter } from "./mediux.js";
+import {
+  applyMediux,
+  copyIn,
+  indexByIds,
+  type LibraryIndex,
+  type ProgressReporter,
+} from "./mediux.js";
+import { readList, type ListTitle } from "./lists.js";
 import { discoverByKeyword, getTmdbCollectionParts } from "./tmdb.js";
 import {
+  deleteRun,
+  listPendingRuns,
   recordRuleOutcome,
   recordRun,
   setRuleCollectionKey,
 } from "./db.js";
+import { count } from "./count.js";
 import { notifyRuleRun } from "./notify.js";
 
-/** A title the rule's source says belongs in the collection. */
-interface SourceTitle {
-  tmdbId: string;
-  title: string;
-  year?: number;
-  posterUrl?: string;
-}
-
-async function resolveSource(source: RuleSource): Promise<SourceTitle[]> {
-  if (source.kind === "tmdb-collection") {
-    const collection = await getTmdbCollectionParts(source.tmdbCollectionId);
-    if (!collection) {
-      throw new PlexError(`TMDb collection ${source.tmdbCollectionId} could not be loaded.`, 502);
-    }
-    return collection.parts.map((p) => ({
-      tmdbId: p.tmdbId,
-      title: p.title,
-      year: p.year,
-      posterUrl: p.posterUrl,
-    }));
+/** The titles a rule's source says belong in the collection. */
+async function resolveSource(source: RuleSource, type: LibraryType): Promise<ListTitle[]> {
+  if (source.kind === "list") return readList(source.listId, type);
+  // Franchises and keywords only cover movies.
+  if (type !== "movie") return [];
+  if (source.kind === "tmdb-keyword") {
+    return (await discoverByKeyword(source.keywordId)).map((r) => ({ ...r, type }));
   }
-  const results = await discoverByKeyword(source.keywordId);
-  return results.map((r) => ({
-    tmdbId: r.tmdbId,
-    title: r.title,
-    year: r.year,
-    posterUrl: r.posterUrl,
-  }));
+  const collection = await getTmdbCollectionParts(source.tmdbCollectionId);
+  if (!collection) {
+    throw new PlexError(`TMDb collection ${source.tmdbCollectionId} could not be loaded.`, 502);
+  }
+  return collection.parts.map((p) => ({ ...p, type }));
 }
 
 export function describeSource(source: RuleSource): string {
+  if (source.kind === "list") return `list “${source.listName}”`;
   return source.kind === "tmdb-collection"
     ? `TMDb collection “${source.tmdbCollectionName}”`
     : `TMDb keyword “${source.keywordName}”`;
@@ -55,6 +53,44 @@ export function describeSource(source: RuleSource): string {
 export interface EvaluateOptions {
   dryRun: boolean;
   report?: ProgressReporter<RuleChange>;
+  /** A library scan to use instead of a fresh one. */
+  index?: LibraryIndex;
+}
+
+const sameTitle = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/**
+ * The collection a rule fills: the one it used before, or else one that already
+ * has the rule's title. Undefined when it has yet to be made.
+ */
+async function ruleCollection(
+  client: PlexClient,
+  rule: Rule,
+): Promise<{ ratingKey: string; children: RuleChange[] } | undefined> {
+  const known = rule.collectionRatingKey;
+  if (known) {
+    try {
+      const children = await client.collectionChildren(known);
+      // An empty answer can also mean that it's gone; item() tells the two apart.
+      if (children.length === 0) await client.item(known);
+      return { ratingKey: known, children };
+    } catch (err) {
+      // Only "not found" means it was deleted. A timeout must not make a second one.
+      if (!(err instanceof PlexError && err.status === 404)) throw err;
+    }
+  }
+  const match = (await client.collections(rule.sectionId)).find((c) =>
+    sameTitle(c.title, rule.collectionTitle),
+  );
+  if (!match) return undefined;
+  if (match.smart) {
+    throw new PlexError(
+      `“${match.title}” is a smart collection, which Plex fills by itself. Use another name.`,
+      400,
+    );
+  }
+  setRuleCollectionKey(rule.id, match.ratingKey);
+  return { ratingKey: match.ratingKey, children: await client.collectionChildren(match.ratingKey) };
 }
 
 /**
@@ -67,70 +103,67 @@ export interface EvaluateOptions {
 export async function evaluateRule(
   client: PlexClient,
   rule: Rule,
-  { dryRun, report }: EvaluateOptions,
-): Promise<RuleEvaluation> {
+  { dryRun, report, index }: EvaluateOptions,
+): Promise<RuleEvaluation & RuleDiff> {
   const log = (line: string) => report?.log(line);
-  report?.setCurrent(`Resolving ${describeSource(rule.source)}…`);
+  const section = (await client.sections()).find((s) => s.id === rule.sectionId);
+  if (!section) throw new PlexError("The rule's library is no longer in Plex. Pick another one.", 404);
 
-  const sourceTitles = await resolveSource(rule.source);
-  log(`• ${describeSource(rule.source)} lists ${sourceTitles.length} title(s)`);
+  report?.setCurrent(`Reading the ${describeSource(rule.source)}…`);
+  const sourceTitles = await resolveSource(rule.source, section.type);
+  log(`• ${describeSource(rule.source)} has ${count(sourceTitles.length, section.type)}`);
 
-  report?.setCurrent("Scanning your libraries…");
-  const index = await indexByIds(client);
+  report?.setCurrent(`Scanning ${section.title}…`);
+  const library = index ?? (await indexByIds(client, rule.sectionId));
 
   // Which of the source's titles do we actually own?
   const owned = new Map<string, RuleChange>();
-  const missingFromLibrary: SourceTitle[] = [];
+  const missingFromLibrary: ListTitle[] = [];
   for (const t of sourceTitles) {
-    const hit = index.get(`tmdb:${t.tmdbId}`);
-    if (hit && hit.sectionId === rule.sectionId) {
+    const hit = copyIn(library, rule.sectionId, section.type, t.tmdbId, t.tvdbId);
+    if (!hit) {
+      missingFromLibrary.push(t);
+    } else if (!owned.has(hit.ratingKey)) {
       owned.set(hit.ratingKey, {
         ratingKey: hit.ratingKey,
         title: hit.title,
         year: t.year,
         thumb: hit.thumb,
       });
-    } else if (!hit) {
-      missingFromLibrary.push(t);
     }
   }
-  log(`• ${owned.size} in your library, ${missingFromLibrary.length} not downloaded`);
+  log(`• ${owned.size} in ${section.title}, ${missingFromLibrary.length} not in it`);
 
   // Current collection membership (may not exist yet)
-  let collectionRatingKey = rule.collectionRatingKey;
-  let existing: RuleChange[] = [];
-  if (collectionRatingKey) {
-    try {
-      const children = await client.collectionChildren(collectionRatingKey);
-      existing = children.map((c) => ({
-        ratingKey: c.ratingKey,
-        title: c.title,
-        year: c.year,
-        thumb: c.thumb,
-      }));
-    } catch {
-      // Collection was deleted in Plex — treat as missing and recreate below.
-      log(`• collection no longer exists in Plex, it will be recreated`);
-      collectionRatingKey = undefined;
-    }
-  }
+  const collection = await ruleCollection(client, rule);
+  const existing: RuleChange[] = (collection?.children ?? []).map((c) => ({
+    ratingKey: c.ratingKey,
+    title: c.title,
+    year: c.year,
+    thumb: c.thumb,
+  }));
   const existingKeys = new Set(existing.map((e) => e.ratingKey));
 
   const toAdd = rule.addMatching
     ? [...owned.values()].filter((o) => !existingKeys.has(o.ratingKey))
     : [];
-  const toRemove = rule.removeStrays
-    ? existing.filter((e) => !owned.has(e.ratingKey))
-    : [];
+  // A source that comes back empty is far likelier broken than truly empty.
+  const toRemove =
+    rule.removeStrays && sourceTitles.length > 0
+      ? existing.filter((e) => !owned.has(e.ratingKey))
+      : [];
+  const order = rule.keepOrder ? [...owned.keys()] : undefined;
 
+  if (sourceTitles.length === 0) log("• nothing is taken out while the source is empty");
   log(`• ${toAdd.length} to add, ${toRemove.length} to remove`);
 
-  const evaluation: RuleEvaluation = {
+  const evaluation: RuleEvaluation & RuleDiff = {
     ruleId: rule.id,
     ruleName: rule.name,
     collectionTitle: rule.collectionTitle,
     toAdd,
     toRemove,
+    order,
     missingFromLibrary: missingFromLibrary.map((m) => ({
       tmdbId: m.tmdbId,
       title: m.title,
@@ -140,12 +173,17 @@ export async function evaluateRule(
     applied: false,
   };
 
-  if (dryRun || (toAdd.length === 0 && toRemove.length === 0)) {
-    if (dryRun) log("• preview only — nothing was changed");
+  if (dryRun) {
+    log("• nothing changed yet");
+    return evaluation;
+  }
+  if (toAdd.length === 0 && toRemove.length === 0) {
+    // The same titles can still have swapped places on the list.
+    if (order && collection) await client.setCollectionOrder(collection.ratingKey, order);
     return evaluation;
   }
 
-  await applyChanges(client, rule, collectionRatingKey, toAdd, toRemove, report);
+  await applyChanges(client, rule, { toAdd, toRemove, order }, report);
   evaluation.applied = true;
   return evaluation;
 }
@@ -154,13 +192,11 @@ export async function evaluateRule(
 export async function applyChanges(
   client: PlexClient,
   rule: Rule,
-  collectionRatingKey: string | undefined,
-  toAdd: RuleChange[],
-  toRemove: RuleChange[],
+  { toAdd, toRemove, order }: RuleDiff,
   report?: ProgressReporter<RuleChange>,
 ): Promise<void> {
   const log = (line: string) => report?.log(line);
-  let key = collectionRatingKey;
+  let key = (await ruleCollection(client, rule))?.ratingKey;
 
   if (!key) {
     if (toAdd.length === 0) return;
@@ -176,10 +212,10 @@ export async function applyChanges(
     );
     key = created.ratingKey;
     setRuleCollectionKey(rule.id, key);
-    log(`✓ created collection “${rule.collectionTitle}” with ${toAdd.length} item(s)`);
+    log(`✓ created collection “${rule.collectionTitle}” with ${count(toAdd.length, "item")}`);
     for (const a of toAdd) report?.push(a);
   } else if (toAdd.length > 0) {
-    report?.setCurrent(`Adding ${toAdd.length} item(s) to “${rule.collectionTitle}”…`);
+    report?.setCurrent(`Adding ${count(toAdd.length, "item")} to “${rule.collectionTitle}”…`);
     await client.addToCollection(
       key,
       toAdd.map((a) => a.ratingKey),
@@ -200,6 +236,11 @@ export async function applyChanges(
     }
   }
 
+  if (order) {
+    report?.setCurrent("Putting them in the list's order…");
+    await client.setCollectionOrder(key, order);
+  }
+
   // Re-apply the rule's MediUX set so new arrivals get their artwork too.
   if (rule.mediuxYaml && toAdd.length > 0) {
     report?.setCurrent("Re-applying MediUX artwork…");
@@ -216,12 +257,23 @@ export async function applyChanges(
   }
 }
 
+/** Runs in progress. A second click joins the first run instead of doubling its work. */
+const running = new Map<number, Promise<RuleRun>>();
+
 /** Run a rule end to end, recording history and notifying. */
-export async function runRule(
+export function runRule(...args: Parameters<typeof runRuleOnce>): Promise<RuleRun> {
+  const { id } = args[1];
+  const run = running.get(id) ?? runRuleOnce(...args).finally(() => running.delete(id));
+  running.set(id, run);
+  return run;
+}
+
+async function runRuleOnce(
   client: PlexClient,
   rule: Rule,
   trigger: "manual" | "schedule",
   report?: ProgressReporter<RuleChange>,
+  index?: LibraryIndex,
 ): Promise<RuleRun> {
   const startedAt = Date.now();
   const lines: string[] = [];
@@ -239,9 +291,21 @@ export async function runRule(
     const evaluation = await evaluateRule(client, rule, {
       dryRun: rule.requireApproval,
       report: capture,
+      index,
     });
 
-    const changed = evaluation.toAdd.length > 0 || evaluation.toRemove.length > 0;
+    const { toAdd, toRemove, order } = evaluation;
+    // Whatever was waiting for an answer is out of date once the rule runs again.
+    const waiting = listPendingRuns(rule.id);
+    const [latest] = waiting;
+    const keys = (d: RuleDiff) => [d.toAdd, d.toRemove].map((l) => l.map((c) => c.ratingKey));
+    const sameAsk =
+      rule.requireApproval &&
+      latest?.pending &&
+      JSON.stringify(keys(latest.pending)) === JSON.stringify(keys(evaluation));
+    for (const old of waiting) if (!(sameAsk && old === latest)) deleteRun(old.id);
+
+    const changed = toAdd.length > 0 || toRemove.length > 0;
     if (!changed) {
       recordRuleOutcome(rule.id, "No changes");
       return recordRun({
@@ -257,35 +321,34 @@ export async function runRule(
     }
 
     if (rule.requireApproval) {
-      capture.log("• waiting for your approval — nothing applied yet");
-      recordRuleOutcome(rule.id, `${evaluation.toAdd.length} change(s) awaiting approval`);
+      capture.log("• waiting for your approval in Activity");
+      recordRuleOutcome(rule.id, `${count(toAdd.length + toRemove.length, "change")} awaiting approval`);
+      // Asking the same thing again every day would only be noise.
+      if (sameAsk) return latest;
       const run = recordRun({
         ruleId: rule.id,
         ruleName: rule.name,
         startedAt,
         status: "pending",
         trigger,
-        addedCount: evaluation.toAdd.length,
-        removedCount: evaluation.toRemove.length,
+        addedCount: toAdd.length,
+        removedCount: toRemove.length,
         log: lines,
-        pending: { toAdd: evaluation.toAdd, toRemove: evaluation.toRemove },
+        pending: { toAdd, toRemove, order },
       });
       await notifyRuleRun(run, rule);
       return run;
     }
 
-    recordRuleOutcome(
-      rule.id,
-      `Added ${evaluation.toAdd.length}, removed ${evaluation.toRemove.length}`,
-    );
+    recordRuleOutcome(rule.id, `Added ${toAdd.length}, removed ${toRemove.length}`);
     const run = recordRun({
       ruleId: rule.id,
       ruleName: rule.name,
       startedAt,
       status: "applied",
       trigger,
-      addedCount: evaluation.toAdd.length,
-      removedCount: evaluation.toRemove.length,
+      addedCount: toAdd.length,
+      removedCount: toRemove.length,
       log: lines,
     });
     await notifyRuleRun(run, rule);

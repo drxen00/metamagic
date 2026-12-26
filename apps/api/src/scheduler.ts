@@ -2,9 +2,11 @@ import type { FastifyBaseLogger } from "fastify";
 import type { Rule } from "@metamagic/shared";
 import { getAppSetting, listRules } from "./db.js";
 import { plexClient } from "./client-store.js";
+import { indexByIds } from "./mediux.js";
 import { runRule } from "./rules.js";
 import { runMediuxAutoSync } from "./mediux-sync.js";
 import { runAutoRequest, runPresetAutomations } from "./automations.js";
+import { runAutoOverlays } from "./overlays.js";
 import { runWatcherTick } from "./watcher.js";
 import { restoreStampedCollectionLogos } from "./collection-logo.js";
 
@@ -26,7 +28,8 @@ function isDue(rule: Rule, now: number): boolean {
   if (!rule.enabled || rule.schedule === "manual") return false;
   const interval = INTERVALS[rule.schedule];
   if (!interval) return false;
-  return !rule.lastRunAt || now - rule.lastRunAt >= interval;
+  // Half a tick early, or an hourly rule would run every 75 minutes.
+  return !rule.lastRunAt || now - rule.lastRunAt >= interval - TICK_MS / 2;
 }
 
 /** Ticks every 15 minutes and runs whatever is due. */
@@ -37,11 +40,13 @@ export function startScheduler(log: FastifyBaseLogger): void {
     if (!client) return;
 
     const now = Date.now();
-    for (const rule of listRules()) {
-      if (!isDue(rule, now)) continue;
+    // One library scan serves every rule that's due.
+    const due = listRules().filter((rule) => isDue(rule, now));
+    const index = due.length > 1 ? await indexByIds(client).catch(() => undefined) : undefined;
+    for (const rule of due) {
       log.info({ ruleId: rule.id, rule: rule.name }, "running scheduled rule");
       try {
-        const run = await runRule(client, rule, "schedule");
+        const run = await runRule(client, rule, "schedule", undefined, index);
         log.info(
           { ruleId: rule.id, status: run.status, added: run.addedCount, removed: run.removedCount },
           "scheduled rule finished",
@@ -68,6 +73,9 @@ export function startScheduler(log: FastifyBaseLogger): void {
       log.error({ err }, "preset automations threw");
     }
 
+    // Overlays that keep themselves up to date (hourly).
+    await runAutoOverlays(client, log);
+
     // Auto-request missing collection movies from Radarr (daily, opt-in).
     try {
       await runAutoRequest(client, log);
@@ -76,8 +84,14 @@ export function startScheduler(log: FastifyBaseLogger): void {
     }
   };
 
-  // Never let a slow tick overlap the next one — concurrent full-library scans
-  // would pile up connections and starve the API.
+  // Only one loop works at a time. Both can create collections, so together they
+  // could make the same one twice, and full-library scans would pile up.
+  let working: Promise<void> | undefined;
+  const work = (name: string, run: () => Promise<void>) =>
+    (working = run()
+      .catch((err: unknown) => log.error({ err }, `${name} threw`))
+      .finally(() => (working = undefined)));
+
   let ticking = false;
   const runTick = async () => {
     if (ticking) {
@@ -85,28 +99,18 @@ export function startScheduler(log: FastifyBaseLogger): void {
       return;
     }
     ticking = true;
-    try {
-      await tick();
-    } finally {
-      ticking = false;
-    }
+    while (working) await working;
+    await work("scheduler tick", tick);
+    ticking = false;
   };
 
   // Fast change-watcher: reacts to new content within ~a minute so automations
-  // feel instant, instead of waiting for the 15-min/daily tick.
-  let watching = false;
+  // feel instant, instead of waiting for the 15-min/daily tick. If the other
+  // loop is busy, the change is still there to see a minute later.
   const watchTick = async () => {
-    if (automationsPaused() || watching) return;
+    if (automationsPaused() || working) return;
     const client = plexClient();
-    if (!client) return;
-    watching = true;
-    try {
-      await runWatcherTick(client, log);
-    } catch (err) {
-      log.error({ err }, "watcher tick threw");
-    } finally {
-      watching = false;
-    }
+    if (client) await work("watcher tick", () => runWatcherTick(client, log));
   };
 
   // A short delay so the first tick doesn't race container startup, plus up to

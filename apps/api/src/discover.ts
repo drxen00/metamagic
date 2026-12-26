@@ -8,7 +8,7 @@ import type { PlexClient } from "./plex.js";
 import {
   collectionPosterUrl,
   movieDetails,
-  movieTopCast,
+  movieFacts,
   tmdbConfigured,
   tmdbThumbUrl,
   TmdbError,
@@ -16,7 +16,9 @@ import {
   type MovieCompany,
 } from "./tmdb.js";
 import type { ProgressReporter } from "./mediux.js";
+import { mapLimit } from "./map-limit.js";
 import { getStudioAutomation } from "./automations.js";
+import { count } from "./count.js";
 import {
   normTitle,
   ownedMovies,
@@ -25,8 +27,8 @@ import {
   toScanFilm,
 } from "./actor-suggest.js";
 
-/** Movies looked up on TMDb at once (two cached calls each). */
-const CONCURRENCY = 6;
+/** Movies looked up on TMDb at once. */
+const CONCURRENCY = 12;
 /** Fewer owned films than this isn't worth suggesting a studio for. */
 const MIN_STUDIO_FILMS = 2;
 const MAX_STUDIOS = 150;
@@ -106,25 +108,22 @@ export async function scanLibrary(
   const ids = [...owned.keys()];
   let failures = 0;
   let lastError: unknown;
-  for (let i = 0; i < ids.length; i += CONCURRENCY) {
-    const batch = ids.slice(i, i + CONCURRENCY);
-    await Promise.all(
-      batch.map(async (tmdbId) => {
-        const wantCast = kinds.has("actor");
-        const [d, c] = await Promise.allSettled([
-          movieDetails(tmdbId),
-          wantCast ? movieTopCast(tmdbId) : Promise.resolve([]),
-        ]);
-        if (d.status === "fulfilled") details.set(tmdbId, d.value);
-        if (c.status === "fulfilled" && wantCast) casts.set(tmdbId, c.value);
-        if (d.status === "rejected" && (!wantCast || c.status === "rejected")) {
-          failures++;
-          lastError = d.reason;
-        }
-      }),
-    );
-    report?.setCurrent(`Checked ${Math.min(i + CONCURRENCY, ids.length)} of ${ids.length} movies…`);
-  }
+  let checked = 0;
+  await mapLimit(ids, CONCURRENCY, async (tmdbId) => {
+    try {
+      if (kinds.has("actor")) {
+        const { cast, ...facts } = await movieFacts(tmdbId);
+        details.set(tmdbId, facts);
+        casts.set(tmdbId, cast);
+      } else {
+        details.set(tmdbId, await movieDetails(tmdbId));
+      }
+    } catch (err) {
+      failures++;
+      lastError = err;
+    }
+    report?.setCurrent(`Checked ${++checked} of ${ids.length} movies…`);
+  });
   // Every lookup failed (bad key, TMDb down) — say so instead of "nothing found".
   if (ids.length > 0 && failures === ids.length) {
     throw lastError instanceof Error ? lastError : new TmdbError("TMDb lookups failed.", 502);
@@ -235,7 +234,7 @@ export async function scanLibrary(
   );
   if (kinds.has("actor")) report?.log(`• actors & actresses: ${actors.length} leading 2+ of your films`);
   if (kinds.has("studio")) report?.log(`• studios: ${studios.length} with ${MIN_STUDIO_FILMS}+ of your films`);
-  if (failures) report?.log(`· ${failures} movie(s) couldn't be checked on TMDb`);
+  if (failures) report?.log(`· ${count(failures, "movie")} couldn't be checked on TMDb`);
 
   const all = [...(kinds.has("franchise") ? franchises : []), ...actors, ...studios];
   for (const r of all) report?.push(r);

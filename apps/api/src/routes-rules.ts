@@ -5,6 +5,7 @@ import {
   seasonalAutomationSchema,
   automationSettingsSchema,
   autoAddExistingSchema,
+  createCollectionSchema,
   discordSettingsInputSchema,
   franchiseAutoCreateSchema,
   studioAutomationSchema,
@@ -21,6 +22,7 @@ import {
   type DiscordEvents,
   type DiscordSettings,
   type LibraryScanResult,
+  type ListOption,
   type MediuxMatch,
   type MediuxSyncState,
   type MediuxTrackedSets,
@@ -32,7 +34,8 @@ import {
   type UntrackedCollection,
 } from "@metamagic/shared";
 import { plexClient, requirePlex } from "./client-store.js";
-import { getLibraryIndexCached } from "./mediux.js";
+import { getLibraryIndexCached, type LibraryIndex } from "./mediux.js";
+import { findLists } from "./lists.js";
 import { PlexError } from "./plex.js";
 import {
   createRule,
@@ -95,6 +98,7 @@ import {
 } from "./tmdb.js";
 import { startJob, getJob } from "./jobs.js";
 import { getDiscordEvents, notifyMediuxSweep, sendTestNotification, type MediuxSweepChange } from "./notify.js";
+import { count } from "./count.js";
 import { automationsPaused } from "./scheduler.js";
 
 /** Public view of a watch — the stored YAML/fingerprint stay server-side. */
@@ -129,9 +133,14 @@ export function registerRuleRoutes(app: FastifyInstance): void {
 
   app.put<{ Params: { id: string } }>("/api/rules/:id", async (req, reply) => {
     const input = ruleInputSchema.parse(req.body);
-    const rule = updateRule(Number(req.params.id), input);
-    if (!rule) return reply.status(404).send({ error: "Rule not found" });
-    return rule;
+    const old = getRule(Number(req.params.id));
+    if (!old) return reply.status(404).send({ error: "Rule not found" });
+    // Pointed at another library or collection: let go of the one it used so far.
+    const same = old.sectionId === input.sectionId && old.collectionTitle === input.collectionTitle;
+    return updateRule(old.id, {
+      ...input,
+      collectionRatingKey: same ? old.collectionRatingKey : undefined,
+    });
   });
 
   app.delete<{ Params: { id: string } }>("/api/rules/:id", async (req) => {
@@ -146,7 +155,8 @@ export function registerRuleRoutes(app: FastifyInstance): void {
     async (req, reply): Promise<RuleEvaluation | undefined> => {
       const rule = getRule(Number(req.params.id));
       if (!rule) return reply.status(404).send({ error: "Rule not found" });
-      return evaluateRule(requirePlex(), rule, { dryRun: true });
+      const client = requirePlex();
+      return evaluateRule(client, rule, { dryRun: true, index: await getLibraryIndexCached(client) });
     },
   );
 
@@ -154,7 +164,8 @@ export function registerRuleRoutes(app: FastifyInstance): void {
   app.post("/api/rules/preview", async (req): Promise<RuleEvaluation> => {
     const input = ruleInputSchema.parse(req.body);
     const draft: Rule = { ...input, id: 0 };
-    return evaluateRule(requirePlex(), draft, { dryRun: true });
+    const client = requirePlex();
+    return evaluateRule(client, draft, { dryRun: true, index: await getLibraryIndexCached(client) });
   });
 
   app.post<{ Params: { id: string } }>("/api/rules/:id/run", async (req, reply) => {
@@ -171,6 +182,8 @@ export function registerRuleRoutes(app: FastifyInstance): void {
 
   app.get("/api/runs", async (): Promise<RuleRun[]> => listRuns());
 
+  const applying = new Set<number>();
+
   app.post<{ Params: { id: string } }>("/api/runs/:id/apply", async (req, reply) => {
     const run = getRun(Number(req.params.id));
     if (!run) return reply.status(404).send({ error: "Run not found" });
@@ -180,11 +193,19 @@ export function registerRuleRoutes(app: FastifyInstance): void {
     const rule = getRule(run.ruleId);
     if (!rule) return reply.status(404).send({ error: "The rule no longer exists." });
 
+    if (applying.has(run.id)) {
+      return reply.status(409).send({ error: "Those changes are being applied right now." });
+    }
     const client = requirePlex();
-    const { toAdd, toRemove } = run.pending;
+    const changes = run.pending;
+    applying.add(run.id);
     const job = startJob<RuleChange>("rule-apply", async (report) => {
-      await applyChanges(client, rule, rule.collectionRatingKey, toAdd, toRemove, report);
-      resolveRun(run.id, "applied", toAdd.length, toRemove.length);
+      try {
+        await applyChanges(client, rule, changes, report);
+        resolveRun(run.id, "applied", changes.toAdd.length, changes.toRemove.length);
+      } finally {
+        applying.delete(run.id);
+      }
     });
     return { jobId: job.id };
   });
@@ -192,6 +213,9 @@ export function registerRuleRoutes(app: FastifyInstance): void {
   app.post<{ Params: { id: string } }>("/api/runs/:id/dismiss", async (req, reply) => {
     const run = getRun(Number(req.params.id));
     if (!run) return reply.status(404).send({ error: "Run not found" });
+    if (run.status !== "pending" || applying.has(run.id)) {
+      return reply.status(400).send({ error: "That run isn't waiting for an answer." });
+    }
     resolveRun(run.id, "dismissed");
     return { ok: true };
   });
@@ -207,13 +231,8 @@ export function registerRuleRoutes(app: FastifyInstance): void {
   });
 
   /** Create a collection straight from a discovery suggestion. */
-  app.post<{
-    Body: { sectionId?: string; title?: string; ratingKeys?: string[] };
-  }>("/api/discover/create", async (req, reply) => {
-    const { sectionId, title, ratingKeys } = req.body ?? {};
-    if (!sectionId || !title || !ratingKeys?.length) {
-      return reply.status(400).send({ error: "sectionId, title and ratingKeys are required." });
-    }
+  app.post("/api/discover/create", async (req, reply) => {
+    const { sectionId, title, itemRatingKeys: ratingKeys } = createCollectionSchema.parse(req.body);
     const client = requirePlex();
     const sections = await client.sections();
     const section = sections.find((s) => s.id === sectionId);
@@ -224,9 +243,8 @@ export function registerRuleRoutes(app: FastifyInstance): void {
     const norm = (s: string) =>
       s.toLowerCase().replace(/\s+collection\s*$/, "").replace(/[^a-z0-9]+/g, " ").trim();
     let shared: Set<string> | undefined;
-    for (const rk of ratingKeys) {
-      const it = await client.item(rk).catch(() => undefined);
-      const tags = new Set((it?.collections ?? []).map((c) => norm(c.tag)));
+    for (const it of await client.items(ratingKeys).catch(() => [])) {
+      const tags = new Set((it.collections ?? []).map((c) => norm(c.tag)));
       shared = shared ? new Set([...shared].filter((t) => tags.has(t))) : tags;
       if (shared.size === 0) break;
     }
@@ -243,7 +261,7 @@ export function registerRuleRoutes(app: FastifyInstance): void {
     recordActivity({
       kind: "collection-created",
       title: `Created collection “${title}”`,
-      detail: `${ratingKeys.length} film(s)`,
+      detail: `${count(ratingKeys.length, "film")}`,
       status: "ok",
       trigger: "manual",
     });
@@ -258,36 +276,22 @@ export function registerRuleRoutes(app: FastifyInstance): void {
     return searchKeywords(q);
   });
 
+  /** Lists a rule can follow: from a link, a search, or your own MDBList account. */
+  app.get<{ Querystring: { q?: string } }>(
+    "/api/lists",
+    async (req): Promise<ListOption[]> => findLists(req.query.q?.trim() ?? ""),
+  );
+
   // ---------- Automation settings ----------
 
   app.get("/api/settings/automations", async (): Promise<AutomationSettings> => ({
     paused: automationsPaused(),
-    discordConfigured: !!getAppSetting("discord_webhook_url"),
   }));
 
   app.put("/api/settings/automations", async (req): Promise<AutomationSettings> => {
     const input = automationSettingsSchema.parse(req.body);
-    if (input.paused !== undefined) {
-      setAppSetting("automations_paused", input.paused ? "true" : "");
-    }
-    if (input.discordWebhookUrl !== undefined) {
-      setAppSetting("discord_webhook_url", input.discordWebhookUrl);
-    }
-    return {
-      paused: automationsPaused(),
-      discordConfigured: !!getAppSetting("discord_webhook_url"),
-    };
-  });
-
-  app.post("/api/settings/automations/test-discord", async (_req, reply) => {
-    const url = getAppSetting("discord_webhook_url");
-    if (!url) return reply.status(428).send({ error: "Save a Discord webhook URL first." });
-    try {
-      await sendTestNotification(url);
-      return { ok: true };
-    } catch {
-      return reply.status(502).send({ error: "Discord rejected the webhook — check the URL." });
-    }
+    setAppSetting("automations_paused", input.paused ? "true" : "");
+    return { paused: automationsPaused() };
   });
 
   // ---------- Discord notifications ----------
@@ -318,7 +322,7 @@ export function registerRuleRoutes(app: FastifyInstance): void {
       await sendTestNotification(url);
       return { ok: true };
     } catch {
-      return reply.status(502).send({ error: "Discord rejected the webhook — check the URL." });
+      return reply.status(502).send({ error: "Discord didn’t accept the message. Check the webhook URL." });
     }
   });
 
@@ -381,7 +385,7 @@ export function registerRuleRoutes(app: FastifyInstance): void {
     async (req, reply) => {
       const slot = req.params.slot;
       if (slot !== "main" && slot !== "episodes") {
-        return reply.status(400).send({ error: "Unknown set — expected main or episodes." });
+        return reply.status(400).send({ error: "Unknown set. Expected main or episodes." });
       }
       if (!clearMediuxWatchSlot(req.params.ratingKey, slot)) {
         return reply.status(404).send({ error: "That MediUX watch no longer exists." });
@@ -557,13 +561,13 @@ export function registerRuleRoutes(app: FastifyInstance): void {
       const client = plexClient();
       if (!client) return people;
 
-      let index: Map<string, { type: string }>;
+      let index: LibraryIndex;
       try {
         index = await getLibraryIndexCached(client);
       } catch {
         return people;
       }
-      const owns = (id: string) => index.get(`tmdb:${id}`)?.type === "movie";
+      const owns = (id: string) => index.has(`tmdb:movie-${id}`);
 
       const enriched = await Promise.all(
         people.slice(0, 8).map(async (p): Promise<PersonOption> => {
@@ -596,7 +600,7 @@ export function registerRuleRoutes(app: FastifyInstance): void {
       const client = plexClient();
       if (!client) return companies;
 
-      let index: Map<string, { type: string }>;
+      let index: LibraryIndex;
       try {
         index = await getLibraryIndexCached(client);
       } catch {
@@ -608,10 +612,7 @@ export function registerRuleRoutes(app: FastifyInstance): void {
         companies.slice(0, 8).map(async (c): Promise<CompanyOption> => {
           try {
             const { ids, total } = await companyMovieStats(c.id);
-            const ownedCount = ids.reduce(
-              (n, id) => n + (index.get(`tmdb:${id}`)?.type === "movie" ? 1 : 0),
-              0,
-            );
+            const ownedCount = ids.filter((id) => index.has(`tmdb:movie-${id}`)).length;
             return { ...c, ownedCount, movieCount: total };
           } catch {
             return c;

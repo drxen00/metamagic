@@ -8,14 +8,15 @@ import type { DashboardData, LibrarySection, MediaItem, PagedResult } from "@met
 import { api } from "@/lib/api";
 import { cn, imageUrl } from "@/lib/utils";
 import { useCountUp } from "@/lib/use-count-up";
-import { Button } from "@/components/ui/button";
+import { buttonClass } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { LoadError } from "@/components/ui/error-note";
 import { Skeleton } from "@/components/ui/skeleton";
 
 const RECENT_DAYS = 30;
 
 export default function DashboardPage() {
-  const { data, isLoading } = useQuery({
+  const { data, error, refetch } = useQuery({
     queryKey: ["dashboard"],
     queryFn: () => api<DashboardData>("/api/dashboard"),
   });
@@ -24,16 +25,18 @@ export default function DashboardPage() {
     <main>
       <h1 className="sr-only">Dashboard</h1>
       <div className="p-4 md:p-8">
-        {isLoading ? (
+        {error && !data ? (
+          <LoadError error={error} onRetry={refetch} />
+        ) : !data ? (
           <Skeleton className="h-[640px] rounded-[28px]" />
-        ) : !data?.connected ? (
+        ) : !data.connected ? (
           <EmptyState
             icon={Plug}
             title="Connect your Plex server"
             description="Add your server URL and token in Settings, and MetaMagic can start managing your posters and collections."
             action={
-              <Link href="/settings">
-                <Button className="mt-2">Open Settings</Button>
+              <Link href="/settings" className={buttonClass({ className: "mt-2" })}>
+                Open Settings
               </Link>
             }
           />
@@ -158,7 +161,7 @@ function Gauge({ data, titles }: { data: DashboardData; titles: number }) {
 
       <dl className="animate-rise-in mt-2 grid w-full max-w-[420px] grid-cols-3 divide-x divide-border text-center [animation-delay:400ms]">
         <Stat label="Titles" value={titles.toLocaleString()} />
-        <Stat label="This year" value={data.addedByWeek ? added.toLocaleString() : "–"} />
+        <Stat label="Past year" value={data.addedByWeek ? added.toLocaleString() : "–"} />
         <Stat label="Plex" value={data.server?.version?.split("-")[0] ?? "–"} />
       </dl>
     </div>

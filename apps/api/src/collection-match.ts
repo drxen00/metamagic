@@ -1,6 +1,8 @@
 import type { MediaItem } from "@metamagic/shared";
 import { getCollectionLink } from "./db.js";
-import { movieCollection, searchTmdbCollection } from "./tmdb.js";
+import { managedCollectionTitles } from "./automations.js";
+import { normTitle } from "./actor-suggest.js";
+import { movieCollection, searchTmdbCollections } from "./tmdb.js";
 
 /** "Fast & Furious Collection" → "Fast & Furious" for external searches. */
 export function cleanCollectionTitle(title: string): string {
@@ -9,11 +11,11 @@ export function cleanCollectionTitle(title: string): string {
 
 /**
  * Decide which TMDb collection a Plex collection should be measured against.
- *
- * Title search alone is unreliable (a "Middle Earth" collection matches
- * nothing; "The Lord of the Rings Collection" matches the making-of docs), so
- * prefer hard evidence: ask TMDb which collection the collection's own movies
- * belong to and take the most common answer. A user-pinned link always wins.
+ * Films get added, and even downloaded, because of the answer, so it takes
+ * evidence: ask TMDb which collection the Plex collection's own movies belong
+ * to. Either most of them agree, or the title matches and at least one movie
+ * backs it up. An actor, studio, chart or holiday collection matches nothing,
+ * even with a few films of one franchise in it. A user-pinned link always wins.
  */
 export async function resolveTmdbCollection(
   ratingKey: string,
@@ -22,20 +24,23 @@ export async function resolveTmdbCollection(
 ): Promise<{ id: number; source: "manual" | "contents" | "title" } | undefined> {
   const pinned = getCollectionLink(ratingKey);
   if (pinned) return { id: pinned.tmdbCollectionId, source: "manual" };
+  // TMDb's collections hold movies only.
+  if (children.length > 0 && !children.some((c) => c.type === "movie")) return undefined;
+  if (managedCollectionTitles().has(normTitle(title))) return undefined;
 
+  const sample = children.filter((c) => c.tmdbId && c.type === "movie").slice(0, 12);
+  const answers = await Promise.all(
+    sample.map((c) => movieCollection(c.tmdbId!).catch(() => undefined)),
+  );
   const votes = new Map<number, number>();
-  for (const child of children.slice(0, 12)) {
-    if (!child.tmdbId || child.type !== "movie") continue;
-    const belongs = await movieCollection(child.tmdbId).catch(() => undefined);
-    if (belongs) votes.set(belongs.id, (votes.get(belongs.id) ?? 0) + 1);
-  }
-  const winner = [...votes.entries()].sort((a, b) => b[1] - a[1])[0];
-  // Require corroboration (2+ movies, or the only movie present) so a single
-  // odd member can't hijack the match.
-  if (winner && (winner[1] >= 2 || children.length === 1)) {
+  for (const a of answers) if (a) votes.set(a.id, (votes.get(a.id) ?? 0) + 1);
+  const winner = [...votes].sort((a, b) => b[1] - a[1])[0];
+  if (winner && winner[1] >= 2 && winner[1] * 2 >= sample.length) {
     return { id: winner[0], source: "contents" };
   }
 
-  const byTitle = await searchTmdbCollection(cleanCollectionTitle(title)).catch(() => undefined);
-  return byTitle ? { id: byTitle, source: "title" } : undefined;
+  const found = await searchTmdbCollections(cleanCollectionTitle(title)).catch(() => []);
+  // With no ids to check against, the best title match has to do.
+  const match = sample.length > 0 ? found.find((f) => votes.has(f.id)) : found[0];
+  return match && { id: match.id, source: "title" };
 }

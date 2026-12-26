@@ -65,7 +65,13 @@ export function ColorPicker({
 }) {
   const [open, setOpen] = React.useState(false);
   const ref = React.useRef<HTMLDivElement>(null);
-  const hsl = hexToHsl(value);
+  const [text, setText] = React.useState(value);
+  // Kept here because a hex can't hold it all: every grey has lost its hue.
+  const [hsl, setHsl] = React.useState(() => hexToHsl(value));
+  React.useEffect(() => {
+    setText(value);
+    setHsl((now) => (hslToHex(now.h, now.s, now.l) === value.toLowerCase() ? now : hexToHsl(value)));
+  }, [value]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -76,16 +82,28 @@ export function ColorPicker({
     return () => document.removeEventListener("mousedown", onDoc);
   }, [open]);
 
-  const set = (patch: Partial<{ h: number; s: number; l: number }>) =>
-    onChange(hslToHex(patch.h ?? hsl.h, patch.s ?? hsl.s, patch.l ?? hsl.l));
+  const set = (patch: Partial<typeof hsl>) => {
+    const next = { ...hsl, ...patch };
+    setHsl(next);
+    onChange(hslToHex(next.h, next.s, next.l));
+  };
 
   return (
-    <div ref={ref} className="relative">
+    <div
+      ref={ref}
+      className="relative"
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || !open) return;
+        e.preventDefault();
+        setOpen(false);
+      }}
+    >
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         title="Pick a color"
         aria-label="Pick a color"
+        aria-expanded={open}
         className="relative h-7 w-7 shrink-0 rounded-full border border-border transition-transform hover:scale-105"
         style={{
           // Rainbow conic gradient so it's obviously a color wheel, with the
@@ -145,8 +163,14 @@ export function ColorPicker({
             ))}
           </div>
           <Input
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
+            aria-label="Hex color"
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value);
+              const hex = `#${e.target.value.trim().replace("#", "")}`.toLowerCase();
+              if (/^#[0-9a-f]{6}$/.test(hex)) onChange(hex);
+            }}
+            onBlur={() => setText(value)}
             className="h-7 font-mono text-xs"
           />
         </div>
@@ -172,7 +196,7 @@ function Slider({
 }) {
   return (
     <label className="block space-y-1">
-      <span className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</span>
+      <span className="text-xs text-muted-foreground">{label}</span>
       <input
         type="range"
         min={min}

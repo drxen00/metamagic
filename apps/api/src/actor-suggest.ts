@@ -1,8 +1,10 @@
 import type { ActorSuggestion, ActorSuggestions, ScanFilm } from "@metamagic/shared";
 import type { PlexClient } from "./plex.js";
+import { mapLimit } from "./map-limit.js";
 import { getAppSetting, setAppSetting } from "./db.js";
 import { getActorAutomation } from "./automations.js";
 import { movieTopCast, tmdbConfigured, tmdbThumbUrl, TmdbError, type CastMember } from "./tmdb.js";
+import { count } from "./count.js";
 import type { ProgressReporter } from "./mediux.js";
 
 /**
@@ -95,31 +97,24 @@ export async function ownedMovies(
   const movies = new Map<string, ScanFilm & { collections: string[] }>();
   for (const section of (await client.sections()).filter((s) => s.type === "movie")) {
     report?.setCurrent(`Reading ${section.title}…`);
-    let offset = 0;
-    const limit = 200;
-    for (;;) {
-      const page = await client.sectionItems(section.id, { offset, limit, excludeCollections: true });
-      for (const item of page.items) {
-        if (item.type !== "movie" || !item.tmdbId) continue;
-        const memberships = (item.collections ?? []).map((c) => c.tag);
-        const seen = movies.get(item.tmdbId);
-        if (seen) {
-          // A second copy (e.g. a 4K library): keep the first, but remember
-          // which collections this copy is in too.
-          seen.collections.push(...memberships);
-          continue;
-        }
-        movies.set(item.tmdbId, {
-          ratingKey: item.ratingKey,
-          title: item.title,
-          year: item.year,
-          thumb: item.thumb,
-          sectionId: item.librarySectionId ?? section.id,
-          collections: memberships,
-        });
+    for (const item of await client.allItems(section.id)) {
+      if (item.type !== "movie" || !item.tmdbId) continue;
+      const memberships = (item.collections ?? []).map((c) => c.tag);
+      const seen = movies.get(item.tmdbId);
+      if (seen) {
+        // A second copy (e.g. a 4K library): keep the first, but remember
+        // which collections this copy is in too.
+        seen.collections.push(...memberships);
+        continue;
       }
-      offset += limit;
-      if (offset >= page.totalSize || page.items.length === 0) break;
+      movies.set(item.tmdbId, {
+        ratingKey: item.ratingKey,
+        title: item.title,
+        year: item.year,
+        thumb: item.thumb,
+        sectionId: item.librarySectionId ?? section.id,
+        collections: memberships,
+      });
     }
   }
   return movies;
@@ -146,20 +141,16 @@ export async function scanActorSuggestions(
   const entries = [...movies.keys()];
   let failures = 0;
   let lastError: unknown;
-  for (let i = 0; i < entries.length; i += CONCURRENCY) {
-    const batch = entries.slice(i, i + CONCURRENCY);
-    await Promise.all(
-      batch.map((tmdbId) =>
-        movieTopCast(tmdbId)
-          .then((cast) => casts.set(tmdbId, cast))
-          .catch((err) => {
-            failures++;
-            lastError = err;
-          }),
-      ),
-    );
-    report?.setCurrent(`Checked ${Math.min(i + CONCURRENCY, entries.length)} of ${entries.length} movies…`);
-  }
+  let checked = 0;
+  await mapLimit(entries, CONCURRENCY, async (tmdbId) => {
+    try {
+      casts.set(tmdbId, await movieTopCast(tmdbId));
+    } catch (err) {
+      failures++;
+      lastError = err;
+    }
+    report?.setCurrent(`Checked ${++checked} of ${entries.length} movies…`);
+  });
   // Every lookup failed (bad key, TMDb down) — say so instead of "no suggestions".
   if (entries.length > 0 && failures === entries.length) {
     throw lastError instanceof Error ? lastError : new TmdbError("TMDb lookups failed.", 502);
@@ -169,8 +160,8 @@ export async function scanActorSuggestions(
   const existingTitles = new Map((await client.collections()).map((c) => [normTitle(c.title), c.title]));
   const suggestions = rankActors(movies, casts, existingTitles);
   report?.log(
-    `• found ${suggestions.length} actor(s) with ${MIN_SUGGEST}+ lead roles` +
-      (failures ? ` (${failures} movie(s) couldn't be checked)` : ""),
+    `• found ${count(suggestions.length, "actor")} with ${MIN_SUGGEST}+ lead roles` +
+      (failures ? ` (${count(failures, "movie")} couldn't be checked)` : ""),
   );
   return saveActorSuggestions(suggestions);
 }
