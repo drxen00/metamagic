@@ -1,72 +1,97 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/header.webp" alt="MetaMagic" width="760" />
+  <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/header.webp" alt="MetaMagic" width="520" />
 </p>
 
 <p align="center">
-  A Plex library manager with a first-class GUI — the power of Kometa-style library management with <strong>granular per-item control</strong> and <strong>mass operations</strong>, no YAML required.
+  <strong>A Plex library manager you run from your browser.</strong><br/>
+  Collections, artwork, overlays and automations, without config files.
 </p>
 
 <p align="center">
-  <a href="https://github.com/drxen00/metamagic/actions/workflows/docker.yml"><img alt="Docker Build" src="https://img.shields.io/github/actions/workflow/status/drxen00/metamagic/docker.yml?branch=main&label=docker%20build&logo=docker&logoColor=white" /></a>
-  <a href="https://github.com/drxen00/metamagic/pkgs/container/metamagic"><img alt="Version" src="https://img.shields.io/github/package-json/v/drxen00/metamagic?label=version&color=5b36e0" /></a>
-  <a href="https://github.com/drxen00/metamagic/pkgs/container/metamagic"><img alt="Image size" src="https://ghcr-badge.egpl.dev/drxen00/metamagic/size?color=%235b36e0&tag=latest&label=image%20size" /></a>
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/drxen00/metamagic?color=blue" /></a>
-  <img alt="Last commit" src="https://img.shields.io/github/last-commit/drxen00/metamagic" />
+  <a href="https://github.com/drxen00/metamagic/pkgs/container/metamagic"><img alt="Version" src="https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdrxen00%2Fmetamagic%2Fmain%2Fapps%2Fweb%2Fsrc%2Flib%2Fchangelog.ts&search=version%3A%20%22(%5B%5E%22%5D%2B)%22&replace=%241&label=version&color=f5a623" /></a>
+  <a href="https://github.com/drxen00/metamagic/actions/workflows/docker.yml"><img alt="Docker build" src="https://img.shields.io/github/actions/workflow/status/drxen00/metamagic/docker.yml?branch=main&label=docker&logo=docker&logoColor=white" /></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/drxen00/metamagic?color=f5a623" /></a>
+  <a href="https://buymeacoffee.com/drxen00"><img alt="Buy me a beer" src="https://img.shields.io/badge/buy_me_a_beer-FFDD00?logo=buymeacoffee&logoColor=black" /></a>
 </p>
 
 <p align="center">
-  <a href="https://buymeacoffee.com/drxen00" target="_blank"><img src="https://img.shields.io/badge/Buy_me_a_Beer-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Buy me a Beer" /></a>
+  <a href="#install">Install</a> · <a href="#first-run-setup">First-run setup</a> · <a href="#what-it-does">What it does</a> · <a href="ROADMAP.md">Roadmap</a>
 </p>
 
----
+<p align="center">
+  <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/dashboard.webp" alt="Dashboard with library totals, new arrivals, artwork progress and a year of library growth" width="900" />
+</p>
 
-MetaMagic gives you Kometa-grade automation — collections, artwork, overlays — through a fast web UI instead of hand-edited config files. Browse huge libraries as poster grids, fix metadata and artwork per item or in bulk, build collections automatically by franchise or studio, keep artwork in sync with [MediUX](https://mediux.io), and request missing movies and seasons from Radarr/Sonarr. Your Plex token is encrypted at rest and never reaches the browser.
+If you've used [Kometa](https://kometa.wiki), the idea will be familiar: keep a Plex library organised and good-looking, automatically. MetaMagic does it from a web page. You can fix one poster by hand, style a whole franchise in a click, or switch on an automation and leave it alone.
 
-## Features
+It's free, open source and self-hosted, and runs as a single Docker container.
 
-- **Library browser** — poster grids for huge libraries with search, sort, genre/unwatched filters, and infinite scroll.
-- **Metadata & artwork editing** — edit titles, summaries, labels, and genres; pick posters/backgrounds from TMDb, MediUX, and ThePosterDB, per item or across a multi-select. Browse and apply MediUX sets right in the poster picker, no account or YAML needed.
-- **Collections** — create, edit, and delete collections; a "Collections you could create" scan finds franchises you own films from; per-collection completeness against TMDb; put any collection on Home, friends' Home or Recommended, and set its order and how it shows in the library.
-- **Automations** (no YAML):
-  - **MediUX Auto-Sync** — apply a MediUX set once and MetaMagic keeps that collection/show styled and complete as new content arrives.
-  - **Franchise auto-create** — automatically build a collection for any TMDb franchise you own enough films from.
-  - **Auto-add to existing** — drop new arrivals into the collections they belong to.
-  - **Studio collections** — keep a collection of everything you own from a studio (DreamWorks, A24, Pixar…).
-  - **Trending and top rated** — collections of what you own from TMDb's trending, popular and top rated lists, kept in chart order.
-  - **Seasonal collections** — Christmas, Halloween, Thanksgiving and Valentine's Day collections that show on Home only during their dates.
-  - **Auto-request** — optionally ask Radarr for missing collection films as new parts appear.
-- **Overlays** — burn badges (resolution, HDR, audio, ratings, custom text) into posters with a live drag-to-place preview; one click restores every original.
-- **Radarr / Sonarr** — request missing collection movies and missing show seasons, with completeness detection and a mandatory heads-up before any search.
-- **Discord notifications** — granular, per-category, with batched summaries for auto-sync sweeps.
-- **Instant reactions** — a change-watcher notices new content within about a minute, so automations feel immediate.
-- **Safe by design** — your Plex token is encrypted at rest (AES-256-GCM) and never sent to the browser; posters are proxied through the backend.
+## What it does
 
-## Screenshots
+### Artwork from Mediux
 
-<p align="center"><em>Dashboard</em><br/>
-<img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/dashboard.webp" alt="MetaMagic dashboard" width="900" /></p>
+Open a movie, show or collection, choose **Change poster**, and browse its [Mediux](https://mediux.io) sets with previews and the creator's name. Click one to apply it. You don't need a Mediux account, and there's no YAML to copy.
 
-<p align="center"><em>Library — poster grid with search, sort, and filters</em><br/>
-<img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/library.webp" alt="MetaMagic library" width="900" /></p>
+- A collection set brings the collection's own poster as well as the movies'.
+- For a show, take the whole set or only its title cards.
+- **Auto-Sync** remembers the set you picked for a show or collection, and styles new movies, seasons and episodes from it as they arrive.
 
-<p align="center"><em>Collections — with the “Collections you could create” scanner</em><br/>
-<img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/collections.webp" alt="MetaMagic collections" width="900" /></p>
+<p align="center">
+  <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/mediux.webp" alt="Choosing a Mediux set for The Dark Knight Collection, with previews and creator names" width="900" />
+</p>
 
-<p align="center"><em>Automations — MediUX Auto-Sync, franchise/studio collections, and more</em><br/>
-<img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/automations.webp" alt="MetaMagic automations" width="900" /></p>
+You can also pick artwork from TMDb, use images from ThePosterDB, paste an image link or upload your own.
 
-<p align="center"><em>Overlays — design badges with a live, drag-to-place preview</em><br/>
-<img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/overlays.webp" alt="MetaMagic overlays" width="900" /></p>
+### Collections
 
-<p align="center"><em>Activity — a timeline of everything MetaMagic has done</em><br/>
-<img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/activity.webp" alt="MetaMagic activity" width="900" /></p>
+**Scan my library** suggests collections from what you already own: franchises, actors and studios. Create them in a click, see which films you're missing, and choose where each collection appears in Plex.
 
-<p align="center"><em>Discord — granular, per-category notifications</em><br/>
-<img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/discord.webp" alt="MetaMagic Discord notifications" width="900" /></p>
+<p align="center">
+  <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/collections.webp" alt="Collections page with the scanner and a grid of collection posters" width="900" />
+</p>
+
+### Automations
+
+Each one is a switch, with a **Run now** button when you don't want to wait.
+
+- **Franchise, studio and actor collections**, created and kept up to date for you.
+- **Auto-add**, which puts new movies into the collections they belong to.
+- **Trending, popular and top rated**, limited to what you own and kept in chart order.
+- **Seasonal collections** for Christmas, Halloween, Thanksgiving and Valentine's Day, shown on Home only during their dates (Home rows need Plex Pass).
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/automations.webp" alt="Automations page with switches for Mediux Auto-Sync and each collection type" width="900" />
+</p>
+
+### Overlays
+
+Add badges for resolution, HDR, audio, rating, new arrivals, streaming service or your own text. Drag them into place on a live preview, then apply the design to a whole library. Every original poster is saved first, so you can restore them all.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/overlays.webp" alt="Overlay editor with a 4K badge on a live poster preview" width="900" />
+</p>
+
+### Library
+
+Search, sort and filter large libraries as a poster grid. Open a title to edit its details, labels, genres and artwork, or select several and add them to a collection together.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/library.webp" alt="Library page showing a grid of movie posters with search and filters" width="900" />
+</p>
+
+### Activity, requests and notifications
+
+- **Activity** lists what MetaMagic changed, when, and what triggered it.
+- **Radarr and Sonarr** can fetch missing collection movies and show seasons. You confirm each request, or opt in to automatic requests for new franchise films.
+- **Discord** notifications, with a switch for each kind of event.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/activity.webp" alt="Activity page listing recent artwork changes" width="900" />
+</p>
 
 ## Install
 
-MetaMagic ships as a single Docker image: `ghcr.io/drxen00/metamagic:latest`. It serves the web UI on port **3800** and stores everything (its SQLite database and your encrypted Plex credentials) in **`/config`**.
+MetaMagic ships as a single Docker image: `ghcr.io/drxen00/metamagic:latest`. It serves the web UI on port **3800** and keeps everything it needs in **`/config`**. The image is built for `amd64`.
 
 ### Unraid (Community Applications)
 
@@ -126,30 +151,21 @@ Everything else (internal API port, config dir) is preset inside the image and d
 
 1. **Create your admin account.** The first time you open the UI it asks you to set a username and password. This is the only account; there's no public sign-up.
 2. **Connect Plex.** Go to **Settings → Plex**, enter your server URL (e.g. `http://192.168.1.10:32400`) and an [X-Plex-Token](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/), and **Test**, then **Save**. The token is encrypted at rest.
-3. **Add a TMDb API key** (**Settings → Integrations**). This powers artwork, collection matching, and the "Collections you could create" scan. A free key from [themoviedb.org](https://www.themoviedb.org/settings/api) is all you need.
+3. **Add a TMDb API key** (**Settings → Integrations**). It powers artwork, collection matching (including Mediux sets for collections) and the library scan. A free key from [themoviedb.org](https://www.themoviedb.org/settings/api) is all you need.
 4. *(Optional)* **Radarr / Sonarr** (**Settings → Integrations**) to request missing movies and seasons.
-5. *(Optional)* **Discord** (**Discord** tab) for notifications — pick exactly which categories you want.
-
-## Usage
-
-- **Dashboard** — connection status and library/collection counts at a glance.
-- **Library** — browse and filter posters; open any item to edit metadata, swap artwork (TMDb / MediUX / ThePosterDB), manage labels and genres, set season posters, or (for shows) request missing seasons in Sonarr. Multi-select posters for bulk actions.
-- **Collections** — create and curate collections; run **Scan my library** to discover franchises you could turn into collections; see what each collection is missing versus TMDb and add or request those titles.
-- **Automations** — toggle-and-forget automations:
-  - **MediUX Auto-Sync** keeps every item you've styled with a MediUX set up to date. Collections without a set yet appear in a **"not synced yet"** list where you can pick a set to start tracking them.
-  - **Franchise auto-create**, **Auto-add to existing**, and **Studio collections**, each with a **Run now** button and a live transcript.
-- **Overlays** — design a badge overlay, preview it live on any title (drag badges to position them), then apply it across a library. **Restore originals** undoes everything.
-- **Activity** — a timeline of everything MetaMagic has done, with optional Discord fan-out.
+5. *(Optional)* **Discord** (**Settings → Discord**) for notifications. Paste a webhook and pick the events you want.
 
 ## How it works
 
 MetaMagic is a small pnpm monorepo:
 
 - **`apps/web`** — Next.js (App Router, Tailwind) web UI on port `3800`.
-- **`apps/api`** — Fastify API on `3801` (internal), which talks to Plex, TMDb, MediUX, ThePosterDB, and Radarr/Sonarr, and stores state in SQLite under `/config`.
+- **`apps/api`** — Fastify API on `3801` (internal), which talks to Plex, TMDb, Mediux, ThePosterDB, Radarr and Sonarr, and stores its data in SQLite under `/config`.
 - **`packages/shared`** — shared Zod schemas and types.
 
-A scheduler runs periodic automations, and a lightweight change-watcher fingerprints your libraries every minute so reactions feel instant.
+A scheduler runs the periodic automations, and a small watcher checks your libraries about once a minute so new arrivals are picked up quickly.
+
+Your Plex token is encrypted at rest (AES-256-GCM) and never reaches the browser; posters are loaded through the API.
 
 ## Updating
 
@@ -175,7 +191,7 @@ The dev server stores its database under `config/` at the repo root.
 
 ## Roadmap
 
-Planned features and Kometa-parity notes live in [ROADMAP.md](ROADMAP.md).
+Planned features, and what Kometa still does that MetaMagic doesn't, are in [ROADMAP.md](ROADMAP.md).
 
 ## Support
 
@@ -185,9 +201,8 @@ MetaMagic is free and built by one person. If it's made your Plex library nicer 
 
 ## Credits
 
-The visual design system (color tokens and theme presets) is ported from [arr-dashboard](https://github.com/Kha-kis/arr-dashboard) by the arr-dashboard contributors, used under the MIT License. Artwork and set data come from [TMDb](https://www.themoviedb.org), [MediUX](https://mediux.io), and [ThePosterDB](https://theposterdb.com).
+The visual design system (color tokens and theme presets) is ported from [arr-dashboard](https://github.com/Kha-kis/arr-dashboard) by the arr-dashboard contributors, used under the MIT License. Artwork and set data come from [TMDb](https://www.themoviedb.org), [Mediux](https://mediux.io) and its creators, and [ThePosterDB](https://theposterdb.com).
 
 ## License
 
 [MIT](LICENSE)
-</content>
