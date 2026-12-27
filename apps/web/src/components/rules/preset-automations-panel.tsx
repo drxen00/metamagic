@@ -5,16 +5,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Building2,
   CalendarHeart,
+  CopyPlus,
   FolderPlus,
-  Layers,
-  Lightbulb,
-  type LucideIcon,
-  Pause,
-  Play,
   Plus,
   RotateCw,
   Search,
-  Settings,
   Trash2,
   TrendingUp,
   UserRound,
@@ -40,47 +35,26 @@ import { useDebounced } from "@/lib/use-debounced";
 import { useJob } from "@/lib/use-job";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { ErrorNote, LoadError } from "@/components/ui/error-note";
+import { ErrorNote } from "@/components/ui/error-note";
 import { Check, Input, NativeSelect, NumberInput } from "@/components/ui/input";
 import { Pill } from "@/components/ui/pill";
 import { Skeleton } from "@/components/ui/skeleton";
+import { AutomationTile, listed } from "./automation-tile";
 import { JobDialog } from "./job-log";
 
 const PRESETS = ["automation-presets"];
 
-/**
- * The automations that come ready made: turn one on and it keeps its collections
- * going. The Collections page is the place for the ones made by hand.
- */
-export function PresetAutomations() {
-  const { data, error, refetch } = useQuery({
+/** The automations that come ready made. Each saves its whole list, so it only shows once that's here. */
+export const usePresets = () =>
+  useQuery({
     queryKey: PRESETS,
     queryFn: () => api<AutomationPresets>("/api/automations/presets"),
   });
 
-  // Every card saves its whole list, so none is shown before that list is here.
-  if (!data) {
-    return error ? (
-      <LoadError error={error} onRetry={refetch} />
-    ) : (
-      <div className="space-y-4">
-        {Array.from({ length: 6 }).map((_, i) => (
-          <Skeleton key={i} className="h-28 rounded-2xl" />
-        ))}
-      </div>
-    );
-  }
-  return (
-    <div className="space-y-4">
-      <FranchiseCard value={data.franchise} />
-      <AutoAddCard value={data.autoAdd} />
-      <StudioCard value={data.studio} />
-      <ActorCard value={data.actor} />
-      <ChartsCard value={data.charts} />
-      <SeasonalCard value={data.seasonal} />
-    </div>
-  );
+interface PresetProps<T> {
+  value: T;
+  /** When all of them last ran */
+  lastRunAt?: number;
 }
 
 /**
@@ -108,36 +82,24 @@ function useSavePreset<K extends Exclude<keyof AutomationPresets, "lastRunAt">>(
   });
 }
 
-/** What one preset does, a way to run it now, its switch, and its settings. */
+/** One preset's tile, with a way to run it now in its panel. */
 function PresetCard({
-  icon: Icon,
-  title,
-  about,
   path,
   running,
   enabled,
-  onToggle,
   error,
-  open = true,
-  onOpenChange,
-  extra,
+  status,
+  todo,
+  lastRunAt,
   children,
-}: {
-  icon: LucideIcon;
-  title: string;
-  about: string;
+  ...tile
+}: Omit<React.ComponentProps<typeof AutomationTile>, "on" | "actions" | "href"> & {
   /** Its name in the API */
   path: string;
   /** What the window says while it runs */
   running: string;
   enabled: boolean;
-  onToggle: () => void;
-  error: Error | null;
-  open?: boolean;
-  /** Puts the settings behind a cog */
-  onOpenChange?: (open: boolean) => void;
-  extra?: React.ReactNode;
-  children: React.ReactNode;
+  lastRunAt?: number;
 }) {
   const qc = useQueryClient();
   const [jobId, setJobId] = React.useState<string | null>(null);
@@ -147,47 +109,32 @@ function PresetCard({
   });
 
   return (
-    <Card>
-      <CardHeader>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 flex-1 basis-80">
-            <CardTitle className="flex items-center gap-2">
-              <Icon className="h-4 w-4 shrink-0 text-muted-foreground" /> {title}
-            </CardTitle>
-            <CardDescription className="mt-1 max-w-2xl">{about}</CardDescription>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {extra}
-            <Button size="sm" variant="outline" loading={run.isPending} onClick={() => run.mutate()}>
-              <RotateCw className="h-3.5 w-3.5" /> Run now
-            </Button>
-            <Button
-              size="sm"
-              variant={enabled ? "default" : "outline"}
-              aria-pressed={enabled}
-              aria-label={title}
-              onClick={onToggle}
-            >
-              {enabled ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-              {enabled ? "On" : "Off"}
-            </Button>
-            {onOpenChange && (
-              <Button
-                variant="ghost"
-                size="icon"
-                title="Settings"
-                aria-label={`${title}: settings`}
-                aria-expanded={open}
-                onClick={() => onOpenChange(!open)}
-              >
-                <Settings className="h-4 w-4" />
-              </Button>
-            )}
-          </div>
-        </div>
-        <ErrorNote error={error ?? run.error} className="pt-2" />
-      </CardHeader>
-      {open && <CardContent className="space-y-4">{children}</CardContent>}
+    <>
+      <AutomationTile
+        {...tile}
+        enabled={enabled}
+        on={enabled && !todo}
+        status={enabled ? status : "Off"}
+        todo={todo}
+        error={error ?? run.error}
+        actions={
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!!todo}
+            loading={run.isPending}
+            onClick={() => run.mutate()}
+          >
+            <RotateCw className="h-3.5 w-3.5" /> Run now
+          </Button>
+        }
+      >
+        {children}
+        <p className="border-t border-border pt-4 text-xs text-muted-foreground">
+          {enabled ? "Runs once a day by itself." : "Turn it on to run it once a day, or run it just this once."}
+          {lastRunAt ? ` Last daily check: ${new Date(lastRunAt).toLocaleString()}.` : ""}
+        </p>
+      </AutomationTile>
       <JobDialog
         jobId={jobId}
         title={running}
@@ -198,23 +145,34 @@ function PresetCard({
           qc.invalidateQueries({ queryKey: ["dashboard"] });
         }}
       />
-    </Card>
+    </>
   );
 }
 
-function FranchiseCard({ value }: { value: FranchiseAutoCreate }) {
+export function FranchiseCard({
+  value,
+  lastRunAt,
+  isFirst,
+}: PresetProps<FranchiseAutoCreate> & {
+  /** Nothing is on yet, so point at this one */
+  isFirst: boolean;
+}) {
   const save = useSavePreset("franchise");
   const [open, setOpen] = React.useState(false);
   return (
     <PresetCard
       icon={FolderPlus}
       title="Franchise collections"
+      short="A collection for every film series you own"
+      status={`When you own ${value.minMovies} or more films of a series`}
+      tag={isFirst ? "Good first one" : undefined}
       about="Makes a collection for every film series you own films from, as new movies arrive. Change the poster and the order later on the Collections page."
       path="franchise"
       running="Making franchise collections"
       enabled={value.enabled}
       onToggle={() => save.mutate({ ...value, enabled: !value.enabled })}
       error={save.error}
+      lastRunAt={lastRunAt}
       open={open}
       onOpenChange={setOpen}
     >
@@ -232,7 +190,7 @@ function FranchiseCard({ value }: { value: FranchiseAutoCreate }) {
   );
 }
 
-function AutoAddCard({ value }: { value: AutoAddExisting }) {
+export function AutoAddCard({ value, lastRunAt }: PresetProps<AutoAddExisting>) {
   const save = useSavePreset("autoAdd");
   const [open, setOpen] = React.useState(false);
   const { data: collections, error } = useQuery({
@@ -251,14 +209,17 @@ function AutoAddCard({ value }: { value: AutoAddExisting }) {
 
   return (
     <PresetCard
-      icon={Layers}
+      icon={CopyPlus}
       title="New movies in existing collections"
+      short="New arrivals join the collections they belong to"
+      status={excluded.length ? `For all collections but ${excluded.length}` : "For all collections"}
       about="When a movie arrives that belongs to a collection you already have, it’s added to it. Leave out the collections you keep by hand."
       path="auto-add"
       running="Adding to existing collections"
       enabled={value.enabled}
       onToggle={() => save.mutate({ ...value, enabled: !value.enabled })}
       error={save.error}
+      lastRunAt={lastRunAt}
       open={open}
       onOpenChange={setOpen}
     >
@@ -426,7 +387,7 @@ function Portrait({ src }: { src?: string }) {
 }
 
 /** Collections of everything you own from a studio (a TMDb company). */
-function StudioCard({ value }: { value: StudioAutomation }) {
+export function StudioCard({ value, lastRunAt }: PresetProps<StudioAutomation>) {
   const save = useSavePreset("studio");
   const [open, setOpen] = React.useState(false);
   const { studios } = value;
@@ -436,12 +397,17 @@ function StudioCard({ value }: { value: StudioAutomation }) {
     <PresetCard
       icon={Building2}
       title="Studio collections"
+      short="Everything you own from A24, Pixar and others"
+      status={listed(studios.map((s) => s.name))}
+      todo={studios.length ? undefined : "Pick a studio to start"}
+      words={studios.map((s) => s.name)}
       about="Keeps a collection of everything you own from a studio, like DreamWorks, A24 or Pixar. New arrivals join by themselves."
       path="studio"
       running="Building studio collections"
       enabled={value.enabled}
       onToggle={() => save.mutate({ ...value, enabled: !value.enabled })}
       error={save.error}
+      lastRunAt={lastRunAt}
       open={open}
       onOpenChange={setOpen}
     >
@@ -506,7 +472,7 @@ const BILLING_OPTIONS: { value: number; label: string }[] = [
 ];
 
 /** Collections of the movies an actor plays a main character in. */
-function ActorCard({ value }: { value: ActorAutomation }) {
+export function ActorCard({ value, lastRunAt }: PresetProps<ActorAutomation>) {
   const qc = useQueryClient();
   const save = useSavePreset("actor");
   const [open, setOpen] = React.useState(false);
@@ -555,22 +521,25 @@ function ActorCard({ value }: { value: ActorAutomation }) {
     <PresetCard
       icon={UserRound}
       title="Actor collections"
+      short="The movies an actor plays a main character in"
+      status={listed(actors.map((a) => a.name))}
+      todo={
+        actors.length
+          ? undefined
+          : suggestions.length
+            ? `Pick an actor to start, ${suggestions.length} suggested`
+            : "Pick an actor to start"
+      }
+      words={actors.map((a) => a.name)}
       about="Keeps a collection of the movies where an actor plays a main character. Cameos and small parts are left out, and new collections get the actor’s portrait as their poster."
       path="actor"
       running="Building actor collections"
       enabled={value.enabled}
       onToggle={() => save.mutate({ ...value, enabled: !value.enabled })}
       error={save.error}
+      lastRunAt={lastRunAt}
       open={open}
       onOpenChange={setOpen}
-      extra={
-        suggestions.length > 0 &&
-        !open && (
-          <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
-            <Lightbulb className="h-3.5 w-3.5" /> {suggestions.length} suggested
-          </Button>
-        )
-      }
     >
       <AddBox<PersonOption>
         what="an actor"
@@ -738,18 +707,27 @@ const toggled = <T,>(list: T[], item: T): T[] =>
   list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
 
 /** Collections of owned titles on TMDb's trending / popular / top rated lists. */
-function ChartsCard({ value }: { value: ChartAutomation }) {
+export function ChartsCard({ value, lastRunAt }: PresetProps<ChartAutomation>) {
   const save = useSavePreset("charts");
+  const [open, setOpen] = React.useState(false);
+  const charts = CHART_OPTIONS.filter((o) => value.charts.includes(o.id)).map((o) => o.label);
   return (
     <PresetCard
       icon={TrendingUp}
       title="Trending and top rated"
+      short="What’s popular right now, from what you own"
+      status={listed(charts)}
+      todo={charts.length ? undefined : "Pick a chart to start"}
+      open={open}
+      onOpenChange={setOpen}
+      words={CHART_OPTIONS.map((o) => o.label)}
       about="Collects what you own from TMDb’s trending, popular and top rated lists, in chart order and up to 20 each. They refresh every day, and titles that drop off the chart leave."
       path="charts"
       running="Updating chart collections"
       enabled={value.enabled}
       onToggle={() => save.mutate({ ...value, enabled: !value.enabled })}
       error={save.error}
+      lastRunAt={lastRunAt}
     >
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Charts">
         {CHART_OPTIONS.map((o) => (
@@ -773,18 +751,27 @@ function ChartsCard({ value }: { value: ChartAutomation }) {
 }
 
 /** Holiday collections that show on Home only during their dates. */
-function SeasonalCard({ value }: { value: SeasonalAutomation }) {
+export function SeasonalCard({ value, lastRunAt }: PresetProps<SeasonalAutomation>) {
   const save = useSavePreset("seasonal");
+  const [open, setOpen] = React.useState(false);
+  const seasons = SEASON_OPTIONS.filter((o) => value.seasons.includes(o.id)).map((o) => o.label);
   return (
     <PresetCard
       icon={CalendarHeart}
       title="Seasonal collections"
+      short="Holiday films, shown on Home when it’s time"
+      status={listed(seasons)}
+      todo={seasons.length ? undefined : "Pick a holiday to start"}
+      open={open}
+      onOpenChange={setOpen}
+      words={SEASON_OPTIONS.map((o) => o.label)}
       about="Collects your holiday films by their TMDb keywords. Each collection is a row on Home and Recommended during its dates, and leaves Home afterwards. Needs Plex Pass."
       path="seasonal"
       running="Updating seasonal collections"
       enabled={value.enabled}
       onToggle={() => save.mutate({ ...value, enabled: !value.enabled })}
       error={save.error}
+      lastRunAt={lastRunAt}
     >
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Holidays">
         {SEASON_OPTIONS.map((o) => (

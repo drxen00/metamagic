@@ -26,7 +26,8 @@ export function Sheet({ open, onClose, label, children, className }: SheetProps)
         onCancel={onEscape(onClose)}
         className={cn(
           MODAL_SHELL,
-          "z-[1300] block",
+          // The panel scrolls by itself. While it slides in, the shell must not.
+          "z-[1300] block overflow-hidden",
           // No transition on the way in: what is still hidden can't take the focus.
           open ? "visible" : "invisible transition-[visibility] delay-300 duration-0",
         )}
@@ -47,14 +48,19 @@ export function Sheet({ open, onClose, label, children, className }: SheetProps)
             className,
           )}
         >
-          <button
-            onClick={onClose}
-            className="absolute right-4 top-4 z-10 rounded-lg bg-background/80 p-1.5 text-muted-foreground transition-colors hover:text-foreground"
-            aria-label="Close"
-          >
-            <X className="h-4 w-4" />
-          </button>
-          {open && children}
+          {/* The button goes too: while it's still there, React keeps the focus on it after closing. */}
+          {open && (
+            <>
+              <button
+                onClick={onClose}
+                className="absolute right-4 top-4 z-10 rounded-lg bg-background/80 p-1.5 text-muted-foreground transition-colors hover:text-foreground"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+              {children}
+            </>
+          )}
         </div>
       </dialog>
     </Portal>

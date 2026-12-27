@@ -59,7 +59,7 @@ You can also build your own:
 
 ### Automations
 
-Each one is a switch, with a **Run now** button when you don't want to wait.
+Each one is a tile with a switch, sorted into groups you can search. Click it for its settings and a **Run now** button when you don't want to wait.
 
 - **Franchise, studio and actor collections**, created and kept up to date for you.
 - **New movies in existing collections**, which puts new arrivals where they belong.
@@ -68,7 +68,7 @@ Each one is a switch, with a **Run now** button when you don't want to wait.
 - **Seasonal collections** for Christmas, Halloween, Thanksgiving and Valentine's Day, shown on Home only during their dates (Home rows need Plex Pass).
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/automations.webp" alt="Automations page with switches for Mediux Auto-Sync and each collection type" width="900" />
+  <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/automations.webp" alt="Automations page with tiles in three groups: artwork, your library, and charts, seasons and lists" width="900" />
 </p>
 
 ### Overlays

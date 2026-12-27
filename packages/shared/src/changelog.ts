@@ -13,6 +13,20 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.47.0",
+    title: "Everything in its place",
+    date: "2026-12-27",
+    added: [
+      "The Automations page is sorted into three groups: artwork, collections from your library, and charts, seasons and lists. Each automation is a tile that says what it does and what it's set to, with a switch right on it.",
+      "Click an automation to open its settings, its full explanation and Run now.",
+      "Search the Automations page, also by what's inside: a studio, an actor, a list or a holiday.",
+      "Libraries whose overlay badges stay up to date now show on the Automations page too.",
+    ],
+    fixed: [
+      "Closing a side panel puts the keyboard back where you were.",
+    ],
+  },
+  {
     version: "0.46.0",
     title: "Showtime",
     date: "2026-12-27",

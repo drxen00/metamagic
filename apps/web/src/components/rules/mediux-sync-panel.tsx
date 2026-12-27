@@ -5,12 +5,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronDown,
   ChevronRight,
+  ImageDown,
   Layers,
   Play,
   Pause,
   Plus,
   RotateCw,
-  Settings,
   Trash2,
   Tv,
   X,
@@ -26,11 +26,11 @@ import { api } from "@/lib/api";
 import { cn, imageUrl } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ErrorNote, LoadError } from "@/components/ui/error-note";
 import { Label, NativeSelect } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PosterPicker } from "@/components/library/poster-picker";
+import { AutomationTile } from "./automation-tile";
 import { JobDialog } from "./job-log";
 
 function relTime(ts?: number): string {
@@ -71,7 +71,7 @@ interface Change {
 export function MediuxSyncPanel() {
   const qc = useQueryClient();
   const [job, setJob] = React.useState<{ id: string; title: string } | null>(null);
-  const [showSettings, setShowSettings] = React.useState(false);
+  const [open, setOpen] = React.useState(false);
   const [trackedOpen, setTrackedOpen] = React.useState(false);
   const [untrackedOpen, setUntrackedOpen] = React.useState(false);
   const [sort, setSort] = React.useState<MediuxSort>("title");
@@ -107,11 +107,12 @@ export function MediuxSyncPanel() {
     return error ? (
       <LoadError error={error} onRetry={refetch} />
     ) : (
-      <Skeleton className="h-48 rounded-2xl" />
+      <Skeleton data-tile className="h-32 rounded-3xl" />
     );
   }
 
   const { enabled, watches } = data;
+  const active = watches.filter((w) => w.enabled).length;
   const mode = data.mode ?? "detect";
   const statusLine = !enabled
     ? "Off, so the sets you applied don’t change by themselves"
@@ -121,83 +122,61 @@ export function MediuxSyncPanel() {
 
   return (
     <>
-      <Card>
-        <CardHeader>
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0 flex-1 basis-80">
-              <CardTitle className="flex items-center gap-2">
-                <RotateCw className="h-4 w-4 shrink-0 text-muted-foreground" /> MediUX auto-sync
-              </CardTitle>
-              <CardDescription className="mt-1 max-w-2xl">
-                MetaMagic remembers every MediUX set you apply. With this on, new movies of a
-                series join the collection and get their poster, and new seasons and episodes get
-                their artwork.
-              </CardDescription>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <Button
-                size="sm"
-                variant={enabled ? "default" : "outline"}
-                aria-pressed={enabled}
-                aria-label="MediUX auto-sync"
-                loading={busy("sync", "PUT")}
-                onClick={() =>
-                  act.mutate({ path: "sync", method: "PUT", body: { enabled: !enabled } })
-                }
-              >
-                {enabled ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-                {enabled ? "On" : "Off"}
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                title="Settings"
-                aria-label="MediUX auto-sync: settings"
-                aria-expanded={showSettings}
-                onClick={() => setShowSettings((s) => !s)}
-              >
-                <Settings className="h-4 w-4" />
-              </Button>
-            </div>
+      <AutomationTile
+        icon={ImageDown}
+        title="MediUX auto-sync"
+        short="New seasons, episodes and movies get matching artwork"
+        status={
+          enabled
+            ? `${active} title${active === 1 ? "" : "s"}${data.lastCheckedAt ? `, checked ${relTime(data.lastCheckedAt)}` : ""}`
+            : "Off"
+        }
+        on={enabled && active > 0}
+        failed={watches.filter((w) => w.enabled && w.lastResult?.startsWith("Error")).length}
+        todo={watches.length ? undefined : "Apply a MediUX set to start"}
+        words={["Mediux", "posters", "title cards", ...watches.map((w) => w.title)]}
+        about="MetaMagic remembers every MediUX set you apply. With this on, new movies of a series join the collection and get their poster, and new seasons and episodes get their artwork."
+        enabled={enabled}
+        onToggle={() => act.mutate({ path: "sync", method: "PUT", body: { enabled: !enabled } })}
+        error={act.error}
+        open={open}
+        onOpenChange={setOpen}
+        actions={
+          <Button
+            size="sm"
+            variant="outline"
+            loading={busy("sync/run-all", "POST")}
+            disabled={!active}
+            onClick={() => act.mutate({ path: "sync/run-all", method: "POST", title: "Syncing everything" })}
+          >
+            <RotateCw className="h-3.5 w-3.5" /> Sync all now
+          </Button>
+        }
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-muted-foreground">{statusLine}</p>
+
+          <div className="space-y-2">
+            <Label htmlFor="sync-mode">When it applies new artwork</Label>
+            <NativeSelect
+              id="sync-mode"
+              className="max-w-full"
+              value={mode}
+              onChange={(e) =>
+                act.mutate({
+                  path: "sync",
+                  method: "PUT",
+                  body: { mode: e.target.value as MediuxSyncMode },
+                })
+              }
+            >
+              {(Object.keys(MODE_LABEL) as MediuxSyncMode[]).map((m) => (
+                <option key={m} value={m}>
+                  {MODE_LABEL[m]}
+                </option>
+              ))}
+            </NativeSelect>
           </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <p className="flex items-center gap-2 text-xs text-muted-foreground">
-            <span
-              aria-hidden
-              className={cn(
-                "h-2 w-2 shrink-0 rounded-full",
-                enabled ? "bg-success" : "bg-muted-foreground/40",
-              )}
-            />
-            {statusLine}
-          </p>
-
-          {showSettings && (
-            <div className="space-y-2">
-              <Label htmlFor="sync-mode">When it applies new artwork</Label>
-              <NativeSelect
-                id="sync-mode"
-                className="max-w-full"
-                value={mode}
-                onChange={(e) =>
-                  act.mutate({
-                    path: "sync",
-                    method: "PUT",
-                    body: { mode: e.target.value as MediuxSyncMode },
-                  })
-                }
-              >
-                {(Object.keys(MODE_LABEL) as MediuxSyncMode[]).map((m) => (
-                  <option key={m} value={m}>
-                    {MODE_LABEL[m]}
-                  </option>
-                ))}
-              </NativeSelect>
-            </div>
-          )}
-
-          <ErrorNote error={act.error} />
 
           {watches.length === 0 ? (
             <p className="text-sm text-muted-foreground">
@@ -208,37 +187,20 @@ export function MediuxSyncPanel() {
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Disclosure open={trackedOpen} onToggle={() => setTrackedOpen((o) => !o)}>
-                  {watches.length} tracked · {watches.filter((w) => w.enabled).length} active
+                  {watches.length} tracked · {active} active
                 </Disclosure>
-                <div className="flex items-center gap-2">
-                  {trackedOpen && (
-                    <NativeSelect
-                      value={sort}
-                      onChange={(e) => setSort(e.target.value as MediuxSort)}
-                      className="h-8 text-xs"
-                      aria-label="Sort"
-                    >
-                      <option value="title">Title (A–Z)</option>
-                      <option value="first-tracked">First tracked</option>
-                      <option value="recently-synced">Recently synced</option>
-                    </NativeSelect>
-                  )}
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    loading={busy("sync/run-all", "POST")}
-                    disabled={watches.every((w) => !w.enabled)}
-                    onClick={() =>
-                      act.mutate({
-                        path: "sync/run-all",
-                        method: "POST",
-                        title: "Syncing everything",
-                      })
-                    }
+                {trackedOpen && (
+                  <NativeSelect
+                    value={sort}
+                    onChange={(e) => setSort(e.target.value as MediuxSort)}
+                    className="h-8 text-xs"
+                    aria-label="Sort"
                   >
-                    <RotateCw className="h-3.5 w-3.5" /> Sync all now
-                  </Button>
-                </div>
+                    <option value="title">Title (A–Z)</option>
+                    <option value="first-tracked">First tracked</option>
+                    <option value="recently-synced">Recently synced</option>
+                  </NativeSelect>
+                )}
               </div>
               {trackedOpen && (
                 <ul className="divide-y divide-border">
@@ -282,8 +244,8 @@ export function MediuxSyncPanel() {
               )}
             </div>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </AutomationTile>
 
       <JobDialog
         jobId={job?.id ?? null}
