@@ -13,6 +13,15 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.48.1",
+    title: "Pick it up, put it down",
+    date: "2026-12-27",
+    added: [
+      "Dragging a badge in the overlay list lifts it off the page, and the others slide out of its way.",
+      "Marquee's preview moves with you: badges glide along the bar while you drag, in the list or on the poster.",
+    ],
+  },
+  {
     version: "0.48.0",
     title: "Your order, your side",
     date: "2026-12-27",

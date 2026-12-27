@@ -422,7 +422,7 @@ export async function marqueeArt(
   contents: BadgeContent[],
   side: BarSide,
   poster: { width: number; height: number },
-): Promise<BadgeArt & { slots: BarSlot[] }> {
+): Promise<BadgeArt & { slots: BarSlot[]; empty: string }> {
   const upright = side === "left" || side === "right";
   const thick = upright ? 150 : 116;
   const long = upright ? poster.height : poster.width;
@@ -444,7 +444,7 @@ export async function marqueeArt(
   const gap = between ? Math.min(upright ? 54 : 150, (room - total * k) / between) : 0;
   let start = (long - total * k - gap * between) / 2;
   const slots = badges.map(({ body }, i): BarSlot => {
-    const around = Math.min(gap / 2, 20);
+    const around = between ? Math.min(gap / 2, 20) : 20;
     const size = sizes[i] * k + around * 2;
     const along = start - around;
     start += sizes[i] * k + gap;
@@ -461,12 +461,12 @@ export async function marqueeArt(
 
   // The shade gets darker towards the bar. The line on its edge runs along it.
   const [x1, y1, x2, y2] = { bottom: [0, 0, 0, 1], top: [0, 1, 0, 0], left: [1, 0, 0, 0], right: [0, 0, 1, 0] }[side];
-  const body =
+  const empty =
     `<defs><linearGradient id="shade" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"><stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".55"/></linearGradient>` +
     `<linearGradient id="line" x1="0" y1="0" x2="${upright ? 0 : 1}" y2="${upright ? 1 : 0}"><stop offset="0" stop-color="#ffd23f"/><stop offset="1" stop-color="#ff7a2f"/></linearGradient></defs>` +
     strip(thick, 90, 'fill="url(#shade)"') +
     strip(0, thick, 'fill="#08090c" fill-opacity=".74"') +
-    strip(thick - 4, 4, 'fill="url(#line)"') +
-    slots.map((s) => `<g transform="translate(${s.x} ${s.y})">${s.body}</g>`).join("");
-  return { ...poster, plate: strip(0, thick, 'fill="#fff"'), body, slots };
+    strip(thick - 4, 4, 'fill="url(#line)"');
+  const body = empty + slots.map((s) => `<g transform="translate(${s.x} ${s.y})">${s.body}</g>`).join("");
+  return { ...poster, plate: strip(0, thick, 'fill="#fff"'), body, slots, empty };
 }

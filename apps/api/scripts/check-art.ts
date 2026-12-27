@@ -105,6 +105,24 @@ for (const style of overlayStyleSchema.options) {
   const boxes = await badgeLayout(preset, item);
   // HDR shares a plate with the resolution, except in these two.
   assert.equal(boxes.length, { marquee: 5, classic: 3 }[style as string] ?? 4, style);
+  if (style === "marquee") {
+    // The editor lays the badges over an empty bar. That has to look like the real thing.
+    const layered = await sharp(await compositePoster(backdrop, preset, item, true))
+      .composite(
+        boxes.map((b) => ({
+          input: Buffer.from(b.imageUrl.split(",")[1], "base64"),
+          left: Math.round(b.x * 1000),
+          top: Math.round(b.y * 1500),
+        })),
+      )
+      .toBuffer();
+    const bar = { left: 0, top: 1384, width: 1000, height: 116 };
+    const off = await sharp(await sharp(layered).composite([{ input: drawn, blend: "difference" }]).toBuffer())
+      .extract(bar)
+      .stats();
+    const mean = Math.max(...off.channels.slice(0, 3).map((c) => c.mean));
+    assert.ok(mean < 2, `the marquee preview differs from the poster by ${mean}`);
+  }
   if (samples) {
     const area =
       style === "marquee"

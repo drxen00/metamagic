@@ -476,8 +476,7 @@ export async function badgeLayout(
     const { slots } = await marqueeArt(contents.map((c) => c.content), preset.bar, POSTER);
     return Promise.all(
       slots.map(async ({ x, y, width, height, body }, i) => {
-        const back = `<rect width="100%" height="100%" rx="12" fill="#08090c"/>`;
-        const png = await sharp(svgImage(Math.round(width), Math.round(height), BADGE_DEFS + back + body)).png().toBuffer();
+        const png = await sharp(svgImage(Math.round(width), Math.round(height), BADGE_DEFS + body)).png().toBuffer();
         return {
           index: contents[i].index,
           label: contents[i].label,
@@ -550,6 +549,8 @@ export async function compositePoster(
   if (preset.style === "marquee") {
     const contents = await badgeContents(preset, item, preview, resolved);
     const art = await marqueeArt(contents.map((c) => c.content), preset.bar, POSTER);
+    // The editor puts the badges on itself, from badgeLayout, so they can move while they're dragged.
+    if (preview) art.body = art.empty;
     layers = contents.length ? await drawnLayers(poster, [{ art, left: 0, top: 0, scale: 1 }]) : [];
   } else {
     const placed = await placeBadges(preset, item, preview, resolved);
