@@ -13,6 +13,21 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.48.0",
+    title: "Your order, your side",
+    date: "2026-12-27",
+    added: [
+      "Marquee: put the bar at the bottom, the top or down either side of the poster.",
+      "Marquee shows your badges in the order of your list. Drag them in the list or right on the preview poster. If you already use Marquee, check its order: badges used to sort themselves.",
+      "An overlay takes one of each badge now, except custom text and one rating per score. What you've added leaves the list, and comes back when you remove it.",
+      "Pause all moved from Settings to the Automations page.",
+    ],
+    fixed: [
+      "Classic's sample picture shows the grey you start with, not blue.",
+      "The Automations page opens faster: it no longer reads all your collections from Plex first.",
+    ],
+  },
+  {
     version: "0.47.0",
     title: "Everything in its place",
     date: "2026-12-27",

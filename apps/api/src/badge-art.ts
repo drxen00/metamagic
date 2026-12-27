@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
-import type { Badge, MediaItem, OverlayStyle } from "@metamagic/shared";
+import type { Badge, BarSide, MediaItem, OverlayStyle } from "@metamagic/shared";
 import { escapeXml, fontAttributes, measureText, type Face } from "./svg-text.js";
 
 /**
@@ -307,7 +307,6 @@ export const BADGE_DEFS = `<defs>
 <linearGradient id="onyx" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b2f37"/><stop offset=".5" stop-color="#15181d"/><stop offset="1" stop-color="#0a0b0e"/></linearGradient>
 <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe9a6"/><stop offset=".3" stop-color="#f1b73c"/><stop offset=".55" stop-color="#9a6416"/><stop offset=".78" stop-color="#ffd977"/><stop offset="1" stop-color="#b57a1d"/></linearGradient>
 <linearGradient id="signal" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffd23f"/><stop offset="1" stop-color="#ff7a2f"/></linearGradient>
-<linearGradient id="rise" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".55"/></linearGradient>
 <filter id="drop" x="-30%" y="-40%" width="160%" height="200%"><feGaussianBlur in="SourceAlpha" stdDeviation="9"/><feOffset dy="6"/><feComponentTransfer><feFuncA type="linear" slope=".5"/></feComponentTransfer></filter></defs>`;
 
 /** A score as a ring that fills up to it. */
@@ -373,69 +372,101 @@ export async function badgeArt(style: DrawnStyle, content: BadgeContent): Promis
   return { width, height, plate, body: body + inner.draw((width - inner.width) / 2, height / 2) };
 }
 
-/**
- * Every badge in one bar along the bottom: scores and facts on the left, the
- * file and where it's from on the right, and what's new on a tab above it.
- */
+/** One badge in the bar: the space it gets, and how to draw it there. */
+export interface BarSlot {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Drawn from the slot's own top left corner. */
+  body: string;
+}
+
+/** A badge without a plate. Given a `maxWidth`, its parts and words go under each other to fit. */
+async function bare(content: BadgeContent, maxWidth?: number) {
+  const pad = content.tone ? 14 : 0;
+  // Everything a little smaller than on a plate.
+  const parts = content.parts.map((p): Part => {
+    if (p.kind === "logo") return { ...p, height: p.height * 0.84 };
+    return p.kind === "text" ? { ...p, size: p.size * 0.88 } : p;
+  });
+  const lines = maxWidth
+    ? parts.flatMap((p): Part[][] =>
+        p.kind === "text" ? p.text.split(/\s+/).map((text) => [{ ...p, text }]) : [[p]],
+      )
+    : [parts];
+  const rows = await Promise.all(
+    lines.map(async (line) => {
+      const content = await row(line, 11);
+      const k = maxWidth ? Math.min(1, (maxWidth - pad * 2) / content.width) : 1;
+      const tall = line.map((p) => (p.kind === "logo" ? p.height : p.kind === "text" ? p.size * CAP_HEIGHT : 0));
+      return { content, k, width: content.width * k, height: Math.max(...tall) * k };
+    }),
+  );
+  const width = Math.max(...rows.map((r) => r.width)) + pad * 2;
+  const height = rows.reduce((sum, r) => sum + r.height + 11, -11) + pad * 2;
+  let y = pad - height / 2;
+  let body = content.tone
+    ? `<rect x="${-width / 2}" y="${-height / 2}" width="${width}" height="${height}" rx="10" fill="url(#signal)"/>`
+    : "";
+  for (const r of rows) {
+    body += `<g transform="translate(${-r.width / 2} ${y + r.height / 2}) scale(${r.k})">${r.content.draw(0, 0)}</g>`;
+    y += r.height + 11;
+  }
+  /** Drawn around its middle. */
+  return { width, height, body };
+}
+
+/** Every badge in one bar along a side of the poster, in the order given. */
 export async function marqueeArt(
-  badges: { badge: Badge; content: BadgeContent }[],
-  posterWidth: number,
-): Promise<BadgeArt> {
-  const margin = 34;
-  const tab = badges.filter(({ badge }) => badge.type === "new" || badge.type === "text");
-  const left = badges.filter(({ badge }) => ["rating", "ageRating", "runtime"].includes(badge.type));
-  const right = badges.filter((b) => !tab.includes(b) && !left.includes(b));
-
-  // Everything a little smaller than on a plate, and further apart than what's inside a badge.
-  const line = (group: typeof badges) =>
-    row(
-      group.flatMap(({ content }, i) =>
-        content.parts.map((p, j): Part => {
-          const gap = j ? 11 : i ? 30 : 0;
-          if (p.kind === "logo") return { ...p, height: p.height * 0.84, gap };
-          return p.kind === "text" ? { ...p, size: p.size * 0.88, gap } : p;
-        }),
-      ),
-      0,
-    );
-  const [l, r] = await Promise.all([line(left), line(right)]);
-  const barHeight = left.length + right.length ? 116 : 0;
-  const tabHeight = tab.length ? 50 : 0;
-  const fade = 90;
-  const height = fade + barHeight;
-  const cy = fade + barHeight / 2 + 2;
-  const k = Math.min(1, (posterWidth - margin * 2) / (l.width + r.width + (left.length && right.length ? 34 : 0)));
-  const at = (x: number, content: Row) =>
-    `<g transform="translate(${x} ${cy}) scale(${k})">${content.draw(0, 0)}</g>`;
-
-  let body = `<rect width="${posterWidth}" height="${fade}" fill="url(#rise)"/>`;
-  if (barHeight) {
-    body +=
-      `<rect y="${fade}" width="${posterWidth}" height="${barHeight}" fill="#08090c" fill-opacity=".74"/>` +
-      `<rect y="${fade}" width="${posterWidth}" height="4" fill="url(#signal)"/>` +
-      at(margin, l) +
-      at(posterWidth - margin - r.width * k, r);
-  }
-  if (tabHeight) {
-    const text = await row(
-      tab.flatMap(({ content }, i): Part[] =>
-        content.parts.map((p) =>
-          p.kind === "text" ? { ...p, size: 28, spacing: 0.05, fill: DARK, gap: i ? 34 : 0 } : p,
-        ),
-      ),
-      0,
-    );
-    const fit = Math.min(1, (posterWidth * 0.8) / text.width);
-    const width = text.width * fit + margin * 2;
-    const top = fade - tabHeight;
-    body +=
-      `<path d="M0 ${fade + 4}V${top}H${width - 18}Q${width} ${top} ${width} ${top + 18}V${fade + 4}Z" fill="url(#signal)"/>` +
-      `<g transform="translate(${margin} ${top + tabHeight / 2 + 2}) scale(${fit})">${text.draw(0, 0)}</g>`;
-  }
-  return {
-    width: posterWidth,
-    height,
-    plate: barHeight ? `<rect y="${fade}" width="${posterWidth}" height="${barHeight}" fill="#fff"/>` : "",
-    body,
+  contents: BadgeContent[],
+  side: BarSide,
+  poster: { width: number; height: number },
+): Promise<BadgeArt & { slots: BarSlot[] }> {
+  const upright = side === "left" || side === "right";
+  const thick = upright ? 150 : 116;
+  const long = upright ? poster.height : poster.width;
+  /** A rectangle by how far it is from the bar's edge of the poster, and how thick. */
+  const strip = (from: number, size: number, attrs: string) => {
+    const at = side === "bottom" || side === "right" ? (upright ? poster.width : poster.height) - from - size : from;
+    return upright
+      ? `<rect x="${at}" width="${size}" height="${long}" ${attrs}/>`
+      : `<rect y="${at}" width="${long}" height="${size}" ${attrs}/>`;
   };
+
+  const badges = await Promise.all(contents.map((c) => bare(c, upright ? thick - 32 : undefined)));
+  const sizes = badges.map((b) => (upright ? b.height : b.width));
+  const total = sizes.reduce((sum, s) => sum + s, 0);
+  const room = long - 34 * 2;
+  const between = badges.length - 1;
+  const k = Math.min(1, room / (total + 30 * between));
+  // Spread out, but not so far that a few badges no longer look like one bar.
+  const gap = between ? Math.min(upright ? 54 : 150, (room - total * k) / between) : 0;
+  let start = (long - total * k - gap * between) / 2;
+  const slots = badges.map(({ body }, i): BarSlot => {
+    const around = Math.min(gap / 2, 20);
+    const size = sizes[i] * k + around * 2;
+    const along = start - around;
+    start += sizes[i] * k + gap;
+    const across = side === "bottom" ? poster.height - thick : side === "right" ? poster.width - thick : 0;
+    const [width, height] = upright ? [thick, size] : [size, thick];
+    return {
+      x: upright ? across : along,
+      y: upright ? along : across,
+      width,
+      height,
+      body: `<g transform="translate(${width / 2} ${height / 2}) scale(${k})">${body}</g>`,
+    };
+  });
+
+  // The shade gets darker towards the bar. The line on its edge runs along it.
+  const [x1, y1, x2, y2] = { bottom: [0, 0, 0, 1], top: [0, 1, 0, 0], left: [1, 0, 0, 0], right: [0, 0, 1, 0] }[side];
+  const body =
+    `<defs><linearGradient id="shade" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"><stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".55"/></linearGradient>` +
+    `<linearGradient id="line" x1="0" y1="0" x2="${upright ? 0 : 1}" y2="${upright ? 1 : 0}"><stop offset="0" stop-color="#ffd23f"/><stop offset="1" stop-color="#ff7a2f"/></linearGradient></defs>` +
+    strip(thick, 90, 'fill="url(#shade)"') +
+    strip(0, thick, 'fill="#08090c" fill-opacity=".74"') +
+    strip(thick - 4, 4, 'fill="url(#line)"') +
+    slots.map((s) => `<g transform="translate(${s.x} ${s.y})">${s.body}</g>`).join("");
+  return { ...poster, plate: strip(0, thick, 'fill="#fff"'), body, slots };
 }

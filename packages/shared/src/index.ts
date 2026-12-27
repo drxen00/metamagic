@@ -1201,14 +1201,19 @@ export const RATING_SOURCES = [
   { id: "tmdb", label: "TMDb" },
 ] as const;
 
-/** How a preset's badges look. "marquee" puts them all in one bar along the bottom. */
+/** How a preset's badges look. "marquee" puts them all in one bar, in the order of the list. */
 export const overlayStyleSchema = z.enum(["glass", "onyx", "marquee", "gauge", "classic"]);
 export type OverlayStyle = z.infer<typeof overlayStyleSchema>;
+
+/** The side of the poster a marquee's bar is on. */
+export const barSideSchema = z.enum(["bottom", "top", "left", "right"]);
+export type BarSide = z.infer<typeof barSideSchema>;
 
 export const overlayPresetInputSchema = z.object({
   name: z.string().min(1, "Give the preset a name"),
   /** Presets from before there were styles are "classic", and keep looking the same. */
   style: overlayStyleSchema.default("classic"),
+  bar: barSideSchema.default("bottom"),
   badges: z.array(badgeSchema).min(1, "Add at least one badge"),
 });
 export type OverlayPresetInput = z.infer<typeof overlayPresetInputSchema>;

@@ -6,14 +6,12 @@ import { CheckCircle2, Server, Unplug } from "lucide-react";
 import { GoldDollar } from "@/components/shell/gold-dollar";
 import { DONATE_URL } from "@/components/shell/app-bar";
 import type {
-  AutomationSettings,
   ConnectionStatus,
   IntegrationsStatus,
   LibrarySection,
   PlexServerInfo,
 } from "@metamagic/shared";
 import { api } from "@/lib/api";
-import { cn } from "@/lib/utils";
 import { Topbar } from "@/components/shell/topbar";
 import { MediuxImportPanel } from "@/components/library/mediux-import-panel";
 import { ArrSettingsCards } from "@/components/settings/arr-settings";
@@ -203,7 +201,6 @@ export default function SettingsPage() {
             </Card>
 
             <IntegrationsCard />
-            <AutomationsCard />
             <MediuxImportCard />
           </div>
           <div className="space-y-6">
@@ -433,60 +430,6 @@ function PosterLanguages({ status }: { status: IntegrationsStatus }) {
       />
       {save.isSuccess && !dirty && <p className="text-xs text-success">Saved</p>}
     </div>
-  );
-}
-
-function AutomationsCard() {
-  const qc = useQueryClient();
-
-  const { data: settings, error } = useQuery({
-    queryKey: ["automations"],
-    queryFn: () => api<AutomationSettings>("/api/settings/automations"),
-  });
-
-  const update = useMutation({
-    mutationFn: (body: Record<string, unknown>) =>
-      api<AutomationSettings>("/api/settings/automations", {
-        method: "PUT",
-        body: JSON.stringify(body),
-      }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["automations"] }),
-  });
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Automations</CardTitle>
-        <CardDescription>
-          Lists, presets, MediUX syncs and overlays run by themselves in the background. Pausing
-          stops all of them until you resume.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <div className="flex items-center justify-between gap-4">
-          <p className="flex items-center gap-2 text-sm font-medium">
-            <span
-              aria-hidden
-              className={cn(
-                "h-2 w-2 shrink-0 rounded-full",
-                settings && !settings.paused ? "bg-success" : "bg-muted-foreground/40",
-              )}
-            />
-            {!settings ? "Checking…" : settings.paused ? "Paused" : "Running"}
-          </p>
-          <Button
-            variant={settings?.paused ? "default" : "outline"}
-            size="sm"
-            disabled={!settings}
-            loading={update.isPending}
-            onClick={() => update.mutate({ paused: !settings?.paused })}
-          >
-            {settings?.paused ? "Resume" : "Pause all"}
-          </Button>
-        </div>
-        <ErrorNote error={update.error ?? error} className="mt-3" />
-      </CardContent>
-    </Card>
   );
 }
 
