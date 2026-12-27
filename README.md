@@ -73,7 +73,7 @@ Each one is a tile with a switch, sorted into groups you can search. Click it fo
 
 ### Overlays
 
-Add badges for resolution, HDR, audio, IMDb, Rotten Tomatoes and TMDb scores, age rating, runtime, edition, network, streaming service, new arrivals or your own text, in one of five styles. Drag them into place on a live preview, then apply the design to a whole library and let MetaMagic keep it up to date as titles arrive or change. Every original poster is saved first, so you can restore them all.
+Add badges for resolution, HDR, audio, IMDb, Rotten Tomatoes and TMDb scores, age rating, runtime, edition, network, streaming service, new arrivals or your own text, in one of five styles. Drag them into place on a live preview, or line them up in one bar on any side of the poster, then apply the design to a whole library and let MetaMagic keep it up to date as titles arrive or change. Every original poster is saved first, so you can restore them all.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/overlays.webp" alt="Overlay editor with a 4K badge on a live poster preview" width="900" />

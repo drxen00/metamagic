@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  GripVertical,
   History,
   Layers,
   Plus,
@@ -19,6 +20,7 @@ import {
   type BadgeBox,
   type BadgePosition,
   type BadgeType,
+  type BarSide,
   type LibrarySection,
   type MediaItem,
   type OverlayPreset,
@@ -35,6 +37,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { ErrorNote, LoadError } from "@/components/ui/error-note";
 import { Check, Input, Label, NativeSelect, NumberInput } from "@/components/ui/input";
+import { Pill } from "@/components/ui/pill";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ColorPicker } from "@/components/ui/color-picker";
 import { JobDialog } from "@/components/rules/job-log";
@@ -57,7 +60,7 @@ const BADGE_TYPES: { id: BadgeType; label: string; hint: string }[] = [
 const STYLES: { id: OverlayStyle; label: string; hint: string }[] = [
   { id: "onyx", label: "Onyx & gold", hint: "Black plates with a gold edge" },
   { id: "glass", label: "Glass", hint: "Frosted, so the poster shows through" },
-  { id: "marquee", label: "Marquee", hint: "Everything in one bar along the bottom" },
+  { id: "marquee", label: "Marquee", hint: "Everything in one bar, on the side you pick" },
   { id: "gauge", label: "Gauge", hint: "Scores as dials, the rest as pills" },
   { id: "classic", label: "Classic", hint: "Plain text on a color you pick" },
 ];
@@ -69,6 +72,13 @@ const POSITIONS: { id: BadgePosition; label: string }[] = [
   { id: "bottom-left", label: "Bottom left" },
   { id: "bottom-center", label: "Bottom center" },
   { id: "bottom-right", label: "Bottom right" },
+];
+
+const BAR_SIDES: { id: BarSide; label: string }[] = [
+  { id: "bottom", label: "Bottom" },
+  { id: "top", label: "Top" },
+  { id: "left", label: "Left side" },
+  { id: "right", label: "Right side" },
 ];
 
 const PRESET_COLORS = ["#111827", "#1d4ed8", "#7c3aed", "#b45309", "#16a34a", "#be123c"];
@@ -84,31 +94,108 @@ const START_AT: Partial<Record<BadgeType, BadgePosition>> = {
   streaming: "top-right",
 };
 
+/** The scores no rating badge shows yet. "" is the one Plex shows. */
+function freeScores(badges: BadgeSpec[]): string[] {
+  const used = badges.filter((b) => b.type === "rating").map((b) => b.value ?? "");
+  // Plex never shows the critics' score by default, so that makes the best second badge.
+  const scores = ["rt-critics", "imdb", "tmdb", "rt-audience"];
+  return (used.length ? [...scores, ""] : ["", ...scores]).filter((s) => !used.includes(s));
+}
+
+/** One of each is enough, except your own text, and a rating for each score. */
+function canAdd(type: BadgeType, badges: BadgeSpec[]): boolean {
+  if (type === "text") return true;
+  return type === "rating" ? freeScores(badges).length > 0 : !badges.some((b) => b.type === type);
+}
+
 function newBadge(type: BadgeType, existing: BadgeSpec[] = []): BadgeSpec {
-  // The first rating is the score Plex shows. That's never the critics' one, so it comes next.
-  const used = existing.filter((b) => b.type === "rating").map((b) => b.value);
-  const nextSource = used.length
-    ? ["rt-critics", "imdb", "tmdb", "rt-audience"].find((s) => !used.includes(s))
-    : undefined;
   return {
     type,
     position: START_AT[type] ?? "top-left",
     scale: 1,
     color: "#111827",
-    value: { text: "REMUX", new: "30", rating: nextSource }[type as string],
+    value: { text: "REMUX", new: "30", rating: freeScores(existing)[0] || undefined }[type as string],
   };
+}
+
+/** Moves its row through a list: by dragging it, or with the arrow keys. */
+function RowHandle({
+  index,
+  label,
+  onMove,
+  onDragging,
+}: {
+  index: number;
+  label: string;
+  onMove: (from: number, to: number) => void;
+  onDragging: (index: number | null) => void;
+}) {
+  /** Where the row is now, while it's dragged. */
+  const at = React.useRef<number | null>(null);
+  const rowsOf = (handle: HTMLElement) => [...handle.closest("[data-rows]")!.children] as HTMLElement[];
+  const go = (to: number) => {
+    onMove(at.current!, to);
+    onDragging(to);
+    at.current = to;
+  };
+  const stop = () => {
+    at.current = null;
+    onDragging(null);
+  };
+  return (
+    <button
+      type="button"
+      data-handle
+      aria-label={`Move ${label}, number ${index + 1}. Drag it, or use the arrow keys.`}
+      title="Drag to change the order"
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        at.current = index;
+        onDragging(index);
+      }}
+      onPointerMove={(e) => {
+        if (at.current === null) return;
+        // Past the middle of another row, it takes that row's place.
+        const now = at.current;
+        const past = rowsOf(e.currentTarget).map((row) => {
+          const r = row.getBoundingClientRect();
+          return e.clientY > r.top + r.height / 2;
+        });
+        const above = past.findIndex((is, i) => i < now && !is);
+        const below = past.findLastIndex((is, i) => i > now && is);
+        if (above >= 0) go(above);
+        else if (below >= 0) go(below);
+      }}
+      onPointerUp={stop}
+      onPointerCancel={stop}
+      onKeyDown={(e) => {
+        const to = index + ({ ArrowUp: -1, ArrowDown: 1 }[e.key] ?? 0);
+        const row = rowsOf(e.currentTarget)[to];
+        if (to === index || !row) return;
+        e.preventDefault();
+        onMove(index, to);
+        row.querySelector<HTMLElement>("[data-handle]")?.focus();
+      }}
+      className="-ml-1 cursor-grab touch-none rounded-md p-1 text-muted-foreground hover:bg-secondary hover:text-foreground active:cursor-grabbing"
+    >
+      <GripVertical className="h-4 w-4" />
+    </button>
+  );
 }
 
 /**
  * A layer of invisible handles over the preview, one on each badge drawn there.
  * Dragging one carries the badge along, and writes where it landed (0–1) onto
- * the badge, which the server uses for the next drawing.
+ * the badge, which the server uses for the next drawing. In a marquee's bar a
+ * badge only moves `along` it.
  */
 function DraggableBadges({
   boxes,
+  along,
   onMove,
 }: {
   boxes: BadgeBox[];
+  along?: "x" | "y";
   onMove: (box: BadgeBox, x: number, y: number) => void;
 }) {
   const layerRef = React.useRef<HTMLDivElement>(null);
@@ -133,8 +220,8 @@ function DraggableBadges({
     const rect = layerRef.current.getBoundingClientRect();
     setLive({
       index: box.index,
-      x: clamp((e.clientX - grab.current.x - rect.left) / rect.width, 1 - box.w),
-      y: clamp((e.clientY - grab.current.y - rect.top) / rect.height, 1 - box.h),
+      x: along === "y" ? box.x : clamp((e.clientX - grab.current.x - rect.left) / rect.width, 1 - box.w),
+      y: along === "x" ? box.y : clamp((e.clientY - grab.current.y - rect.top) / rect.height, 1 - box.h),
     });
   };
 
@@ -157,14 +244,17 @@ function DraggableBadges({
             onPointerUp={() => endDrag(box)}
             onPointerCancel={() => endDrag(box)}
             aria-label={`Move the ${box.label} badge`}
-            title="Drag to position this badge"
+            title={along ? "Drag to change the order" : "Drag to position this badge"}
             style={{
               left: `${pos.x * 100}%`,
               top: `${pos.y * 100}%`,
               width: `${box.w * 100}%`,
               height: `${box.h * 100}%`,
             }}
-            className="pointer-events-auto absolute cursor-grab touch-none select-none rounded-md ring-white/70 hover:ring-2 focus-visible:ring-2 active:cursor-grabbing"
+            className={cn(
+              "pointer-events-auto absolute cursor-grab touch-none select-none rounded-md ring-white/70 hover:ring-2 focus-visible:ring-2 active:cursor-grabbing",
+              moved && "z-10",
+            )}
           >
             {moved && (
               // eslint-disable-next-line @next/next/no-img-element
@@ -181,6 +271,8 @@ export default function OverlaysPage() {
   const qc = useQueryClient();
   const [name, setName] = React.useState("My overlay");
   const [style, setStyle] = React.useState<OverlayStyle>("onyx");
+  const [bar, setBar] = React.useState<BarSide>("bottom");
+  const [dragging, setDragging] = React.useState<number | null>(null);
   const [badges, setBadges] = React.useState<BadgeSpec[]>(() =>
     (["resolution", "hdr", "rating"] as const).map((type) => newBadge(type)),
   );
@@ -264,7 +356,7 @@ export default function OverlaysPage() {
     setPreviewError(null);
     setPreviewLoading(true);
     try {
-      const body = JSON.stringify({ style, badges });
+      const body = JSON.stringify({ style, bar, badges });
       const [res, layout] = await Promise.all([
         fetch(`/api/overlays/preview?ratingKey=${previewItem.ratingKey}`, {
           method: "POST",
@@ -299,7 +391,7 @@ export default function OverlaysPage() {
     } finally {
       if (render === latestRender.current) setPreviewLoading(false);
     }
-  }, [previewItem?.ratingKey, noSample, style, badges]);
+  }, [previewItem?.ratingKey, noSample, style, bar, badges]);
 
   React.useEffect(() => {
     const t = setTimeout(renderPreview, 400);
@@ -311,11 +403,11 @@ export default function OverlaysPage() {
       editingId
         ? api<OverlayPreset>(`/api/overlays/presets/${editingId}`, {
             method: "PUT",
-            body: JSON.stringify({ name, style, badges }),
+            body: JSON.stringify({ name, style, bar, badges }),
           })
         : api<OverlayPreset>("/api/overlays/presets", {
             method: "POST",
-            body: JSON.stringify({ name, style, badges }),
+            body: JSON.stringify({ name, style, bar, badges }),
           }),
     onSuccess: (preset) => {
       setEditingId(preset.id);
@@ -366,6 +458,15 @@ export default function OverlaysPage() {
   const updateBadge = (index: number, patch: Partial<BadgeSpec>) =>
     setBadges((prev) => prev.map((b, i) => (i === index ? { ...b, ...patch } : b)));
 
+  const moveBadge = (from: number, to: number) =>
+    setBadges((prev) => {
+      const next = [...prev];
+      next.splice(to, 0, ...next.splice(from, 1));
+      return next;
+    });
+  /** The direction badges run in a marquee's bar. */
+  const along = style !== "marquee" ? undefined : bar === "left" || bar === "right" ? "y" : "x";
+
   const nameOf = (id: string) => sections?.find((s) => s.id === id)?.title ?? "a removed library";
   const sectionName = sectionId ? nameOf(sectionId) : "this library";
   const presetName = (id: number) => presets?.find((p) => p.id === id)?.name ?? "a removed preset";
@@ -405,7 +506,7 @@ export default function OverlaysPage() {
         }
       />
 
-      <div className="grid gap-6 p-4 md:p-8 lg:grid-cols-[minmax(0,1fr)_420px]">
+      <div className="grid grid-cols-1 gap-6 p-4 md:p-8 lg:grid-cols-[minmax(0,1fr)_420px]">
         {/* Designer */}
         <div className="space-y-4">
           <Card>
@@ -454,26 +555,82 @@ export default function OverlaysPage() {
                   ))}
                 </div>
                 {style === "marquee" && (
-                  <p className="text-xs text-muted-foreground">
-                    The bar arranges your badges itself, so they have no position or size here.
-                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1" role="group" aria-label="Where the bar goes">
+                    <span className="mr-1.5 text-sm">Where the bar goes</span>
+                    {BAR_SIDES.map((s) => (
+                      <Pill key={s.id} on={bar === s.id} onClick={() => setBar(s.id)}>
+                        {s.label}
+                      </Pill>
+                    ))}
+                  </div>
                 )}
               </div>
 
-              <div className="space-y-3">
+              {style === "marquee" && badges.length > 1 && (
+                <p className="text-xs text-muted-foreground">
+                  The bar shows your badges in this order, {along === "y" ? "top to bottom" : "left to right"}.
+                  Drag them here or in the preview.
+                </p>
+              )}
+              <div className="space-y-3" data-rows>
                 {badges.map((badge, i) => (
                   <div
                     key={i}
-                    className="space-y-3 rounded-lg border border-border/60 bg-secondary/20 p-3"
+                    className={cn(
+                      "space-y-3 rounded-lg border bg-secondary/20 p-3",
+                      dragging === i ? "border-primary bg-secondary/60" : "border-border/60",
+                    )}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex min-w-0 flex-wrap items-center gap-2">
-                        <Badge variant="secondary">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <RowHandle
+                          index={i}
+                          label={typeName(badge.type)}
+                          onMove={moveBadge}
+                          onDragging={setDragging}
+                        />
+                        <Badge variant="secondary" className="shrink-0">
                           {typeName(badge.type)}
                         </Badge>
-                        <span className="text-xs text-muted-foreground">
-                          {BADGE_TYPES.find((t) => t.id === badge.type)?.hint}
-                        </span>
+                        {badge.type === "rating" ? (
+                          <NativeSelect
+                            aria-label="Score"
+                            className="h-8 min-w-0 text-xs"
+                            value={badge.value ?? ""}
+                            onChange={(e) => updateBadge(i, { value: e.target.value || undefined })}
+                          >
+                            {[{ id: "", label: "The score Plex shows" }, ...RATING_SOURCES]
+                              .filter((s) => s.id === (badge.value ?? "") || freeScores(badges).includes(s.id))
+                              .map((s) => (
+                                <option key={s.id} value={s.id}>
+                                  {s.label}
+                                </option>
+                              ))}
+                          </NativeSelect>
+                        ) : badge.type === "text" ? (
+                          <Input
+                            aria-label="Text"
+                            value={badge.value ?? ""}
+                            onChange={(e) => updateBadge(i, { value: e.target.value })}
+                            className="h-8 w-full max-w-52 text-xs"
+                          />
+                        ) : badge.type === "new" ? (
+                          <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                            for
+                            <NumberInput
+                              min={1}
+                              max={365}
+                              value={Number(badge.value) || 30}
+                              onChange={(days) => updateBadge(i, { value: String(days) })}
+                              className="h-8 w-16 text-xs"
+                            />
+                            days
+                          </label>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">
+                            {BADGE_TYPES.find((t) => t.id === badge.type)?.hint}
+                          </span>
+                        )}
                       </div>
                       <button
                         onClick={() => setBadges((prev) => prev.filter((_, idx) => idx !== i))}
@@ -531,60 +688,11 @@ export default function OverlaysPage() {
                       </div>
                     )}
 
-                    {badge.type === "rating" && (
-                      <div className="space-y-1.5">
-                        <Label htmlFor={`source-${i}`} className="text-xs">
-                          Score
-                        </Label>
-                        <NativeSelect
-                          id={`source-${i}`}
-                          value={badge.value ?? ""}
-                          onChange={(e) => updateBadge(i, { value: e.target.value || undefined })}
-                        >
-                          <option value="">The one Plex shows</option>
-                          {RATING_SOURCES.map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.label}
-                            </option>
-                          ))}
-                        </NativeSelect>
-                      </div>
-                    )}
-
                     {badge.type === "streaming" && (
                       <p className="text-xs text-muted-foreground">
                         Each title gets the logo of the service it streams on in the US, from TMDb.
                         Titles on no subscription service get none. Needs a TMDb API key in Settings.
                       </p>
-                    )}
-
-                    {badge.type === "text" && (
-                      <div className="space-y-1.5">
-                        <Label htmlFor={`text-${i}`} className="text-xs">
-                          Text
-                        </Label>
-                        <Input
-                          id={`text-${i}`}
-                          value={badge.value ?? ""}
-                          onChange={(e) => updateBadge(i, { value: e.target.value })}
-                          className="max-w-xs"
-                        />
-                      </div>
-                    )}
-                    {badge.type === "new" && (
-                      <div className="space-y-1.5">
-                        <Label htmlFor={`days-${i}`} className="text-xs">
-                          Days a title counts as new
-                        </Label>
-                        <NumberInput
-                          id={`days-${i}`}
-                          min={1}
-                          max={365}
-                          value={Number(badge.value) || 30}
-                          onChange={(days) => updateBadge(i, { value: String(days) })}
-                          className="w-24"
-                        />
-                      </div>
                     )}
 
                     {style === "classic" && badge.type !== "streaming" && (
@@ -615,22 +723,23 @@ export default function OverlaysPage() {
                     )}
                   </div>
                 ))}
-                {badges.length === 0 && (
-                  <p className="text-sm text-muted-foreground">
-                    No badges yet. Add the first one below.
-                  </p>
-                )}
               </div>
+              {badges.length === 0 && (
+                <p className="text-sm text-muted-foreground">
+                  No badges yet. Add the first one below.
+                </p>
+              )}
 
               <div className="flex flex-wrap gap-1.5">
-                {BADGE_TYPES.map((t) => (
+                {BADGE_TYPES.filter((t) => canAdd(t.id, badges)).map((t) => (
                   <Button
                     key={t.id}
                     size="sm"
                     variant="outline"
                     onClick={() => setBadges((prev) => [...prev, newBadge(t.id, prev)])}
                   >
-                    <Plus className="h-3.5 w-3.5" /> {t.label}
+                    <Plus className="h-3.5 w-3.5" />{" "}
+                    {t.id === "rating" && badges.some((b) => b.type === "rating") ? "Another rating" : t.label}
                   </Button>
                 ))}
               </div>
@@ -727,6 +836,7 @@ export default function OverlaysPage() {
                         setEditingId(p.id);
                         setName(p.name);
                         setStyle(p.style);
+                        setBar(p.bar);
                         setBadges(p.badges);
                       }}
                     >
@@ -839,11 +949,19 @@ export default function OverlaysPage() {
                     />
                     <DraggableBadges
                       boxes={boxes}
-                      onMove={(box, x, y) =>
-                        setBadges((prev) =>
-                          prev.map((b, i) => (i === box.index || i === box.joined ? { ...b, x, y } : b)),
-                        )
-                      }
+                      along={along}
+                      onMove={(box, x, y) => {
+                        if (!along) {
+                          setBadges((prev) =>
+                            prev.map((b, i) => (i === box.index || i === box.joined ? { ...b, x, y } : b)),
+                          );
+                          return;
+                        }
+                        // It goes after every badge whose middle it was dropped past.
+                        const middle = (b: BadgeBox) => (along === "x" ? b.x + b.w / 2 : b.y + b.h / 2);
+                        const dropped = middle({ ...box, x, y });
+                        moveBadge(box.index, boxes.filter((b) => b !== box && middle(b) < dropped).length);
+                      }}
                     />
                   </div>
                   <p className="text-xs text-muted-foreground">

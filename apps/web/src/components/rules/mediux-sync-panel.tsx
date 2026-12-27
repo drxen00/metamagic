@@ -26,7 +26,7 @@ import { api } from "@/lib/api";
 import { cn, imageUrl } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ErrorNote, LoadError } from "@/components/ui/error-note";
+import { LoadError } from "@/components/ui/error-note";
 import { Label, NativeSelect } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PosterPicker } from "@/components/library/poster-picker";
@@ -85,6 +85,7 @@ export function MediuxSyncPanel() {
   const { data: untracked } = useQuery({
     queryKey: ["mediux-untracked"],
     queryFn: () => api<UntrackedCollection[]>("/api/mediux/untracked"),
+    enabled: open,
   });
 
   const act = useMutation({

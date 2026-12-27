@@ -10,7 +10,7 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import sharp from "sharp";
-import { POSTER_STYLES, POSTER_THEMES, overlayStyleSchema, type Badge, type MediaItem } from "@metamagic/shared";
+import { POSTER_STYLES, POSTER_THEMES, barSideSchema, overlayStyleSchema, type Badge, type MediaItem } from "@metamagic/shared";
 import { badgeLayout, compositePoster } from "../src/overlays.js";
 import { generatePoster, pickTheme } from "../src/poster-gen.js";
 import { measureText, type Face } from "../src/svg-text.js";
@@ -74,7 +74,7 @@ const badge = (type: Badge["type"], x: number, y: number, value?: string): Badge
   type,
   position: "top-left",
   scale: 1,
-  color: "#1d4ed8",
+  color: "#111827",
   x,
   y,
   value,
@@ -99,18 +99,33 @@ for (const style of overlayStyleSchema.options) {
           badge("rating", 0.4, dials ? 0.075 : 0.06, "imdb"),
           badge("rating", dials ? 0.57 : 0.4, dials ? 0.075 : 0.14, "rt-critics"),
         ];
-  const preset = { id: 0, name: style, style, badges };
+  const preset = { id: 0, name: style, style, bar: "bottom" as const, badges };
   const drawn = await compositePoster(backdrop, preset, item);
   await isPoster(drawn, style);
   const boxes = await badgeLayout(preset, item);
-  // The marquee has nothing to drag, and elsewhere HDR shares a plate with the resolution.
-  assert.equal(boxes.length, { marquee: 0, classic: 3 }[style as string] ?? 4, style);
+  // HDR shares a plate with the resolution, except in these two.
+  assert.equal(boxes.length, { marquee: 5, classic: 3 }[style as string] ?? 4, style);
   if (samples) {
     const area =
       style === "marquee"
         ? { left: 0, top: 1500 - 563, width: 1000, height: 563 }
         : { left: 0, top: 0, width: 750, height: 422 };
     await sharp(drawn).extract(area).resize(480, 270).webp({ quality: 86 }).toFile(path.join(samples, `${style}.webp`));
+  }
+}
+
+// The marquee keeps the order of the list on every side, and everything stays on the poster.
+for (const bar of barSideSchema.options) {
+  const along = bar === "top" || bar === "bottom" ? "x" : "y";
+  const types: Badge["type"][] = ["new", "rating", "resolution", "hdr", "text", "audio", "runtime", "ageRating"];
+  const badges = types.map((type) => badge(type, 0, 0, type === "text" ? "Remux & more" : undefined));
+  const preset = { id: 0, name: bar, style: "marquee" as const, bar, badges };
+  await isPoster(await compositePoster(backdrop, preset, item, true), bar);
+  const boxes = await badgeLayout(preset, item, true);
+  assert.deepEqual(boxes.map((b) => b.index), types.map((_, i) => i), bar);
+  for (const [i, box] of boxes.entries()) {
+    assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.w <= 1.001 && box.y + box.h <= 1.001, `${bar} ${types[i]}`);
+    assert.ok(!i || box[along] > boxes[i - 1][along], `${bar} order`);
   }
 }
 

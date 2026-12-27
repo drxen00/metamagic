@@ -49,6 +49,7 @@ fs.mkdirSync(ORIGINALS_DIR, { recursive: true });
 /** Posters are normalised to this width before compositing. */
 const POSTER_WIDTH = 1000;
 const POSTER_HEIGHT = 1500;
+const POSTER = { width: POSTER_WIDTH, height: POSTER_HEIGHT };
 /** How far badges stay from the edge, and from each other. */
 const EDGE = 34;
 const GAP = 16;
@@ -463,14 +464,32 @@ async function badgeImage({ classic, drawn, width, height }: SizedBadge): Promis
   return `data:image/png;base64,${png.toString("base64")}`;
 }
 
-/** Where the badges land, for dragging them. Nothing for a marquee: its bar places them. */
+/** Where the badges land, for dragging them. In a marquee that changes their order. */
 export async function badgeLayout(
   preset: OverlayPreset,
   item: MediaItem,
   preview = false,
 ): Promise<BadgeBox[]> {
-  if (preset.style === "marquee") return [];
   const ctx = await overlayContext(preset, item, preview);
+  if (preset.style === "marquee") {
+    const contents = await badgeContents(preset, item, preview, ctx);
+    const { slots } = await marqueeArt(contents.map((c) => c.content), preset.bar, POSTER);
+    return Promise.all(
+      slots.map(async ({ x, y, width, height, body }, i) => {
+        const back = `<rect width="100%" height="100%" rx="12" fill="#08090c"/>`;
+        const png = await sharp(svgImage(Math.round(width), Math.round(height), BADGE_DEFS + back + body)).png().toBuffer();
+        return {
+          index: contents[i].index,
+          label: contents[i].label,
+          imageUrl: `data:image/png;base64,${png.toString("base64")}`,
+          x: x / POSTER_WIDTH,
+          y: y / POSTER_HEIGHT,
+          w: width / POSTER_WIDTH,
+          h: height / POSTER_HEIGHT,
+        };
+      }),
+    );
+  }
   return Promise.all(
     (await placeBadges(preset, item, preview, ctx)).map(async (p) => ({
       index: p.index,
@@ -529,8 +548,9 @@ export async function compositePoster(
     .toBuffer();
   let layers: OverlayOptions[];
   if (preset.style === "marquee") {
-    const art = await marqueeArt(await badgeContents(preset, item, preview, resolved), POSTER_WIDTH);
-    layers = await drawnLayers(poster, [{ art, left: 0, top: POSTER_HEIGHT - art.height, scale: 1 }]);
+    const contents = await badgeContents(preset, item, preview, resolved);
+    const art = await marqueeArt(contents.map((c) => c.content), preset.bar, POSTER);
+    layers = contents.length ? await drawnLayers(poster, [{ art, left: 0, top: 0, scale: 1 }]) : [];
   } else {
     const placed = await placeBadges(preset, item, preview, resolved);
     layers =
@@ -689,7 +709,8 @@ function overlayHash(preset: OverlayPreset, item: MediaItem, ctx: OverlayContext
     return [item.rating, item.audienceRating, item.mediaId];
   });
   // Classic presets are hashed as before there were styles, so they aren't all redrawn.
-  const design = preset.style === "classic" ? [preset.badges] : [preset.style, preset.badges];
+  const { style, bar, badges } = preset;
+  const design = style === "classic" ? [badges] : style === "marquee" ? [style, bar, badges] : [style, badges];
   return createHash("sha1").update(JSON.stringify([...design, labels])).digest("hex");
 }
 

@@ -3,6 +3,7 @@ import path from "node:path";
 import type {
   ActivityEvent,
   Badge,
+  BarSide,
   MediuxWatch,
   OverlayPreset,
   OverlayPresetInput,
@@ -220,6 +221,7 @@ ensureColumn("rules", "keep_order", "keep_order INTEGER NOT NULL DEFAULT 0");
 ensureColumn("mediux_watches", "episodes_yaml", "episodes_yaml TEXT");
 ensureColumn("mediux_watches", "episodes_set_url", "episodes_set_url TEXT");
 ensureColumn("overlay_presets", "style", "style TEXT NOT NULL DEFAULT 'classic'");
+ensureColumn("overlay_presets", "bar", "bar TEXT NOT NULL DEFAULT 'bottom'");
 // MediUX moved to mediux.io with the same ids; its old links no longer resolve.
 db.exec(`
   UPDATE mediux_watches SET
@@ -656,11 +658,13 @@ interface OverlayPresetRow {
   id: number;
   name: string;
   style: OverlayStyle;
+  bar: BarSide;
   badges_json: string;
 }
 
 function toPreset(row: OverlayPresetRow): OverlayPreset {
-  return { id: row.id, name: row.name, style: row.style, badges: JSON.parse(row.badges_json) as Badge[] };
+  const { id, name, style, bar } = row;
+  return { id, name, style, bar, badges: JSON.parse(row.badges_json) as Badge[] };
 }
 
 export function listOverlayPresets(): OverlayPreset[] {
@@ -678,8 +682,8 @@ export function getOverlayPreset(id: number): OverlayPreset | undefined {
 
 export function createOverlayPreset(input: OverlayPresetInput): OverlayPreset {
   const info = db
-    .prepare("INSERT INTO overlay_presets (name, style, badges_json, created_at) VALUES (?, ?, ?, ?)")
-    .run(input.name, input.style, JSON.stringify(input.badges), Date.now());
+    .prepare("INSERT INTO overlay_presets (name, style, bar, badges_json, created_at) VALUES (?, ?, ?, ?, ?)")
+    .run(input.name, input.style, input.bar, JSON.stringify(input.badges), Date.now());
   return getOverlayPreset(Number(info.lastInsertRowid))!;
 }
 
@@ -687,9 +691,10 @@ export function updateOverlayPreset(
   id: number,
   input: OverlayPresetInput,
 ): OverlayPreset | undefined {
-  db.prepare("UPDATE overlay_presets SET name = ?, style = ?, badges_json = ? WHERE id = ?").run(
+  db.prepare("UPDATE overlay_presets SET name = ?, style = ?, bar = ?, badges_json = ? WHERE id = ?").run(
     input.name,
     input.style,
+    input.bar,
     JSON.stringify(input.badges),
     id,
   );

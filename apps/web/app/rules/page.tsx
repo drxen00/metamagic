@@ -3,11 +3,11 @@
 import * as React from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Layers, Pause, Search } from "lucide-react";
+import { History, Layers, Pause, Search } from "lucide-react";
 import type { AutomationSettings, LibrarySection, OverlayStatus } from "@metamagic/shared";
 import { api } from "@/lib/api";
 import { Topbar } from "@/components/shell/topbar";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClass } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ErrorNote, LoadError } from "@/components/ui/error-note";
 import { Input } from "@/components/ui/input";
@@ -32,6 +32,7 @@ import {
 
 export default function AutomationsPage() {
   const [search, setSearch] = React.useState("");
+  const { paused, change } = usePause();
   const { data: presets, error, refetch } = usePresets();
   const lastRunAt = presets?.lastRunAt;
   const anyPreset =
@@ -48,15 +49,39 @@ export default function AutomationsPage() {
 
   return (
     <main>
-      <Topbar title="Automations" />
+      <Topbar
+        title="Automations"
+        actions={
+          <>
+            <Link href="/activity" className={buttonClass({ variant: "ghost", size: "sm" })}>
+              <History className="h-4 w-4" /> What they changed
+            </Link>
+            {paused === false && (
+              <Button size="sm" variant="outline" loading={change.isPending} onClick={() => change.mutate(true)}>
+                <Pause className="h-4 w-4" /> Pause all
+              </Button>
+            )}
+          </>
+        }
+      />
       <div className="space-y-8 p-4 md:p-8">
-        <PausedNote />
+        {paused && (
+          <Card className="border-warning/40">
+            <CardContent className="flex flex-wrap items-center gap-3 p-4 text-sm max-sm:p-4">
+              <Pause className="h-4 w-4 shrink-0 text-warning" />
+              <span className="min-w-0 flex-1 basis-52">
+                Everything is paused, so nothing runs by itself. Your switches stay as they are.
+              </span>
+              <Button size="sm" loading={change.isPending} onClick={() => change.mutate(false)}>
+                Resume
+              </Button>
+            </CardContent>
+          </Card>
+        )}
+        <ErrorNote error={change.error} />
         <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-4">
           <p className="max-w-xl text-sm text-muted-foreground">
-            Switch on what you want done for you. Click one to see what it does and to change its settings.{" "}
-            <Link href="/activity" className="text-foreground underline-offset-4 hover:underline">
-              See what they changed
-            </Link>
+            Switch on what you want done for you. Click one for its settings.
           </p>
           <div className="relative w-full sm:w-72">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -110,30 +135,19 @@ export default function AutomationsPage() {
   );
 }
 
-function PausedNote() {
+/** Pauses or resumes everything on this page at once. */
+function usePause() {
   const qc = useQueryClient();
   const { data } = useQuery({
     queryKey: ["automations"],
     queryFn: () => api<AutomationSettings>("/api/settings/automations"),
   });
-  const resume = useMutation({
-    mutationFn: () =>
-      api("/api/settings/automations", { method: "PUT", body: JSON.stringify({ paused: false }) }),
+  const change = useMutation({
+    mutationFn: (paused: boolean) =>
+      api("/api/settings/automations", { method: "PUT", body: JSON.stringify({ paused }) }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["automations"] }),
   });
-  if (!data?.paused) return null;
-  return (
-    <Card className="border-warning/40">
-      <CardContent className="flex flex-wrap items-center gap-3 p-4 text-sm max-sm:p-4">
-        <Pause className="h-4 w-4 shrink-0 text-warning" />
-        <span className="min-w-0 flex-1 basis-52">Everything is paused, so nothing runs by itself.</span>
-        <Button size="sm" loading={resume.isPending} onClick={() => resume.mutate()}>
-          Resume
-        </Button>
-        <ErrorNote error={resume.error} className="w-full" />
-      </CardContent>
-    </Card>
-  );
+  return { paused: data?.paused, change };
 }
 
 /** Overlays are set up on their own page. This says which libraries stay up to date, and leads there. */
