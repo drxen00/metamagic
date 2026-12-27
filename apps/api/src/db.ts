@@ -6,6 +6,7 @@ import type {
   MediuxWatch,
   OverlayPreset,
   OverlayPresetInput,
+  OverlayStyle,
   Rule,
   RuleInput,
   RuleRun,
@@ -218,6 +219,7 @@ ensureColumn("rules", "keep_order", "keep_order INTEGER NOT NULL DEFAULT 0");
 // A show can track a second MediUX set just for episode title cards.
 ensureColumn("mediux_watches", "episodes_yaml", "episodes_yaml TEXT");
 ensureColumn("mediux_watches", "episodes_set_url", "episodes_set_url TEXT");
+ensureColumn("overlay_presets", "style", "style TEXT NOT NULL DEFAULT 'classic'");
 // MediUX moved to mediux.io with the same ids; its old links no longer resolve.
 db.exec(`
   UPDATE mediux_watches SET
@@ -653,11 +655,12 @@ export function resolveRun(id: number, status: RunStatus, addedCount = 0, remove
 interface OverlayPresetRow {
   id: number;
   name: string;
+  style: OverlayStyle;
   badges_json: string;
 }
 
 function toPreset(row: OverlayPresetRow): OverlayPreset {
-  return { id: row.id, name: row.name, badges: JSON.parse(row.badges_json) as Badge[] };
+  return { id: row.id, name: row.name, style: row.style, badges: JSON.parse(row.badges_json) as Badge[] };
 }
 
 export function listOverlayPresets(): OverlayPreset[] {
@@ -675,8 +678,8 @@ export function getOverlayPreset(id: number): OverlayPreset | undefined {
 
 export function createOverlayPreset(input: OverlayPresetInput): OverlayPreset {
   const info = db
-    .prepare("INSERT INTO overlay_presets (name, badges_json, created_at) VALUES (?, ?, ?)")
-    .run(input.name, JSON.stringify(input.badges), Date.now());
+    .prepare("INSERT INTO overlay_presets (name, style, badges_json, created_at) VALUES (?, ?, ?, ?)")
+    .run(input.name, input.style, JSON.stringify(input.badges), Date.now());
   return getOverlayPreset(Number(info.lastInsertRowid))!;
 }
 
@@ -684,8 +687,9 @@ export function updateOverlayPreset(
   id: number,
   input: OverlayPresetInput,
 ): OverlayPreset | undefined {
-  db.prepare("UPDATE overlay_presets SET name = ?, badges_json = ? WHERE id = ?").run(
+  db.prepare("UPDATE overlay_presets SET name = ?, style = ?, badges_json = ? WHERE id = ?").run(
     input.name,
+    input.style,
     JSON.stringify(input.badges),
     id,
   );

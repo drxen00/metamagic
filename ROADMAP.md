@@ -58,28 +58,31 @@ One-click category collections, same engine as studio collections:
       (self-contained and high wow-factor)
 
 ### C2. Branded artwork — poster generator + logo overlays
-Make built-in collections/overlays look as good as Kometa's, but with our own
-assets (no lifting Kometa's trademarked logo PNGs). Asset strategy:
+Make built-in collections/overlays look as good as Kometa's. Asset strategy:
 
 - **Posters**: a generator that composites a source image (TMDb/MediUX/member
   art) + gradient + title text into a clean collection poster. Gives MetaMagic
   its own look and needs no third-party asset packs.
-- **Logos** (streaming): the real, full-color service logos come from **TMDb's
+- **Badge logos**: from Kometa's main repository, which is MIT licensed (credited
+  in `apps/api/assets`). Its Default-Images and Community-Configs repositories have
+  no license, so nothing comes from those.
+- **Logos** (streaming services Kometa has no logo for): the real, full-color service logos come from **TMDb's
   watch-provider data** (JustWatch-sourced) — every service, kept current by
-  TMDb, used nominatively to label the service rather than copying Kometa's
-  images.
+  TMDb, used nominatively to label the service.
 - **Asset-agnostic**: the overlay/poster engine takes any logo/poster the user
   points at, so the *tool* isn't the thing redistributing trademarks.
 
 - [x] Poster generator (backdrop/member art + gradient + title) — v1
 - [x] Poster source controls — shuffle, pick a member, prefer collection/TMDb backdrop
-- [x] Collage posters (member posters behind the gradient)
+- [x] Six poster styles (backdrop, tinted, poster wall, trio, artwork, gradient) in
+      20 themes, picked from the title or the members' genres
 - [x] Streaming-service **overlay badge** — each title auto-gets the real colored
       logo of the service it's on (TMDb watch-providers), mass-applied by preset.
       (Logos on collection posters were tried and dropped — streaming only matters
       for collections as a *builder*, e.g. "Netflix Originals"; see A.)
 - [ ] Watch-provider region setting in the UI (defaults to US)
-- [ ] Studio / network logo badges (TMDb has production-company/network logos)
+- [x] Network logo badges for shows
+- [ ] Studio logo badges for movies
 
 ### D. Auto-badge overlay layer
 Our overlay tool is a custom drag-to-place builder. Kometa auto-applies a catalog
@@ -89,9 +92,13 @@ of badges library-wide.
 - [x] Resolution / 4K, HDR / Dolby Vision, audio codec
 
 - [ ] Video format
-- [ ] Ratings badges (IMDb / Rotten Tomatoes / Metacritic — needs OMDb/MDBList)
+- [x] Four drawn styles besides the plain one (onyx & gold, glass, marquee, gauge)
+- [x] IMDb, Rotten Tomatoes and TMDb scores (the ones Plex has)
+- [ ] Metacritic, Letterboxd and Trakt scores (needs MDBList)
 - [x] Streaming service (real logo, auto-detected per title)
-- [ ] Network, runtime, airing status
+- [x] Network, runtime, age rating, edition
+- [ ] Airing status
+- [ ] Languages and number of versions
 - [ ] Award ribbons, "mediastinger" (post-credits scene)
 
 ### E. Mass library operations
@@ -112,7 +119,7 @@ of badges library-wide.
 
 ## Suggested next targets (best value-to-effort)
 
-1. More badges (D): IMDb, Rotten Tomatoes and Metacritic scores, airing status, runtime.
+1. More badges (D): airing status, awards, and Metacritic, Letterboxd and Trakt scores.
 2. Webhooks from Radarr and Sonarr, to react the moment something is imported.
 3. Follow favourite Mediux creators, so new titles get their set by themselves.
 4. Back up and restore settings and artwork.

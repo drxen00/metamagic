@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc --noEmit",
-    "start": "tsx src/index.ts"
+    "start": "tsx src/index.ts",
+    "check:art": "tsx scripts/check-art.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.0.0",

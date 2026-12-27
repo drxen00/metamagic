@@ -13,6 +13,19 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.46.0",
+    title: "Showtime",
+    date: "2026-12-27",
+    added: [
+      "Four new badge styles for overlays: Onyx & gold, Glass, Marquee and Gauge, with real logos for Dolby Vision, Atmos, DTS and more. Your saved presets keep the old look, now called Classic, until you pick another style.",
+      "New badges: age rating, runtime, edition and network. Rating badges can show the IMDb, Rotten Tomatoes or TMDb score.",
+      "A new collection poster generator: a wall of the collection's posters, a fan of three, one picture in two colors, a gradient, or artwork drawn for 20 themes like Action, Comedy, Horror and Best of.",
+    ],
+    fixed: [
+      "The poster generator no longer stretches far across the screen for collections with many titles.",
+    ],
+  },
+  {
     version: "0.45.1",
     title: "Big artwork fits",
     date: "2026-12-26",

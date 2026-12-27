@@ -65,11 +65,7 @@ export function registerOverlayRoutes(app: FastifyInstance): void {
   app.post<{ Querystring: { ratingKey?: string } }>(
     "/api/overlays/preview",
     async (req, reply) => {
-      const body = req.body as { name?: string; badges?: unknown };
-      const input = overlayPresetInputSchema.parse({
-        name: body?.name ?? "Preview",
-        badges: body?.badges,
-      });
+      const input = overlayPresetInputSchema.parse({ name: "Preview", ...(req.body as object) });
       const ratingKey = req.query.ratingKey;
       if (!ratingKey) return reply.status(400).send({ error: "ratingKey is required" });
 
@@ -85,15 +81,13 @@ export function registerOverlayRoutes(app: FastifyInstance): void {
   );
 
   /**
-   * Where each badge lands on the preview item, as poster fractions — the
-   * draggable overlay uses this to draw a real, correctly-sized handle (showing
-   * the actual label, e.g. "4K") over each badge instead of a generic chip.
+   * Where each badge lands on the preview item, as poster fractions — with
+   * an image of the badge itself: what the preview shows while one is dragged.
    */
   app.post<{ Querystring: { ratingKey?: string } }>(
     "/api/overlays/preview-layout",
     async (req, reply): Promise<{ boxes: BadgeBox[] }> => {
-      const body = req.body as { name?: string; badges?: unknown };
-      const input = overlayPresetInputSchema.parse({ name: body?.name ?? "Preview", badges: body?.badges });
+      const input = overlayPresetInputSchema.parse({ name: "Preview", ...(req.body as object) });
       const ratingKey = req.query.ratingKey;
       if (!ratingKey) return reply.status(400).send({ error: "ratingKey is required" }) as never;
       const client = requirePlex();

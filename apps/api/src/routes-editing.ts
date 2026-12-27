@@ -7,6 +7,7 @@ import {
   integrationsSchema,
   linkCollectionSchema,
   mediuxImportSchema,
+  POSTER_STYLES,
   posterGenerateSchema,
   tpdbSetSchema,
 } from "@metamagic/shared";
@@ -24,6 +25,7 @@ import type {
   MediuxSetPage,
   PosterGenerateInput,
   PosterSources,
+  PosterTheme,
   TpdbSetResult,
 } from "@metamagic/shared";
 import { requirePlex } from "./client-store.js";
@@ -57,7 +59,7 @@ import { fetchRemoteImage } from "./remote-image.js";
 import { startJob, getJob } from "./jobs.js";
 import { applyTpdbSetToCollection } from "./tpdb.js";
 import { forgetOriginalPoster } from "./overlays.js";
-import { generatePoster, composeCollageBase } from "./poster-gen.js";
+import { generatePoster, pickTheme, random } from "./poster-gen.js";
 import { partForSlot, rememberMediuxSet, resolveWatchTarget } from "./mediux-sync.js";
 import { recordActivity } from "./activity.js";
 
@@ -634,7 +636,7 @@ export function registerEditingRoutes(app: FastifyInstance): void {
     return tmdbCollectionBackdropUrl(resolved.id).catch(() => undefined);
   }
 
-  /** Resolve the source (background) image for the "backdrop" style. */
+  /** Resolve the source (background) image for the "backdrop" and "tinted" styles. */
   async function resolveSource(
     client: PlexClient,
     ratingKey: string,
@@ -647,25 +649,25 @@ export function registerEditingRoutes(app: FastifyInstance): void {
     if (source && !["auto", "collection", "tmdb"].includes(source)) {
       const full = await client.item(source).catch(() => undefined);
       const path = full?.art ?? full?.thumb;
-      if (path) return fetchImg(client, path, 1600, 900);
+      if (path) return fetchImg(client, path, 2400, 1350);
     }
     if (source === "collection" && (coll.art || coll.thumb)) {
-      return fetchImg(client, (coll.art ?? coll.thumb)!, 1600, 900);
+      return fetchImg(client, (coll.art ?? coll.thumb)!, 2400, 1350);
     }
     if (source === "tmdb") {
       const url = await tmdbCollectionBackdrop(ratingKey, coll, children);
-      if (url) return fetchImg(client, url, 1600, 900);
+      if (url) return fetchImg(client, url, 2400, 1350);
     }
     // Auto: prefer the collection's own backdrop, then TMDb, then a member's.
-    if (coll.art) return fetchImg(client, coll.art, 1600, 900);
+    if (coll.art) return fetchImg(client, coll.art, 2400, 1350);
     const tmdb = await tmdbCollectionBackdrop(ratingKey, coll, children);
-    if (tmdb) return fetchImg(client, tmdb, 1600, 900);
+    if (tmdb) return fetchImg(client, tmdb, 2400, 1350);
     if (members[0]) {
       const full = await client.item(members[0].ratingKey).catch(() => undefined);
       const path = full?.art ?? full?.thumb ?? members[0].thumb;
-      if (path) return fetchImg(client, path, 1600, 900);
+      if (path) return fetchImg(client, path, 2400, 1350);
     }
-    if (coll.thumb) return fetchImg(client, coll.thumb, 1600, 900);
+    if (coll.thumb) return fetchImg(client, coll.thumb, 2400, 1350);
     throw new PlexError("This collection has no artwork to build a poster from.", 400);
   }
 
@@ -673,24 +675,51 @@ export function registerEditingRoutes(app: FastifyInstance): void {
     client: PlexClient,
     ratingKey: string,
     input: PosterGenerateInput,
-  ): Promise<{ buffer: Buffer; title: string; sectionId?: string }> {
+  ): Promise<{ buffer: Buffer; title: string; theme: PosterTheme; sectionId?: string }> {
     const coll = await client.item(ratingKey);
     const sectionId = coll.librarySectionId;
     const children = await client.collectionChildren(ratingKey).catch(() => [] as MediaItem[]);
-    const title = input.title?.trim() || coll.title;
+    const title = input.title || coll.title;
+    const theme = input.theme ?? pickTheme(title, children);
+    const { style, seed } = input;
+    const buffer = await generatePoster({
+      style,
+      theme,
+      title,
+      subtitle: input.subtitle ?? "",
+      seed,
+      picture:
+        style === "backdrop" || style === "tinted"
+          ? await resolveSource(client, ratingKey, coll, children, input.source)
+          : undefined,
+      posters:
+        style === "wall" || style === "trio"
+          ? await memberPosters(client, children, style === "trio" ? 3 : 15, seed)
+          : undefined,
+    });
+    return { buffer, title, theme, sectionId };
+  }
 
-    if (input.style === "collage") {
-      const members = children.filter((c) => c.type !== "collection" && c.thumb).slice(0, 9);
-      const tiles = (
-        await Promise.all(members.map((m) => fetchImg(client, m.thumb!, 400, 600).catch(() => undefined)))
-      ).filter((b): b is Buffer => !!b);
-      if (tiles.length === 0) throw new PlexError("No member posters to build a collage.", 400);
-      const base = await composeCollageBase(tiles);
-      return { buffer: await generatePoster(base, title, { accent: input.accent }), title, sectionId };
-    }
-
-    const src = await resolveSource(client, ratingKey, coll, children, input.source);
-    return { buffer: await generatePoster(src, title, { accent: input.accent }), title, sectionId };
+  /** Posters of a collection's titles: the best rated ones first, or with a seed a random pick. */
+  async function memberPosters(
+    client: PlexClient,
+    children: MediaItem[],
+    want: number,
+    seed: number,
+  ): Promise<Buffer[]> {
+    const rnd = random(seed);
+    const score = (m: MediaItem) => (seed ? rnd() : (m.audienceRating ?? m.rating ?? 0));
+    const members = children
+      .filter((c) => c.type !== "collection" && c.thumb)
+      .map((m) => ({ thumb: m.thumb!, score: score(m) }))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, want);
+    const posters = await Promise.all(
+      members.map((m) => fetchImg(client, m.thumb, 500, 750).catch(() => undefined)),
+    );
+    const found = posters.filter((b): b is Buffer => !!b);
+    if (!found.length) throw new PlexError("Nothing in this collection has a poster to use.", 400);
+    return found;
   }
 
   /** The source images the generator can build from — for the pick/shuffle UI. */
@@ -702,7 +731,7 @@ export function registerEditingRoutes(app: FastifyInstance): void {
       const children = await client.collectionChildren(req.params.ratingKey).catch(() => [] as MediaItem[]);
       const members = children
         .filter((c) => c.type !== "collection")
-        .slice(0, 30)
+        .slice(0, 60)
         .map((c) => ({ ratingKey: c.ratingKey, title: c.title, thumb: c.thumb }));
       const tmdb = await tmdbCollectionBackdrop(req.params.ratingKey, coll, children);
       return { members, collectionArt: !!coll.art, tmdbBackdrop: !!tmdb };
@@ -715,8 +744,9 @@ export function registerEditingRoutes(app: FastifyInstance): void {
     async (req, reply) => {
       const input = posterGenerateSchema.parse(req.body ?? {});
       const client = requirePlex();
-      const { buffer } = await buildPoster(client, req.params.ratingKey, input);
+      const { buffer, theme } = await buildPoster(client, req.params.ratingKey, input);
       reply.header("Content-Type", "image/jpeg");
+      reply.header("X-Poster-Theme", theme);
       reply.header("Cache-Control", "no-store");
       return reply.send(buffer);
     },
@@ -738,7 +768,7 @@ export function registerEditingRoutes(app: FastifyInstance): void {
       recordActivity({
         kind: "poster-set",
         title,
-        detail: `poster · generated (${input.style ?? "backdrop"})`,
+        detail: `poster · generated (${POSTER_STYLES.find((s) => s.id === input.style)!.label.toLowerCase()})`,
         status: "ok",
         trigger: "manual",
       });

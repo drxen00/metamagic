@@ -20,8 +20,8 @@ RUN pnpm --filter @metamagic/api --prod deploy --legacy /out/api
 
 # ---------- Runtime ----------
 FROM node:22-bookworm-slim
-# fonts-dejavu-core: sharp renders overlay badge text via SVG, which needs a
-# real font installed — without it labels silently render blank.
+# fonts-dejavu-core: sharp draws text on badges and posters via SVG, which needs
+# fonts installed. Ours are copied below, and this one has the letters they lack.
 RUN apt-get update \
   && apt-get install -y --no-install-recommends gosu fonts-dejavu-core \
   && rm -rf /var/lib/apt/lists/*
@@ -32,6 +32,7 @@ COPY --from=build /app/apps/web/.next/static ./web/apps/web/.next/static
 # Next standalone output leaves out public/ (logo, icons) — copy it in by hand.
 COPY --from=build /app/apps/web/public ./web/apps/web/public
 COPY --from=build /out/api ./api
+COPY --from=build /app/apps/api/assets/fonts /usr/share/fonts/truetype/metamagic
 COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 

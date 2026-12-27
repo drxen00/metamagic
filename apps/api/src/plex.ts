@@ -64,7 +64,14 @@ interface PlexMetadata {
   summary?: string;
   rating?: number;
   audienceRating?: number;
+  /** Whose scores those two are, like "imdb://image.rating". */
+  ratingImage?: string;
+  audienceRatingImage?: string;
+  /** Every score. Only the per-item metadata call has these. */
+  Rating?: { image?: string; value?: number }[];
   contentRating?: string;
+  editionTitle?: string;
+  studio?: string;
   duration?: number;
   addedAt?: number;
   viewCount?: number;
@@ -91,6 +98,7 @@ interface PlexMetadata {
     id?: number;
     videoResolution?: string;
     audioCodec?: string;
+    audioProfile?: string;
     audioChannels?: number;
     Part?: {
       Stream?: {
@@ -99,6 +107,9 @@ interface PlexMetadata {
         colorTrc?: string;
         DOVIPresent?: boolean;
         displayTitle?: string;
+        extendedDisplayTitle?: string;
+        title?: string;
+        selected?: boolean;
       }[];
     }[];
   }[];
@@ -692,15 +703,27 @@ export class PlexClient {
  * Dolby Vision / HDR from the video stream. Streams only come back on the
  * per-item metadata call, so this is undefined in section listings.
  */
-function detectHdr(m: PlexMetadata): "dv" | "hdr" | undefined {
+function detectHdr(m: PlexMetadata): MediaItem["hdr"] {
   const video = m.Media?.[0]?.Part?.[0]?.Stream?.find((s) => s.streamType === 1);
   if (!video) return undefined;
   if (video.DOVIPresent) return "dv";
   const title = video.displayTitle?.toLowerCase() ?? "";
-  if (video.colorTrc === "smpte2084" || video.colorTrc === "arib-std-b67") return "hdr";
+  if (title.includes("hdr10+")) return "hdr10plus";
+  if (video.colorTrc === "arib-std-b67") return "hlg";
+  if (video.colorTrc === "smpte2084") return "hdr";
   if (title.includes("dolby vision") || title.includes("dv")) return "dv";
   if (title.includes("hdr")) return "hdr";
   return undefined;
+}
+
+/** Atmos and DTS:X hide inside other codecs. Only the names of the audio track tell. */
+function detectAudioFormat(m: PlexMetadata): MediaItem["audioFormat"] {
+  const tracks = m.Media?.[0]?.Part?.[0]?.Stream?.filter((s) => s.streamType === 2) ?? [];
+  const track = tracks.find((s) => s.selected) ?? tracks[0];
+  if (!track) return undefined;
+  const names = `${track.displayTitle} ${track.extendedDisplayTitle} ${track.title}`.toLowerCase();
+  if (names.includes("atmos")) return "atmos";
+  return /dts[:-]?x\b/.test(names) ? "dtsx" : undefined;
 }
 
 function toMediaItem(m: PlexMetadata): MediaItem {
@@ -727,7 +750,12 @@ function toMediaItem(m: PlexMetadata): MediaItem {
     summary: m.summary,
     rating: m.rating,
     audienceRating: m.audienceRating,
+    ratingImage: m.ratingImage,
+    audienceRatingImage: m.audienceRatingImage,
+    ratings: m.Rating?.flatMap(({ image, value }) => (image && value ? [{ image, value }] : [])),
     contentRating: m.contentRating,
+    edition: m.editionTitle,
+    studio: m.studio,
     duration: m.duration,
     addedAt: m.addedAt,
     viewCount: m.viewCount,
@@ -738,6 +766,8 @@ function toMediaItem(m: PlexMetadata): MediaItem {
     videoResolution: m.Media?.[0]?.videoResolution,
     audioCodec: m.Media?.[0]?.audioCodec,
     audioChannels: m.Media?.[0]?.audioChannels,
+    audioProfile: m.Media?.[0]?.audioProfile,
+    audioFormat: detectAudioFormat(m),
     hdr: detectHdr(m),
     mediaId: m.Media?.[0]?.id,
     genres: m.Genre?.map((g) => g.tag),

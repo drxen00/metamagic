@@ -13,15 +13,17 @@ import {
   Wand2,
   X,
 } from "lucide-react";
-import type {
-  Badge as BadgeSpec,
-  BadgeBox,
-  BadgePosition,
-  BadgeType,
-  LibrarySection,
-  MediaItem,
-  OverlayPreset,
-  OverlayStatus,
+import {
+  RATING_SOURCES,
+  type Badge as BadgeSpec,
+  type BadgeBox,
+  type BadgePosition,
+  type BadgeType,
+  type LibrarySection,
+  type MediaItem,
+  type OverlayPreset,
+  type OverlayStatus,
+  type OverlayStyle,
 } from "@metamagic/shared";
 import { api } from "@/lib/api";
 import { useDebounced } from "@/lib/use-debounced";
@@ -39,12 +41,25 @@ import { JobDialog } from "@/components/rules/job-log";
 
 const BADGE_TYPES: { id: BadgeType; label: string; hint: string }[] = [
   { id: "resolution", label: "Resolution", hint: "4K / 1080p / 720p" },
-  { id: "hdr", label: "HDR", hint: "Dolby Vision / HDR" },
-  { id: "audio", label: "Audio", hint: "TrueHD / DTS / DD+" },
-  { id: "rating", label: "Rating", hint: "★ audience score" },
+  { id: "hdr", label: "HDR", hint: "Dolby Vision / HDR10+ / HDR" },
+  { id: "audio", label: "Audio", hint: "Atmos / TrueHD / DTS:X" },
+  { id: "rating", label: "Rating", hint: "IMDb, Rotten Tomatoes or TMDb score" },
+  { id: "ageRating", label: "Age rating", hint: "PG-13 / TV-MA / 15" },
+  { id: "runtime", label: "Runtime", hint: "2h 35m" },
+  { id: "edition", label: "Edition", hint: "Director’s Cut / Extended / IMAX" },
+  { id: "network", label: "Network", hint: "HBO / Netflix / BBC, for shows" },
+  { id: "streaming", label: "Streaming service", hint: "the service it streams on" },
   { id: "new", label: "New", hint: "recently added" },
   { id: "text", label: "Custom text", hint: "your own label" },
-  { id: "streaming", label: "Streaming service", hint: "the real logo of the service it’s on" },
+];
+
+/** Each has a sample picture in public/overlay-styles, drawn by the API's check-art script. */
+const STYLES: { id: OverlayStyle; label: string; hint: string }[] = [
+  { id: "onyx", label: "Onyx & gold", hint: "Black plates with a gold edge" },
+  { id: "glass", label: "Glass", hint: "Frosted, so the poster shows through" },
+  { id: "marquee", label: "Marquee", hint: "Everything in one bar along the bottom" },
+  { id: "gauge", label: "Gauge", hint: "Scores as dials, the rest as pills" },
+  { id: "classic", label: "Classic", hint: "Plain text on a color you pick" },
 ];
 
 const POSITIONS: { id: BadgePosition; label: string }[] = [
@@ -60,132 +75,100 @@ const PRESET_COLORS = ["#111827", "#1d4ed8", "#7c3aed", "#b45309", "#16a34a", "#
 
 const typeName = (type: BadgeType) => BADGE_TYPES.find((t) => t.id === type)?.label ?? type;
 
-function newBadge(type: BadgeType): BadgeSpec {
+const START_AT: Partial<Record<BadgeType, BadgePosition>> = {
+  rating: "bottom-center",
+  ageRating: "top-right",
+  runtime: "bottom-right",
+  edition: "top-right",
+  network: "top-right",
+  streaming: "top-right",
+};
+
+function newBadge(type: BadgeType, existing: BadgeSpec[] = []): BadgeSpec {
+  // The first rating is the score Plex shows. That's never the critics' one, so it comes next.
+  const used = existing.filter((b) => b.type === "rating").map((b) => b.value);
+  const nextSource = used.length
+    ? ["rt-critics", "imdb", "tmdb", "rt-audience"].find((s) => !used.includes(s))
+    : undefined;
   return {
     type,
-    position: type === "rating" ? "bottom-right" : type === "streaming" ? "top-right" : "top-left",
+    position: START_AT[type] ?? "top-left",
     scale: 1,
     color: "#111827",
-    value: type === "text" ? "REMUX" : type === "new" ? "30" : undefined,
+    value: { text: "REMUX", new: "30", rating: nextSource }[type as string],
   };
 }
 
 /**
- * A layer of draggable handles over the preview poster — one per badge that
- * actually renders on the current item. Each handle is the *real* badge: its
- * true label (e.g. "4K"), size, and colour, positioned exactly where the server
- * will burn it. Dragging writes normalised (x, y) onto the badge; the server
- * honours it on the next render. `boxes` come from /api/overlays/preview-layout.
+ * A layer of invisible handles over the preview, one on each badge drawn there.
+ * Dragging one carries the badge along, and writes where it landed (0–1) onto
+ * the badge, which the server uses for the next drawing.
  */
 function DraggableBadges({
   boxes,
-  colors,
   onMove,
 }: {
   boxes: BadgeBox[];
-  /** badge index → colour, so a handle matches the badge it represents. */
-  colors: Record<number, string>;
-  onMove: (index: number, x: number, y: number) => void;
+  onMove: (box: BadgeBox, x: number, y: number) => void;
 }) {
   const layerRef = React.useRef<HTMLDivElement>(null);
-  const [layerHeight, setLayerHeight] = React.useState(0);
-  // Live drag position, kept purely local so the handle tracks the pointer at
-  // 60fps — the server only hears about it once, on release (via onMove).
-  const [live, setLive] = React.useState<Record<number, { x: number; y: number }>>({});
-  const drag = React.useRef<
-    { index: number; grabX: number; grabY: number; w: number; h: number; x: number; y: number } | null
-  >(null);
+  // Local while dragging: the server only hears about it once, on release.
+  const [live, setLive] = React.useState<{ index: number; x: number; y: number } | null>(null);
+  const grab = React.useRef<{ x: number; y: number } | null>(null);
 
-  React.useEffect(() => {
-    const el = layerRef.current;
-    if (!el) return;
-    const ro = new ResizeObserver((entries) => setLayerHeight(entries[0].contentRect.height));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
-  // Fresh boxes from the server already reflect any committed drag — drop the
-  // local overrides so the two never fight.
-  React.useEffect(() => setLive({}), [boxes]);
+  // Fresh boxes come with a fresh drawing, which has the badge in its new place.
+  React.useEffect(() => setLive(null), [boxes]);
 
   const clamp = (v: number, max: number) => Math.min(Math.max(v, 0), Math.max(0, max));
 
-  const onPointerDown = (e: React.PointerEvent<HTMLButtonElement>, box: BadgeBox) => {
+  const onPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     const r = e.currentTarget.getBoundingClientRect();
-    drag.current = {
+    grab.current = { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+
+  const onPointerMove = (e: React.PointerEvent<HTMLButtonElement>, box: BadgeBox) => {
+    if (!grab.current || !layerRef.current) return;
+    const rect = layerRef.current.getBoundingClientRect();
+    setLive({
       index: box.index,
-      grabX: e.clientX - r.left,
-      grabY: e.clientY - r.top,
-      w: box.w,
-      h: box.h,
-      x: box.x,
-      y: box.y,
-    };
+      x: clamp((e.clientX - grab.current.x - rect.left) / rect.width, 1 - box.w),
+      y: clamp((e.clientY - grab.current.y - rect.top) / rect.height, 1 - box.h),
+    });
   };
 
-  const onPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
-    const d = drag.current;
-    const layer = layerRef.current;
-    if (!d || !layer) return;
-    const rect = layer.getBoundingClientRect();
-    const x = clamp((e.clientX - d.grabX - rect.left) / rect.width, 1 - d.w);
-    const y = clamp((e.clientY - d.grabY - rect.top) / rect.height, 1 - d.h);
-    d.x = x;
-    d.y = y;
-    setLive((prev) => ({ ...prev, [d.index]: { x, y } }));
-  };
-
-  const endDrag = (e: React.PointerEvent<HTMLButtonElement>) => {
-    const d = drag.current;
-    if (!d) return;
-    try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch {
-      /* pointer already released */
-    }
-    drag.current = null;
-    onMove(d.index, d.x, d.y);
+  const endDrag = (box: BadgeBox) => {
+    if (grab.current && live) onMove(box, live.x, live.y);
+    grab.current = null;
   };
 
   return (
     <div ref={layerRef} className="pointer-events-none absolute inset-0">
       {boxes.map((box) => {
-        const pos = live[box.index] ?? { x: box.x, y: box.y };
+        const moved = live?.index === box.index ? live : null;
+        const pos = moved ?? box;
         return (
           <button
             key={box.index}
             type="button"
-            onPointerDown={(e) => onPointerDown(e, box)}
-            onPointerMove={onPointerMove}
-            onPointerUp={endDrag}
-            onPointerCancel={endDrag}
+            onPointerDown={onPointerDown}
+            onPointerMove={(e) => onPointerMove(e, box)}
+            onPointerUp={() => endDrag(box)}
+            onPointerCancel={() => endDrag(box)}
+            aria-label={`Move the ${box.label} badge`}
             title="Drag to position this badge"
             style={{
               left: `${pos.x * 100}%`,
               top: `${pos.y * 100}%`,
               width: `${box.w * 100}%`,
               height: `${box.h * 100}%`,
-              backgroundColor: box.imageUrl ? "transparent" : (colors[box.index] ?? "#111827"),
-              fontSize: `${Math.max(7, Math.min(22, box.h * layerHeight * 0.5))}px`,
             }}
-            className={cn(
-              "pointer-events-auto absolute flex cursor-grab touch-none select-none items-center justify-center overflow-hidden text-center font-medium uppercase leading-none text-white opacity-90 shadow-lg ring-2 ring-white/70 active:cursor-grabbing",
-              box.imageUrl ? "rounded-[22%]" : "rounded-md",
-            )}
+            className="pointer-events-auto absolute cursor-grab touch-none select-none rounded-md ring-white/70 hover:ring-2 focus-visible:ring-2 active:cursor-grabbing"
           >
-            {box.imageUrl ? (
-              // The real service logo, so the handle looks exactly like the badge.
+            {moved && (
               // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={box.imageUrl}
-                alt={box.label}
-                draggable={false}
-                className="pointer-events-none h-full w-full object-cover"
-              />
-            ) : (
-              box.label
+              <img src={box.imageUrl} alt="" draggable={false} className="pointer-events-none h-full w-full" />
             )}
           </button>
         );
@@ -197,7 +180,10 @@ function DraggableBadges({
 export default function OverlaysPage() {
   const qc = useQueryClient();
   const [name, setName] = React.useState("My overlay");
-  const [badges, setBadges] = React.useState<BadgeSpec[]>([newBadge("resolution")]);
+  const [style, setStyle] = React.useState<OverlayStyle>("onyx");
+  const [badges, setBadges] = React.useState<BadgeSpec[]>(() =>
+    (["resolution", "hdr", "rating"] as const).map((type) => newBadge(type)),
+  );
   const [editingId, setEditingId] = React.useState<number | null>(null);
   const [sectionId, setSectionId] = React.useState("");
   const [previewSrc, setPreviewSrc] = React.useState<string | null>(null);
@@ -278,7 +264,7 @@ export default function OverlaysPage() {
     setPreviewError(null);
     setPreviewLoading(true);
     try {
-      const body = JSON.stringify({ badges });
+      const body = JSON.stringify({ style, badges });
       const [res, layout] = await Promise.all([
         fetch(`/api/overlays/preview?ratingKey=${previewItem.ratingKey}`, {
           method: "POST",
@@ -313,7 +299,7 @@ export default function OverlaysPage() {
     } finally {
       if (render === latestRender.current) setPreviewLoading(false);
     }
-  }, [previewItem?.ratingKey, noSample, badges]);
+  }, [previewItem?.ratingKey, noSample, style, badges]);
 
   React.useEffect(() => {
     const t = setTimeout(renderPreview, 400);
@@ -325,11 +311,11 @@ export default function OverlaysPage() {
       editingId
         ? api<OverlayPreset>(`/api/overlays/presets/${editingId}`, {
             method: "PUT",
-            body: JSON.stringify({ name, badges }),
+            body: JSON.stringify({ name, style, badges }),
           })
         : api<OverlayPreset>("/api/overlays/presets", {
             method: "POST",
-            body: JSON.stringify({ name, badges }),
+            body: JSON.stringify({ name, style, badges }),
           }),
     onSuccess: (preset) => {
       setEditingId(preset.id);
@@ -419,7 +405,7 @@ export default function OverlaysPage() {
         }
       />
 
-      <div className="grid gap-6 p-4 md:p-8 lg:grid-cols-[1fr_420px]">
+      <div className="grid gap-6 p-4 md:p-8 lg:grid-cols-[minmax(0,1fr)_420px]">
         {/* Designer */}
         <div className="space-y-4">
           <Card>
@@ -440,6 +426,38 @@ export default function OverlaysPage() {
                   className="max-w-sm"
                 />
                 {!confirmApply && <ErrorNote error={savePreset.error} />}
+              </div>
+
+              <div className="space-y-2" role="group" aria-label="Style">
+                <p className="text-sm font-medium leading-none">Style</p>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
+                  {STYLES.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => setStyle(s.id)}
+                      aria-pressed={style === s.id}
+                      className={cn(
+                        "flex flex-col overflow-hidden rounded-lg border text-left transition-colors",
+                        style === s.id
+                          ? "border-primary ring-1 ring-primary"
+                          : "border-border/60 hover:border-foreground/30",
+                      )}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={`/overlay-styles/${s.id}.webp`} alt="" className="aspect-[16/9] w-full object-cover" />
+                      <span className="block p-2.5">
+                        <span className="block text-sm font-medium">{s.label}</span>
+                        <span className="mt-0.5 block text-xs text-muted-foreground">{s.hint}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                {style === "marquee" && (
+                  <p className="text-xs text-muted-foreground">
+                    The bar arranges your badges itself, so they have no position or size here.
+                  </p>
+                )}
               </div>
 
               <div className="space-y-3">
@@ -466,50 +484,72 @@ export default function OverlaysPage() {
                       </button>
                     </div>
 
-                    <div className="grid gap-3 sm:grid-cols-2">
+                    {style !== "marquee" && (
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="space-y-1.5">
+                          <Label htmlFor={`position-${i}`} className="text-xs">
+                            Position
+                          </Label>
+                          <NativeSelect
+                            id={`position-${i}`}
+                            className="w-full"
+                            value={badge.position}
+                            onChange={(e) =>
+                              // Picking a corner clears any dragged coords so it snaps back.
+                              updateBadge(i, {
+                                position: e.target.value as BadgePosition,
+                                x: undefined,
+                                y: undefined,
+                              })
+                            }
+                          >
+                            {POSITIONS.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.label}
+                              </option>
+                            ))}
+                          </NativeSelect>
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label htmlFor={`size-${i}`} className="flex justify-between text-xs">
+                            Size
+                            <span className="font-normal tabular-nums text-muted-foreground">
+                              {Math.round(badge.scale * 100)}%
+                            </span>
+                          </Label>
+                          <input
+                            id={`size-${i}`}
+                            type="range"
+                            min={0.5}
+                            max={2}
+                            step={0.05}
+                            value={badge.scale}
+                            onChange={(e) => updateBadge(i, { scale: Number(e.target.value) })}
+                            className="h-9 w-full accent-[hsl(var(--primary))]"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {badge.type === "rating" && (
                       <div className="space-y-1.5">
-                        <Label htmlFor={`position-${i}`} className="text-xs">
-                          Position
+                        <Label htmlFor={`source-${i}`} className="text-xs">
+                          Score
                         </Label>
                         <NativeSelect
-                          id={`position-${i}`}
-                          className="w-full"
-                          value={badge.position}
-                          onChange={(e) =>
-                            // Picking a corner clears any dragged coords so it snaps back.
-                            updateBadge(i, {
-                              position: e.target.value as BadgePosition,
-                              x: undefined,
-                              y: undefined,
-                            })
-                          }
+                          id={`source-${i}`}
+                          value={badge.value ?? ""}
+                          onChange={(e) => updateBadge(i, { value: e.target.value || undefined })}
                         >
-                          {POSITIONS.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.label}
+                          <option value="">The one Plex shows</option>
+                          {RATING_SOURCES.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.label}
                             </option>
                           ))}
                         </NativeSelect>
                       </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor={`size-${i}`} className="flex justify-between text-xs">
-                          Size
-                          <span className="font-normal tabular-nums text-muted-foreground">
-                            {Math.round(badge.scale * 100)}%
-                          </span>
-                        </Label>
-                        <input
-                          id={`size-${i}`}
-                          type="range"
-                          min={0.5}
-                          max={2}
-                          step={0.05}
-                          value={badge.scale}
-                          onChange={(e) => updateBadge(i, { scale: Number(e.target.value) })}
-                          className="h-9 w-full accent-[hsl(var(--primary))]"
-                        />
-                      </div>
-                    </div>
+                    )}
 
                     {badge.type === "streaming" && (
                       <p className="text-xs text-muted-foreground">
@@ -547,7 +587,7 @@ export default function OverlaysPage() {
                       </div>
                     )}
 
-                    {badge.type !== "streaming" && (
+                    {style === "classic" && badge.type !== "streaming" && (
                       <div className="space-y-1.5" role="group" aria-label="Color">
                         <p className="text-xs font-medium leading-none">Color</p>
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -588,7 +628,7 @@ export default function OverlaysPage() {
                     key={t.id}
                     size="sm"
                     variant="outline"
-                    onClick={() => setBadges((prev) => [...prev, newBadge(t.id)])}
+                    onClick={() => setBadges((prev) => [...prev, newBadge(t.id, prev)])}
                   >
                     <Plus className="h-3.5 w-3.5" /> {t.label}
                   </Button>
@@ -686,6 +726,7 @@ export default function OverlaysPage() {
                         savePreset.reset();
                         setEditingId(p.id);
                         setName(p.name);
+                        setStyle(p.style);
                         setBadges(p.badges);
                       }}
                     >
@@ -798,13 +839,20 @@ export default function OverlaysPage() {
                     />
                     <DraggableBadges
                       boxes={boxes}
-                      colors={Object.fromEntries(badges.map((b, i) => [i, b.color]))}
-                      onMove={(index, x, y) => updateBadge(index, { x, y })}
+                      onMove={(box, x, y) =>
+                        setBadges((prev) =>
+                          prev.map((b, i) => (i === box.index || i === box.joined ? { ...b, x, y } : b)),
+                        )
+                      }
                     />
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Drag a badge to put it exactly where you want it. Choosing a position snaps it
-                    back to the edge. A badge this title doesn’t have, like 4K, shows here as an
+                    {style !== "marquee" &&
+                      "Drag a badge to put it exactly where you want it. Choosing a position snaps it back to the edge. "}
+                    {style !== "classic" &&
+                      style !== "marquee" &&
+                      "Resolution and HDR share one badge while they have the same position. "}
+                    A badge this title doesn’t have, like 4K, shows here as an
                     example. In your library only titles that have it get it.
                   </p>
                 </>
