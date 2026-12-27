@@ -33,7 +33,7 @@ It's free, open source and self-hosted, and runs as a single Docker container.
 Open a movie, show or collection, choose **Change poster**, and browse its [Mediux](https://mediux.io) sets with previews and the creator's name. Click one to apply it. You don't need a Mediux account, and there's no YAML to copy.
 
 - A collection set brings the collection's own poster as well as the movies'.
-- For a show, take the whole set or only its title cards.
+- Take everything in a set, or only the parts you want: the show poster, season posters, backgrounds or title cards. You can mix parts from different sets.
 - See which episodes still have no title card, and pick one for a single episode.
 - **Auto-Sync** remembers the set you picked for a show or collection, and styles new movies, seasons and episodes from it as they arrive.
 

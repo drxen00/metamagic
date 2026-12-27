@@ -34,7 +34,7 @@ import {
   type UntrackedCollection,
 } from "@metamagic/shared";
 import { plexClient, requirePlex } from "./client-store.js";
-import { getLibraryIndexCached, type LibraryIndex } from "./mediux.js";
+import { getLibraryIndexCached, setUrlsIn, type LibraryIndex } from "./mediux.js";
 import { findLists } from "./lists.js";
 import { PlexError } from "./plex.js";
 import {
@@ -409,6 +409,7 @@ export function registerRuleRoutes(app: FastifyInstance): void {
         ratingKey: target.ratingKey,
         main: watch?.hasMainSet ? { setUrl: watch.setUrl } : undefined,
         episodes: watch?.hasEpisodeSet ? { setUrl: watch.episodeSetUrl } : undefined,
+        setUrls: watch && [...setUrlsIn(watch.yaml), ...setUrlsIn(watch.episodesYaml ?? "")],
       };
     },
   );

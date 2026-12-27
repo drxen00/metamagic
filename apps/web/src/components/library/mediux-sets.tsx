@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ImageIcon } from "lucide-react";
-import type { MediuxSetOption, MediuxSetPage, MediuxTrackedSets } from "@metamagic/shared";
+import type { MediuxKind, MediuxSetOption, MediuxSetPage, MediuxTrackedSets } from "@metamagic/shared";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -49,11 +49,16 @@ function Preview({ id, className }: { id: string; className: string }) {
   );
 }
 
-const ART = [
-  { kind: "poster", heading: "Posters", grid: "grid-cols-3 sm:grid-cols-5 xl:grid-cols-8", aspect: "aspect-[2/3]" },
-  { kind: "background", heading: "Backgrounds", grid: "grid-cols-2 sm:grid-cols-3 xl:grid-cols-5", aspect: "aspect-video" },
-  { kind: "card", heading: "Title cards", grid: "grid-cols-2 sm:grid-cols-3 xl:grid-cols-5", aspect: "aspect-video" },
-] as const;
+const TALL = { grid: "grid-cols-3 sm:grid-cols-5 xl:grid-cols-8", aspect: "aspect-[2/3]" };
+const WIDE = { grid: "grid-cols-2 sm:grid-cols-3 xl:grid-cols-5", aspect: "aspect-video" };
+const ART: { kind: MediuxKind; heading: string; grid: string; aspect: string }[] = [
+  { kind: "collection", heading: "Collection poster", ...TALL },
+  { kind: "title", heading: "Poster", ...TALL },
+  { kind: "season", heading: "Season posters", ...TALL },
+  { kind: "background", heading: "Backgrounds", ...WIDE },
+  { kind: "card", heading: "Title cards", ...WIDE },
+];
+const TITLE_HEADING = { movie: "Poster", show: "Show poster", season: "Show poster", collection: "Movie posters" };
 
 /** Browse the sets MediUX has for an item, then preview and apply one. */
 export function MediuxSets({
@@ -66,7 +71,8 @@ export function MediuxSets({
   onDone: () => void;
 }) {
   const [picked, setPicked] = React.useState<MediuxSetOption | null>(null);
-  const [cardsOnly, setCardsOnly] = React.useState(false);
+  /** The kinds of artwork to take from the set. None picked means all of it. */
+  const [parts, setParts] = React.useState<MediuxKind[]>([]);
   const isMovie = itemType === "movie";
   const columns = isMovie
     ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
@@ -94,12 +100,16 @@ export function MediuxSets({
     queryFn: () => api<MediuxTrackedSets>(`/api/mediux/tracked/${ratingKey}?type=${itemType}`),
     enabled: !isMovie,
   });
-  const inUse = (set: MediuxSetOption) =>
-    set.url === tracked?.main?.setUrl || set.url === tracked?.episodes?.setUrl;
+  const inUse = (set: MediuxSetOption) => !!tracked?.setUrls?.includes(set.url);
 
   if (picked) {
-    const hasBoth = picked.posterCount > 0 && picked.cardCount > 0;
-    const slot = picked.cardCount > 0 && (cardsOnly || picked.posterCount === 0) ? "episodes" : "main";
+    const art = ART.map((a) => ({
+      ...a,
+      heading: a.kind === "title" ? TITLE_HEADING[itemType] : a.heading,
+      images: picked.images.filter((i) => i.kind === a.kind),
+    })).filter((a) => a.images.length > 0);
+    const shown = art.filter((a) => parts.length === 0 || parts.includes(a.kind));
+    const slot = shown.every((a) => a.kind === "card") ? "episodes" : "main";
     return (
       <div className="max-h-[74vh] space-y-4 overflow-y-auto px-1 py-2">
         <Button variant="ghost" size="sm" className="-ml-3" onClick={() => setPicked(null)}>
@@ -119,47 +129,56 @@ export function MediuxSets({
             </a>
           </p>
         </div>
-        {hasBoth && (
-          <div className="flex flex-wrap gap-2" role="group" aria-label="What to use from this set">
-            {[false, true].map((only) => (
-              <Pill key={String(only)} on={cardsOnly === only} onClick={() => setCardsOnly(only)}>
-                {only ? "Title cards only" : "Whole set"}
+        {art.length > 1 && (
+          <div className="space-y-2">
+            <div className="flex flex-wrap gap-2" role="group" aria-label="What to use from this set">
+              <Pill on={parts.length === 0} onClick={() => setParts([])}>
+                Everything
               </Pill>
-            ))}
+              {art.map(({ kind, heading, images }) => (
+                <Pill
+                  key={kind}
+                  on={parts.includes(kind)}
+                  onClick={() =>
+                    setParts((p) => (p.includes(kind) ? p.filter((k) => k !== kind) : [...p, kind]))
+                  }
+                >
+                  {heading} <span className="tabular-nums text-muted-foreground">{images.length}</span>
+                </Pill>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {parts.length > 0
+                ? "Only what you picked is replaced. Everything else keeps its artwork."
+                : tracked?.episodes && picked.cardCount > 0
+                  ? "This show already uses a separate set for its title cards, so the cards in this one are skipped. Pick Title cards to use them instead."
+                  : "Pick one or more to use only part of the set."}
+            </p>
           </div>
         )}
-        {hasBoth && !cardsOnly && tracked?.episodes && (
-          <p className="text-xs text-muted-foreground">
-            This show already uses a separate set for its title cards, so the cards in this one are
-            skipped.
-          </p>
-        )}
         <MediuxImportPanel
-          key={`${picked.id}-${slot}`}
+          key={`${picked.id}-${parts.join()}`}
           yaml={picked.yaml}
+          parts={parts.length > 0 ? parts : undefined}
           slot={slot}
           scope={{ ratingKey, type: itemType }}
           onDone={onDone}
         />
-        {ART.map(({ kind, heading, grid, aspect }) => {
-          const images = picked.images.filter((i) => i.kind === kind);
-          if (images.length === 0 || (cardsOnly && kind !== "card")) return null;
-          return (
-            <section key={kind} className="space-y-2 pt-2">
-              <h4 className="text-sm font-medium">
-                {heading} <span className="font-normal text-muted-foreground">{images.length}</span>
-              </h4>
-              <div className={cn("grid gap-3", grid)}>
-                {images.map((image, i) => (
-                  <figure key={`${image.id}-${i}`} className="min-w-0 space-y-1">
-                    <Preview id={image.id} className={aspect} />
-                    <figcaption className="truncate text-xs text-muted-foreground">{image.label}</figcaption>
-                  </figure>
-                ))}
-              </div>
-            </section>
-          );
-        })}
+        {shown.map(({ kind, heading, grid, aspect, images }) => (
+          <section key={kind} className="space-y-2 pt-2">
+            <h4 className="text-sm font-medium">
+              {heading} <span className="font-normal text-muted-foreground">{images.length}</span>
+            </h4>
+            <div className={cn("grid gap-3", grid)}>
+              {images.map((image, i) => (
+                <figure key={`${image.id}-${i}`} className="min-w-0 space-y-1">
+                  <Preview id={image.id} className={aspect} />
+                  <figcaption className="truncate text-xs text-muted-foreground">{image.label}</figcaption>
+                </figure>
+              ))}
+            </div>
+          </section>
+        ))}
       </div>
     );
   }
@@ -188,7 +207,7 @@ export function MediuxSets({
               key={set.id}
               onClick={() => {
                 setPicked(set);
-                setCardsOnly(false);
+                setParts([]);
               }}
               className={cn(
                 "flex flex-col gap-3 rounded-2xl border bg-card p-3 text-left transition-colors",

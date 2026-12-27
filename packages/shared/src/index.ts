@@ -341,8 +341,14 @@ export type IntegrationsInput = z.infer<typeof integrationsSchema>;
 
 // ---------- MediUX import ----------
 
+/** The kinds of artwork a set can hold. "title" is a movie's or show's own poster. */
+export const MEDIUX_KINDS = ["collection", "title", "season", "background", "card"] as const;
+export type MediuxKind = (typeof MEDIUX_KINDS)[number];
+
 export const mediuxImportSchema = z.object({
   yaml: z.string().min(1, "Paste the YAML from a MediUX set page"),
+  /** Use only these kinds of artwork from the set. Everything when unset. */
+  parts: z.array(z.enum(MEDIUX_KINDS)).min(1).optional(),
   /**
    * When the YAML is applied from a collection's or show's poster picker, the
    * target it's scoped to. Lets MetaMagic remember the set for auto-sync so new
@@ -361,7 +367,7 @@ export type MediuxImportInput = z.infer<typeof mediuxImportSchema>;
 
 export interface MediuxSetImage {
   id: string;
-  kind: "poster" | "background" | "card";
+  kind: MediuxKind;
   /** What it's for: "Season 1", "S1 E3" or a title */
   label: string;
 }
@@ -982,6 +988,8 @@ export interface MediuxTrackedSets {
   ratingKey?: string;
   main?: { setUrl?: string };
   episodes?: { setUrl?: string };
+  /** Every set some of its artwork comes from. */
+  setUrls?: string[];
 }
 
 export const mediuxSortSchema = z.enum(["title", "first-tracked", "recently-synced"]);

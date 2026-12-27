@@ -13,6 +13,15 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.45.0",
+    title: "Pick and mix",
+    date: "2026-12-26",
+    added: [
+      "Choose what to take from a Mediux set: the show poster, season posters, backgrounds, title cards, or any mix of them. Collections and movies can choose too.",
+      "Mix sets on one title. Auto-Sync remembers which set each kind of artwork came from, so new seasons and episodes match.",
+    ],
+  },
+  {
     version: "0.44.0",
     title: "Runs itself",
     date: "2026-12-26",
