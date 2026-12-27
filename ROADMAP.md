@@ -4,14 +4,19 @@ A running backlog of features we've considered or want to build. Nothing here is
 committed to a timeline — it's the "what could come next" list. Roughly ordered
 by value-to-effort within each section.
 
+Up to date with version 0.48.1. What shipped in each version is in the
+[changelog](packages/shared/src/changelog.ts).
+
 ## Where MetaMagic already stands out vs. Kometa
 
 These are done and are our differentiators — keep them sharp:
 
 - Full GUI, **no YAML** (Kometa is config-file only)
-- Live **drag-to-place overlay preview**
-- Per-item granular editing **and** mass-select operations
-- **MediUX auto-sync** (re-applies artwork sets when content changes)
+- Live **overlay preview** you drag badges around on, in five badge styles
+- **Overlays that look after themselves**: new titles get their badges within minutes
+- Per-item granular editing, and select several titles to add them to a collection
+- **Mediux built in**: browse sets, take only the parts you want, mix sets on one
+  title, pick title cards per episode, and auto-sync when content changes
 - Sub-minute **change watcher** (automations feel instant)
 - Built-in **Radarr/Sonarr** request UI with collection/season completeness detection
 - Encrypted Plex token, backend-proxied images
@@ -22,24 +27,30 @@ These are done and are our differentiators — keep them sharp:
       of the 60s fingerprint poll. Tabled; the change-watcher already covers the
       "feels instant" goal, so this is a nice-to-have.
 - [ ] **Character-based auto-collections** — build collections around a character
-      (e.g. every Batman film) via TMDb keywords. Explicitly parked for now.
+      (e.g. every Batman film). One at a time already works for movies, by following
+      a TMDb keyword on the Automations page. Ready-made ones are parked for now.
 - [x] **Smart collections** — by genre, years, rating, quality or unwatched, kept
       filled by Plex.
 - [x] **Mediux set picker** — browse and apply sets from the poster picker, through
       Mediux's public API.
+- [x] **Parts of a set** — show poster, season posters, backgrounds, title cards, or any mix.
+- [x] **Title cards per episode** — see which episodes have none, and pick one by one.
+- [x] **Automations page you can find things in** — grouped, searchable, with switches.
 
 ## Feature parity gaps vs. Kometa (tabled for future expansion)
 
 ### A. More collection builders / sources (biggest gap)
-Today we have franchise, studio, and TMDb-keyword. Kometa also builds from many
-list/chart sources. Highest-impact to add:
+Today we have franchises, studios, actors, holidays, charts, lists, TMDb keywords and
+smart collections. Still to add:
 
 - [x] **Chart collections** — TMDb trending, popular and top rated.
 - [x] **Lists** — MDBList and TMDb by link; IMDb, Letterboxd and Trakt through an
       MDBList account.
 - [ ] **Streaming-service collections** — Netflix, Disney+, Max, Prime, Apple TV+, etc.
-- [ ] **"Based on…"** — based on a book / true story / comic / video game.
-- [ ] **Shared-universe collections** — MCU, DCEU, Wizarding World, MonsterVerse…
+- [ ] **"Based on…"** — based on a book / true story / comic / video game, ready-made.
+- [ ] **Shared-universe collections** — MCU, DCEU, Wizarding World, MonsterVerse…,
+      ready-made. Following a keyword or a list covers some of these by hand.
+- [ ] **Request what a list is missing** through Radarr or Sonarr, with a limit.
 - [ ] Other list sources as demand appears: Tautulli "most-watched", anime lists
       (AniList / MAL / Simkl) if we want anime coverage.
 
@@ -48,14 +59,16 @@ One-click category collections, same engine as studio collections:
 
 - [x] **Actor** — lead-role actor collections (TMDb billing order), with portrait posters
       and library-scan suggestions (actors who lead the most of your films)
-- [ ] One click for the whole set: every **genre**, **decade**, **director**, **writer**
-      (one at a time already works, as a smart collection)
-- [ ] **Country / region**, **Resolution**, **Audio/Subtitle language**
+- [x] One at a time, as a smart collection: **genre**, **years**, **director**, **actor**,
+      **country**, **resolution**, **HDR**, **age rating**
+- [ ] One click for the whole set: every genre, every decade, every director…
+- [ ] **Writer** and **audio/subtitle language**
 - [x] **Seasonal** (holidays) collections
+- [ ] Your own holidays, and dates that move (Easter; Thanksgiving uses all of November)
 
 ### C. Award collections
 - [ ] Oscars, BAFTA, Cannes, Emmy, Golden Globes, SAG, Sundance, Venice, Razzies…
-      (self-contained and high wow-factor)
+      (self-contained and high wow-factor; following an MDBList list works today)
 
 ### C2. Branded artwork — poster generator + logo overlays
 Make built-in collections/overlays look as good as Kometa's. Asset strategy:
@@ -85,23 +98,27 @@ Make built-in collections/overlays look as good as Kometa's. Asset strategy:
 - [ ] Studio logo badges for movies
 
 ### D. Auto-badge overlay layer
-Our overlay tool is a custom drag-to-place builder. Kometa auto-applies a catalog
-of badges library-wide.
+Kometa has a wider catalog of badges. Ours are placed by dragging and shown live.
 
 - [x] Overlays keep themselves up to date for new and changed titles
 - [x] Resolution / 4K, HDR / Dolby Vision, audio codec
-
-- [ ] Video format
 - [x] Four drawn styles besides the plain one (onyx & gold, glass, marquee, gauge)
+- [x] Marquee on any side of the poster, with badges in your own order
+- [x] Drag badges into another order, in the list or on the preview
 - [x] IMDb, Rotten Tomatoes and TMDb scores (the ones Plex has)
 - [ ] Metacritic, Letterboxd and Trakt scores (needs MDBList)
 - [x] Streaming service (real logo, auto-detected per title)
 - [x] Network, runtime, age rating, edition
-- [ ] Airing status
-- [ ] Languages and number of versions
+- [ ] Airing status (airing, returning, ended)
+- [ ] Languages, number of versions, video format
 - [ ] Award ribbons, "mediastinger" (post-credits scene)
+- [ ] Badges on seasons, episodes, backgrounds and collections
+- [ ] Conditions ("only if 4K and HDR") and score colors from red to green
 
 ### E. Mass library operations
+Today you can select titles to add to a collection. Their details are edited one by one.
+
+- [ ] Edit the details of several selected titles at once (genres, labels, age rating).
 - [ ] A "Library Operations" panel: bulk update posters/backgrounds, ratings,
       genres, content-ratings, titles across a whole library from
       TMDb/IMDb/OMDb/MDBList (Kometa's `mass_metadata_update`).
@@ -114,15 +131,33 @@ of badges library-wide.
 - [ ] **Music library** support (artist/album/track metadata).
 - [x] Collection **sort / mode / pin-to-home** controls.
 - [ ] Local **asset-folder** support (pull artwork from a mounted folder).
-- [ ] More **notification targets** — Notifiarr, ntfy, Gotify, generic webhooks
+- [ ] More **notification targets** — Notifiarr, ntfy, Gotify, Telegram, generic webhooks
       (currently Discord-only).
+
+### H. Ideas from other tools
+What people ask for around Aura, Agregarr, Posterizarr and others, that Kometa's list
+above doesn't cover:
+
+- [ ] **Radarr and Sonarr webhooks** — react the moment something is imported.
+- [ ] **Favorite Mediux creators** — rank them, and new titles get their set by themselves.
+- [ ] **Backup and restore** of settings and artwork.
+- [ ] **More than one Radarr or Sonarr**, for example a separate 4K one.
+- [ ] **Home row manager** — order rows across libraries, show them on certain dates.
+- [ ] **Artwork health page** — what still has default art, and what changed in Plex.
+- [ ] **Clean up old images** Plex keeps after every poster change (needs its folder).
+- [ ] **Generated title cards** for episodes nobody has made art for.
+- [ ] **Hide spoilers** — blurred episode stills until watched.
+- [ ] **"Leaving soon"** badge and row, together with Maintainerr.
+- [ ] **ARM image** — for a Raspberry Pi and other ARM machines (only x86 today).
 
 ## Suggested next targets (best value-to-effort)
 
-1. More badges (D): airing status, awards, and Metacritic, Letterboxd and Trakt scores.
-2. Webhooks from Radarr and Sonarr, to react the moment something is imported.
-3. Follow favourite Mediux creators, so new titles get their set by themselves.
-4. Back up and restore settings and artwork.
+1. Webhooks from Radarr and Sonarr (H): small, and new titles get handled right away.
+2. More badges (D): airing status, awards, and Metacritic, Letterboxd and Trakt scores.
+3. Favorite Mediux creators (H).
+4. Backup and restore (H).
 5. More notification targets (G).
-6. Jellyfin and Emby: the most requested feature across every tool in this space, and
-   the biggest job, because nearly every screen talks to Plex directly.
+6. Collections per streaming service (A), with the country setting (C2).
+
+**The big one:** Jellyfin and Emby. It's the most requested feature across every tool in
+this space, and the biggest job, because nearly every screen talks to Plex directly.
