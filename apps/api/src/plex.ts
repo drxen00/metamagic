@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import type {
   FilterOption,
   LibraryQuery,
@@ -118,6 +119,20 @@ interface PlexContainer {
       fastKey?: string;
     }[];
   };
+}
+
+/** Plex hangs up on artwork over 10 MB. */
+const MAX_ARTWORK_BYTES = 10_000_000;
+
+/** Artwork Plex would refuse, as a JPEG of at most 4K. Anything smaller is left as it is. */
+async function fitForPlex(image: Buffer, contentType: string): Promise<{ body: Buffer; contentType: string }> {
+  if (image.length <= MAX_ARTWORK_BYTES) return { body: image, contentType };
+  const small = sharp(image).rotate().resize(3840, 3840, { fit: "inside", withoutEnlargement: true });
+  for (const quality of [95, 80, 60]) {
+    const body = await small.clone().jpeg({ quality }).toBuffer().catch(() => undefined);
+    if (body && body.length <= MAX_ARTWORK_BYTES) return { body, contentType: "image/jpeg" };
+  }
+  throw new PlexError("Plex only takes images up to 10 MB, and this one couldn't be made smaller.", 400);
 }
 
 /** Rating keys per request when a collection changes: they all go in the address. */
@@ -646,8 +661,7 @@ export class PlexClient {
   ): Promise<void> {
     await this.request(`/library/metadata/${ratingKey}/${kind}s`, {}, {
       method: "POST",
-      body: image,
-      contentType,
+      ...(await fitForPlex(image, contentType)),
     });
   }
 
