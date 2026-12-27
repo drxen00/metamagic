@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { flushSync } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   GripVertical,
@@ -108,141 +109,213 @@ function canAdd(type: BadgeType, badges: BadgeSpec[]): boolean {
   return type === "rating" ? freeScores(badges).length > 0 : !badges.some((b) => b.type === type);
 }
 
-function newBadge(type: BadgeType, existing: BadgeSpec[] = []): BadgeSpec {
-  return {
+/** A badge in the editor. The id tells it apart while it moves through the list. */
+type EditorBadge = BadgeSpec & { id: number };
+let lastId = 0;
+const withId = (badge: BadgeSpec): EditorBadge => ({ ...badge, id: ++lastId });
+
+function newBadge(type: BadgeType, existing: BadgeSpec[] = []): EditorBadge {
+  return withId({
     type,
     position: START_AT[type] ?? "top-left",
     scale: 1,
     color: "#111827",
     value: { text: "REMUX", new: "30", rating: freeScores(existing)[0] || undefined }[type as string],
+  });
+}
+
+/** How things settle: --ease, for animations started from code. */
+const settle = (): KeyframeAnimationOptions => ({
+  duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 260,
+  easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+});
+
+/**
+ * Rows you can drag into another order, or move with the arrow keys on their
+ * handle. The dragged row follows the pointer and the others slide out of its way.
+ */
+function useSortableRows(ids: number[], onMove: (id: number, to: number) => void) {
+  const list = React.useRef<HTMLDivElement>(null);
+  const rows = React.useRef(new Map<number, HTMLElement>());
+  /** The row being dragged, where the pointer is, and how far into the row it took hold. */
+  const grip = React.useRef<{ id: number; y: number; offset: number } | null>(null);
+  // While dragging, rows only change places with CSS `order`: moving the dragged
+  // element itself in the page would make the browser let go of it.
+  const [held, setHeld] = React.useState<{ id: number; dom: number[] } | null>(null);
+
+  const follow = () => {
+    const { id, y, offset } = grip.current!;
+    const row = rows.current.get(id)!;
+    const area = list.current!.getBoundingClientRect();
+    const top = Math.min(Math.max(y - offset - area.top, -8), area.height - row.offsetHeight + 8);
+    row.style.translate = `0 ${top - row.offsetTop}px`;
+  };
+
+  // After a change of order, each row starts from where it was and slides to its new place.
+  const before = React.useRef({ order: "", tops: new Map<number, number>() });
+  React.useLayoutEffect(() => {
+    const order = ids.join();
+    const tops = new Map([...rows.current].map(([id, row]) => [id, row.offsetTop]));
+    if (order !== before.current.order) {
+      for (const [id, top] of tops) {
+        const by = (before.current.tops.get(id) ?? top) - top;
+        if (!by || id === grip.current?.id) continue;
+        // Added to a slide that's still going, so a quick drag never makes a row jump.
+        rows.current
+          .get(id)!
+          .animate([{ translate: `0 ${by}px` }, { translate: "0 0px" }], { ...settle(), composite: "add" });
+      }
+    }
+    before.current = { order, tops };
+    if (grip.current) follow();
+  });
+
+  const handle = (id: number) => ({
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+      if (e.button !== 0) return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      grip.current = { id, y: e.clientY, offset: e.clientY - rows.current.get(id)!.getBoundingClientRect().top };
+      setHeld({ id, dom: ids });
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
+      if (grip.current?.id !== id) return;
+      grip.current.y = e.clientY;
+      follow();
+      // Past the middle of another row, it takes that row's place.
+      const y = e.clientY - list.current!.getBoundingClientRect().top;
+      const past = ids.map((other) => {
+        const row = rows.current.get(other)!;
+        return y > row.offsetTop + row.offsetHeight / 2;
+      });
+      const now = ids.indexOf(id);
+      const above = past.findIndex((is, i) => i < now && !is);
+      const below = past.findLastIndex((is, i) => i > now && is);
+      if (above >= 0) onMove(id, above);
+      else if (below >= 0) onMove(id, below);
+    },
+    // Comes after letting go, and after the browser takes the pointer away.
+    onLostPointerCapture: () => {
+      if (grip.current?.id !== id) return;
+      const row = rows.current.get(id)!;
+      const { translate, scale, boxShadow, backgroundColor, zIndex } = getComputedStyle(row);
+      row.style.translate = "";
+      grip.current = null;
+      setHeld(null);
+      row.animate([{ translate, scale, boxShadow, backgroundColor, zIndex }, {}], settle());
+    },
+    onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
+      const by = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+      const to = ids.indexOf(id) + (by ?? 0);
+      if (!by || grip.current || to < 0 || to >= ids.length) return;
+      e.preventDefault();
+      const button = e.currentTarget;
+      flushSync(() => onMove(id, to));
+      button.focus();
+    },
+  });
+
+  return {
+    list,
+    held: held?.id,
+    /** The order to put the rows in the page. */
+    dom: held?.dom ?? ids,
+    row: (id: number) => (el: HTMLElement | null) => {
+      if (el) rows.current.set(id, el);
+      else rows.current.delete(id);
+    },
+    handle,
   };
 }
 
-/** Moves its row through a list: by dragging it, or with the arrow keys. */
-function RowHandle({
-  index,
-  label,
-  onMove,
-  onDragging,
-}: {
-  index: number;
-  label: string;
-  onMove: (from: number, to: number) => void;
-  onDragging: (index: number | null) => void;
-}) {
-  /** Where the row is now, while it's dragged. */
-  const at = React.useRef<number | null>(null);
-  const rowsOf = (handle: HTMLElement) => [...handle.closest("[data-rows]")!.children] as HTMLElement[];
-  const go = (to: number) => {
-    onMove(at.current!, to);
-    onDragging(to);
-    at.current = to;
-  };
-  const stop = () => {
-    at.current = null;
-    onDragging(null);
-  };
-  return (
-    <button
-      type="button"
-      data-handle
-      aria-label={`Move ${label}, number ${index + 1}. Drag it, or use the arrow keys.`}
-      title="Drag to change the order"
-      onPointerDown={(e) => {
-        e.currentTarget.setPointerCapture(e.pointerId);
-        at.current = index;
-        onDragging(index);
-      }}
-      onPointerMove={(e) => {
-        if (at.current === null) return;
-        // Past the middle of another row, it takes that row's place.
-        const now = at.current;
-        const past = rowsOf(e.currentTarget).map((row) => {
-          const r = row.getBoundingClientRect();
-          return e.clientY > r.top + r.height / 2;
-        });
-        const above = past.findIndex((is, i) => i < now && !is);
-        const below = past.findLastIndex((is, i) => i > now && is);
-        if (above >= 0) go(above);
-        else if (below >= 0) go(below);
-      }}
-      onPointerUp={stop}
-      onPointerCancel={stop}
-      onKeyDown={(e) => {
-        const to = index + ({ ArrowUp: -1, ArrowDown: 1 }[e.key] ?? 0);
-        const row = rowsOf(e.currentTarget)[to];
-        if (to === index || !row) return;
-        e.preventDefault();
-        onMove(index, to);
-        row.querySelector<HTMLElement>("[data-handle]")?.focus();
-      }}
-      className="-ml-1 cursor-grab touch-none rounded-md p-1 text-muted-foreground hover:bg-secondary hover:text-foreground active:cursor-grabbing"
-    >
-      <GripVertical className="h-4 w-4" />
-    </button>
-  );
+/** Where a badge is on the preview, and which one of the list it is. */
+type PlacedBox = BadgeBox & { id: number };
+
+/** The bar's badges in the order of the list, spaced the way the server spaces them. */
+function lineUp(boxes: PlacedBox[], ids: number[], along: "x" | "y"): PlacedBox[] {
+  const size = along === "x" ? "w" : "h";
+  const gap = boxes.length > 1 ? boxes[1][along] - boxes[0][along] - boxes[0][size] : 0;
+  const line = ids.flatMap((id) => boxes.find((b) => b.id === id) ?? []);
+  let start = (1 - line.reduce((sum, b) => sum + b[size], gap * (line.length - 1))) / 2;
+  return line.map((b) => {
+    const placed = { ...b, [along]: start };
+    start += b[size] + gap;
+    return placed;
+  });
 }
 
 /**
- * A layer of invisible handles over the preview, one on each badge drawn there.
- * Dragging one carries the badge along, and writes where it landed (0–1) onto
- * the badge, which the server uses for the next drawing. In a marquee's bar a
- * badge only moves `along` it.
+ * A layer over the preview with a handle on each badge. Most styles have their
+ * badges in the picture: dragging one shows a copy, and where it lands (0–1) is
+ * written onto the badge for the next drawing. A marquee's bar comes empty and
+ * its badges are drawn here, so they can make room while one moves `along` it.
  */
 function DraggableBadges({
   boxes,
   along,
   onMove,
+  onReorder,
 }: {
-  boxes: BadgeBox[];
+  boxes: PlacedBox[];
   along?: "x" | "y";
-  onMove: (box: BadgeBox, x: number, y: number) => void;
+  onMove: (box: PlacedBox, x: number, y: number) => void;
+  onReorder: (id: number, to: number) => void;
 }) {
   const layerRef = React.useRef<HTMLDivElement>(null);
   // Local while dragging: the server only hears about it once, on release.
-  const [live, setLive] = React.useState<{ index: number; x: number; y: number } | null>(null);
+  const [live, setLive] = React.useState<{ id: number; x: number; y: number } | null>(null);
   const grab = React.useRef<{ x: number; y: number } | null>(null);
 
   // Fresh boxes come with a fresh drawing, which has the badge in its new place.
-  React.useEffect(() => setLive(null), [boxes]);
+  React.useEffect(() => {
+    if (!grab.current) setLive(null);
+  }, [boxes]);
 
   const clamp = (v: number, max: number) => Math.min(Math.max(v, 0), Math.max(0, max));
 
   const onPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0) return;
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     const r = e.currentTarget.getBoundingClientRect();
     grab.current = { x: e.clientX - r.left, y: e.clientY - r.top };
   };
 
-  const onPointerMove = (e: React.PointerEvent<HTMLButtonElement>, box: BadgeBox) => {
+  const onPointerMove = (e: React.PointerEvent<HTMLButtonElement>, box: PlacedBox) => {
     if (!grab.current || !layerRef.current) return;
     const rect = layerRef.current.getBoundingClientRect();
-    setLive({
-      index: box.index,
+    const at = {
       x: along === "y" ? box.x : clamp((e.clientX - grab.current.x - rect.left) / rect.width, 1 - box.w),
       y: along === "x" ? box.y : clamp((e.clientY - grab.current.y - rect.top) / rect.height, 1 - box.h),
-    });
+    };
+    setLive({ id: box.id, ...at });
+    if (!along) return;
+    // It goes after every badge whose middle it's past.
+    const middle = (b: BadgeBox) => (along === "x" ? b.x + b.w / 2 : b.y + b.h / 2);
+    const now = middle({ ...box, ...at });
+    const to = boxes.filter((b) => b !== box && middle(b) < now).length;
+    if (to !== boxes.indexOf(box)) onReorder(box.id, to);
   };
 
-  const endDrag = (box: BadgeBox) => {
-    if (grab.current && live) onMove(box, live.x, live.y);
+  const endDrag = (box: PlacedBox) => {
+    if (!grab.current) return;
     grab.current = null;
+    if (along) setLive(null);
+    else if (live) onMove(box, live.x, live.y);
   };
 
   return (
     <div ref={layerRef} className="pointer-events-none absolute inset-0">
-      {boxes.map((box) => {
-        const moved = live?.index === box.index ? live : null;
+      {/* Always in the same order in the page, so the browser never lets go of a dragged one. */}
+      {[...boxes].sort((a, b) => a.id - b.id).map((box) => {
+        const moved = live?.id === box.id ? live : null;
         const pos = moved ?? box;
         return (
           <button
-            key={box.index}
+            key={box.id}
             type="button"
             onPointerDown={onPointerDown}
             onPointerMove={(e) => onPointerMove(e, box)}
-            onPointerUp={() => endDrag(box)}
-            onPointerCancel={() => endDrag(box)}
+            onLostPointerCapture={() => endDrag(box)}
             aria-label={`Move the ${box.label} badge`}
             title={along ? "Drag to change the order" : "Drag to position this badge"}
             style={{
@@ -254,9 +327,14 @@ function DraggableBadges({
             className={cn(
               "pointer-events-auto absolute cursor-grab touch-none select-none rounded-md ring-white/70 hover:ring-2 focus-visible:ring-2 active:cursor-grabbing",
               moved && "z-10",
+              along && "duration-300 ease-[var(--ease)]",
+              along &&
+                (moved
+                  ? "scale-115 bg-[#08090c] shadow-xl shadow-black/70 ring-2 transition-[scale,box-shadow,background-color]"
+                  : "transition-[left,top,scale,box-shadow,background-color]"),
             )}
           >
-            {moved && (
+            {(moved || along) && (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={box.imageUrl} alt="" draggable={false} className="pointer-events-none h-full w-full" />
             )}
@@ -272,14 +350,14 @@ export default function OverlaysPage() {
   const [name, setName] = React.useState("My overlay");
   const [style, setStyle] = React.useState<OverlayStyle>("onyx");
   const [bar, setBar] = React.useState<BarSide>("bottom");
-  const [dragging, setDragging] = React.useState<number | null>(null);
-  const [badges, setBadges] = React.useState<BadgeSpec[]>(() =>
+  const [badges, setBadges] = React.useState<EditorBadge[]>(() =>
     (["resolution", "hdr", "rating"] as const).map((type) => newBadge(type)),
   );
   const [editingId, setEditingId] = React.useState<number | null>(null);
   const [sectionId, setSectionId] = React.useState("");
   const [previewSrc, setPreviewSrc] = React.useState<string | null>(null);
-  const [boxes, setBoxes] = React.useState<BadgeBox[]>([]);
+  /** Where the badges are on the picture shown now, and which way they run if it has a bar. */
+  const [layout, setLayout] = React.useState<{ boxes: PlacedBox[]; along?: "x" | "y" }>({ boxes: [] });
   const [applyJobId, setApplyJobId] = React.useState<string | null>(null);
   const [confirmApply, setConfirmApply] = React.useState(false);
   const [keepUpdated, setKeepUpdated] = React.useState(true);
@@ -344,6 +422,16 @@ export default function OverlaysPage() {
   // them — keep them out of the preview picker.
   const previewMatches = searchResults?.items.filter((it) => it.type !== "collection") ?? [];
 
+  /** The direction badges run in a marquee's bar. */
+  const along = style !== "marquee" ? undefined : bar === "left" || bar === "right" ? "y" : "x";
+  const ids = badges.map((b) => b.id);
+  // The order in a bar needs no new drawing, so it's left out: see lineUp.
+  const design = JSON.stringify({
+    style,
+    bar,
+    badges: along ? [...badges].sort((a, b) => a.id - b.id) : badges,
+  });
+
   // Re-render the preview whenever the design or chosen item changes. A slow
   // render that finishes after a newer one started is ignored.
   const latestRender = React.useRef(0);
@@ -356,19 +444,22 @@ export default function OverlaysPage() {
     setPreviewError(null);
     setPreviewLoading(true);
     try {
-      const body = JSON.stringify({ style, bar, badges });
-      const [res, layout] = await Promise.all([
+      const drawn = (JSON.parse(design) as { badges: EditorBadge[] }).badges;
+      const [res, placed] = await Promise.all([
         fetch(`/api/overlays/preview?ratingKey=${previewItem.ratingKey}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body,
+          body: design,
           signal: AbortSignal.timeout(30_000),
         }),
-        // Where each badge landed, for the draggable handles. Non-fatal.
+        // Where each badge landed, for the draggable handles. Only a bar can't do without.
         api<{ boxes: BadgeBox[] }>(`/api/overlays/preview-layout?ratingKey=${previewItem.ratingKey}`, {
           method: "POST",
-          body,
-        }).catch(() => ({ boxes: [] as BadgeBox[] })),
+          body: design,
+        }).catch((e) => {
+          if (along) throw e;
+          return { boxes: [] as BadgeBox[] };
+        }),
       ]);
       if (render !== latestRender.current) return;
       if (!res.ok) {
@@ -381,7 +472,7 @@ export default function OverlaysPage() {
         if (old) URL.revokeObjectURL(old);
         return URL.createObjectURL(blob);
       });
-      setBoxes(layout.boxes);
+      setLayout({ boxes: placed.boxes.map((b) => ({ ...b, id: drawn[b.index].id })), along });
     } catch (e) {
       if (render !== latestRender.current) return;
       const timedOut = e instanceof DOMException && e.name === "TimeoutError";
@@ -391,7 +482,7 @@ export default function OverlaysPage() {
     } finally {
       if (render === latestRender.current) setPreviewLoading(false);
     }
-  }, [previewItem?.ratingKey, noSample, style, bar, badges]);
+  }, [previewItem?.ratingKey, noSample, design, along]);
 
   React.useEffect(() => {
     const t = setTimeout(renderPreview, 400);
@@ -458,14 +549,13 @@ export default function OverlaysPage() {
   const updateBadge = (index: number, patch: Partial<BadgeSpec>) =>
     setBadges((prev) => prev.map((b, i) => (i === index ? { ...b, ...patch } : b)));
 
-  const moveBadge = (from: number, to: number) =>
+  const moveBadge = (id: number, to: number) =>
     setBadges((prev) => {
-      const next = [...prev];
-      next.splice(to, 0, ...next.splice(from, 1));
-      return next;
+      const rest = prev.filter((b) => b.id !== id);
+      return [...rest.slice(0, to), ...prev.filter((b) => b.id === id), ...rest.slice(to)];
     });
-  /** The direction badges run in a marquee's bar. */
-  const along = style !== "marquee" ? undefined : bar === "left" || bar === "right" ? "y" : "x";
+  const sortable = useSortableRows(ids, moveBadge);
+  const listed = sortable.dom.map((id) => ({ id, i: ids.indexOf(id), badge: badges[ids.indexOf(id)] }));
 
   const nameOf = (id: string) => sections?.find((s) => s.id === id)?.title ?? "a removed library";
   const sectionName = sectionId ? nameOf(sectionId) : "this library";
@@ -572,23 +662,31 @@ export default function OverlaysPage() {
                   Drag them here or in the preview.
                 </p>
               )}
-              <div className="space-y-3" data-rows>
-                {badges.map((badge, i) => (
+              <div ref={sortable.list} className="relative flex flex-col gap-3" data-rows>
+                {listed.map(({ id, i, badge }) => (
                   <div
-                    key={i}
+                    key={id}
+                    ref={sortable.row(id)}
+                    style={{ order: i }}
                     className={cn(
-                      "space-y-3 rounded-lg border bg-secondary/20 p-3",
-                      dragging === i ? "border-primary bg-secondary/60" : "border-border/60",
+                      "relative space-y-3 rounded-lg border p-3 transition-[scale,box-shadow,background-color,border-color] duration-200",
+                      sortable.held === id
+                        ? "z-10 scale-[1.02] border-primary bg-secondary shadow-2xl shadow-black/60"
+                        : "z-0 border-border/60 bg-secondary/20",
                     )}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2">
-                        <RowHandle
-                          index={i}
-                          label={typeName(badge.type)}
-                          onMove={moveBadge}
-                          onDragging={setDragging}
-                        />
+                        <button
+                          type="button"
+                          data-handle
+                          aria-label={`Move ${typeName(badge.type)}, number ${i + 1}. Drag it, or use the arrow keys.`}
+                          title="Drag to change the order"
+                          {...sortable.handle(id)}
+                          className="-ml-1 cursor-grab touch-none rounded-md p-1 text-muted-foreground hover:bg-secondary hover:text-foreground active:cursor-grabbing"
+                        >
+                          <GripVertical className="h-4 w-4" />
+                        </button>
                         <Badge variant="secondary" className="shrink-0">
                           {typeName(badge.type)}
                         </Badge>
@@ -837,7 +935,7 @@ export default function OverlaysPage() {
                         setName(p.name);
                         setStyle(p.style);
                         setBar(p.bar);
-                        setBadges(p.badges);
+                        setBadges(p.badges.map(withId));
                       }}
                     >
                       Load
@@ -948,19 +1046,18 @@ export default function OverlaysPage() {
                       )}
                     />
                     <DraggableBadges
-                      boxes={boxes}
-                      along={along}
-                      onMove={(box, x, y) => {
-                        if (!along) {
-                          setBadges((prev) =>
-                            prev.map((b, i) => (i === box.index || i === box.joined ? { ...b, x, y } : b)),
-                          );
-                          return;
-                        }
-                        // It goes after every badge whose middle it was dropped past.
-                        const middle = (b: BadgeBox) => (along === "x" ? b.x + b.w / 2 : b.y + b.h / 2);
-                        const dropped = middle({ ...box, x, y });
-                        moveBadge(box.index, boxes.filter((b) => b !== box && middle(b) < dropped).length);
+                      boxes={layout.along ? lineUp(layout.boxes, ids, layout.along) : layout.boxes}
+                      along={layout.along}
+                      onMove={(box, x, y) =>
+                        setBadges((prev) =>
+                          prev.map((b, i) => (i === box.index || i === box.joined ? { ...b, x, y } : b)),
+                        )
+                      }
+                      onReorder={(id, to) => {
+                        // `to` counts the badges in the bar. The list can have one this title doesn't.
+                        const shown = ids.filter((o) => o !== id && layout.boxes.some((b) => b.id === o));
+                        const rest = ids.filter((o) => o !== id);
+                        moveBadge(id, to ? rest.indexOf(shown[to - 1]) + 1 : rest.indexOf(shown[0]));
                       }}
                     />
                   </div>
