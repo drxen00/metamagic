@@ -13,6 +13,15 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.45.1",
+    title: "Big artwork fits",
+    date: "2026-12-26",
+    fixed: [
+      "Artwork over 10 MB, like some 4K backgrounds, failed with \"Could not reach Plex\". MetaMagic now makes it small enough for Plex first.",
+      "When only part of a title's artwork could be applied, the results no longer count it as nothing applied.",
+    ],
+  },
+  {
     version: "0.45.0",
     title: "Pick and mix",
     date: "2026-12-26",

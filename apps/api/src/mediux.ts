@@ -538,6 +538,7 @@ export async function applyMediux(
         if (c.urlPoster) {
           await applyImage(client, hit.ratingKey, "poster", c.urlPoster, hit.sectionId, typeId);
           recordArtworkSource(hit.ratingKey, "poster", "mediux", origin.label, origin.url);
+          result.applied = true;
         }
         if (c.urlBackground) {
           await applyImage(client, hit.ratingKey, "art", c.urlBackground, hit.sectionId, typeId);
@@ -590,6 +591,7 @@ export async function applyMediux(
       if (e.urlPoster) {
         await applyImage(client, hit.ratingKey, "poster", e.urlPoster, hit.sectionId, typeId);
         recordArtworkSource(hit.ratingKey, "poster", "mediux", origin.label, origin.url);
+        result.applied = true;
         report?.log(`✓ ${hit.title} — poster applied`);
       }
       if (e.urlBackground) {
