@@ -45,7 +45,7 @@ You can also pick artwork from TMDb, use images from ThePosterDB, paste an image
 
 ### Collections
 
-**Scan my library** suggests collections from what you already own: franchises, actors and studios. Create them in a click, see which films you're missing, and choose where each collection appears in Plex.
+**Scan my library** suggests collections from what you already own: franchises, actors and studios. Create them in a click, see which films you're missing, and choose where each collection appears in Plex. **Generate poster** designs a matching poster from the collection's own artwork, or draws one for its genre.
 
 You can also build your own:
 
@@ -73,7 +73,7 @@ Each one is a switch, with a **Run now** button when you don't want to wait.
 
 ### Overlays
 
-Add badges for resolution, HDR, audio, rating, new arrivals, streaming service or your own text. Drag them into place on a live preview, then apply the design to a whole library and let MetaMagic keep it up to date as titles arrive or change. Every original poster is saved first, so you can restore them all.
+Add badges for resolution, HDR, audio, IMDb, Rotten Tomatoes and TMDb scores, age rating, runtime, edition, network, streaming service, new arrivals or your own text, in one of five styles. Drag them into place on a live preview, then apply the design to a whole library and let MetaMagic keep it up to date as titles arrive or change. Every original poster is saved first, so you can restore them all.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/overlays.webp" alt="Overlay editor with a 4K badge on a live poster preview" width="900" />
@@ -210,7 +210,7 @@ MetaMagic is free and built by one person, with help from AI coding tools. If it
 
 ## Credits
 
-The visual design system (color tokens and theme presets) is ported from [arr-dashboard](https://github.com/Kha-kis/arr-dashboard) by the arr-dashboard contributors, used under the MIT License. Artwork and set data come from [TMDb](https://www.themoviedb.org), [Mediux](https://mediux.io) and its creators, and [ThePosterDB](https://theposterdb.com).
+The visual design system (color tokens and theme presets) is ported from [arr-dashboard](https://github.com/Kha-kis/arr-dashboard) by the arr-dashboard contributors, used under the MIT License. Artwork and set data come from [TMDb](https://www.themoviedb.org), [Mediux](https://mediux.io) and its creators, and [ThePosterDB](https://theposterdb.com). Badge logos come from [Kometa](https://github.com/Kometa-Team/Kometa), used under the MIT License. Badge and poster type is set in Inter, Montserrat and Figtree, under the SIL Open Font License. All brand logos are trademarks of their owners.
 
 ## License
 

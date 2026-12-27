@@ -6,6 +6,17 @@ import type { OverlayOptions } from "sharp";
 import type { FastifyBaseLogger } from "fastify";
 import type { Badge, BadgeBox, BadgePosition, MediaItem, OverlayPreset } from "@metamagic/shared";
 import { recordActivity } from "./activity.js";
+import {
+  BADGE_DEFS,
+  badgeArt,
+  badgeContent,
+  joinContent,
+  marqueeArt,
+  pickRating,
+  runtimeText,
+  type BadgeArt,
+  type BadgeContent,
+} from "./badge-art.js";
 import { CONFIG_DIR } from "./env.js";
 import { mapLimit } from "./map-limit.js";
 import { PlexError, EDIT_TYPE_IDS } from "./plex.js";
@@ -22,9 +33,9 @@ import {
   setAppSetting,
 } from "./db.js";
 import type { ProgressReporter } from "./mediux.js";
+import { escapeXml } from "./svg-text.js";
 import {
   fetchProviderLogo,
-  providerLogoUrl,
   rawWatchProviders,
   tmdbConfigured,
   tmdbWatchProviders,
@@ -38,6 +49,9 @@ fs.mkdirSync(ORIGINALS_DIR, { recursive: true });
 /** Posters are normalised to this width before compositing. */
 const POSTER_WIDTH = 1000;
 const POSTER_HEIGHT = 1500;
+/** How far badges stay from the edge, and from each other. */
+const EDGE = 34;
+const GAP = 16;
 
 // ---------- Badge label derivation ----------
 
@@ -70,8 +84,8 @@ function audioLabel(item: MediaItem): string | undefined {
   return item.audioChannels && item.audioChannels >= 8 ? `${base} 7.1` : base;
 }
 
-function ratingLabel(item: MediaItem): string | undefined {
-  const score = item.audienceRating ?? item.rating;
+function ratingLabel(item: MediaItem, badge: Badge): string | undefined {
+  const score = pickRating(item, badge.value)?.value;
   return score ? `★ ${score.toFixed(1)}` : undefined;
 }
 
@@ -136,19 +150,49 @@ export function badgeLabel(
     case "resolution":
       return resolutionLabel(item);
     case "hdr":
-      return item.hdr === "dv" ? "DOLBY VISION" : item.hdr === "hdr" ? "HDR" : undefined;
+      return item.hdr === "dv" ? "DOLBY VISION" : item.hdr ? "HDR" : undefined;
     case "audio":
       return audioLabel(item);
     case "rating":
-      return ratingLabel(item);
+      return ratingLabel(item, badge);
     case "new":
       return newLabel(item, badge);
     case "text":
       return badge.value?.trim() || undefined;
     case "streaming":
       return ctx.streaming?.name;
+    case "edition":
+      return item.edition?.trim().toUpperCase() || undefined;
+    case "ageRating":
+      return item.contentRating?.replace(/^[a-z]{2}\//i, "").trim() || undefined;
+    case "network":
+      return item.type === "show" ? item.studio : undefined;
+    case "runtime":
+      return runtimeText(item)?.toUpperCase();
   }
 }
+
+/** What the design preview shows for a badge the title has nothing for. */
+const SAMPLE: MediaItem = {
+  ratingKey: "",
+  title: "",
+  type: "show",
+  videoResolution: "4k",
+  hdr: "dv",
+  audioCodec: "truehd",
+  audioFormat: "atmos",
+  audienceRating: 8.4,
+  ratings: [
+    { image: "imdb://image.rating", value: 8.4 },
+    { image: "rottentomatoes://image.rating.ripe", value: 9.1 },
+    { image: "rottentomatoes://image.rating.upright", value: 8.8 },
+    { image: "themoviedb://image.rating", value: 8.2 },
+  ],
+  edition: "IMAX",
+  contentRating: "PG-13",
+  studio: "HBO",
+  duration: 155 * 60_000,
+};
 
 /**
  * A representative label for the design preview, used only when the item doesn't
@@ -174,6 +218,8 @@ function sampleLabel(badge: Badge): string {
     case "streaming":
       // Only reached when no logo could be resolved (e.g. no TMDb key).
       return "STREAMING";
+    default:
+      return badgeLabel(badge, SAMPLE) ?? "";
   }
 }
 
@@ -189,12 +235,6 @@ function labelFor(
 
 // ---------- SVG badge rendering ----------
 
-function escapeXml(s: string): string {
-  return s.replace(/[<>&'"]/g, (c) =>
-    c === "<" ? "&lt;" : c === ">" ? "&gt;" : c === "&" ? "&amp;" : c === "'" ? "&apos;" : "&quot;",
-  );
-}
-
 interface RenderedBadge {
   /** Ready-to-composite SVG for text badges. */
   svg?: Buffer;
@@ -202,7 +242,6 @@ interface RenderedBadge {
   logo?: Buffer;
   width: number;
   height: number;
-  position: BadgePosition;
 }
 
 /**
@@ -212,7 +251,7 @@ interface RenderedBadge {
  */
 function renderLogoBadge(badge: Badge, logo: Buffer): RenderedBadge {
   const size = Math.round(128 * (badge.scale ?? 1));
-  return { logo, width: size, height: size, position: badge.position ?? "bottom-right" };
+  return { logo, width: size, height: size };
 }
 
 /** Crop a logo to a size×size rounded square (PNG with transparent corners). */
@@ -249,7 +288,7 @@ function renderBadge(badge: Badge, label: string): RenderedBadge {
         letter-spacing="${1.5 * scale}">${escapeXml(label)}</text>
 </svg>`;
 
-  return { svg: Buffer.from(svg), width, height, position: badge.position ?? "bottom-right" };
+  return { svg: Buffer.from(svg), width, height };
 }
 
 function clamp(v: number, min: number, max: number): number {
@@ -268,80 +307,208 @@ function freePlacement(
   return { left, top };
 }
 
-function placement(
-  position: BadgePosition,
-  badgeWidth: number,
-  badgeHeight: number,
-  index: number,
-): { left: number; top: number } {
-  const margin = 34;
-  // Stack multiple badges sharing a corner
-  const offset = index * (badgeHeight + 16);
-  const isTop = position.startsWith("top");
-  const top = isTop ? margin + offset : POSTER_HEIGHT - margin - badgeHeight - offset;
-
-  let left: number;
-  if (position.endsWith("left")) left = margin;
-  else if (position.endsWith("right")) left = POSTER_WIDTH - margin - badgeWidth;
-  else left = Math.round((POSTER_WIDTH - badgeWidth) / 2);
-
-  return { left: Math.max(0, left), top: Math.max(0, top) };
-}
-
-interface PlacedBadge {
+/** A badge ready to place: how big it is, and how to draw it. */
+interface SizedBadge {
   /** Index into preset.badges — lets the UI map a dragged box back to its badge. */
   index: number;
+  /** A second badge drawn on this one's plate. */
+  joined?: number;
   label: string;
-  rendered: RenderedBadge;
-  left: number;
-  top: number;
+  width: number;
+  height: number;
+  classic?: RenderedBadge;
+  drawn?: { art: BadgeArt; scale: number };
 }
 
-/** Resolve every applicable badge to a concrete pixel box on the 1000×1500 canvas. */
-function placeBadges(
+type PlacedBadge = SizedBadge & { left: number; top: number };
+
+/** Each badge that applies, with what it shows. For every style but classic. */
+async function badgeContents(
   preset: OverlayPreset,
   item: MediaItem,
   preview: boolean,
   ctx: OverlayContext,
-): PlacedBadge[] {
-  const perPosition = new Map<BadgePosition, number>();
-  const placed: PlacedBadge[] = [];
-  preset.badges.forEach((badge, index) => {
+): Promise<{ index: number; badge: Badge; label: string; content: BadgeContent }[]> {
+  const service = ctx.streaming && {
+    name: ctx.streaming.name,
+    tile: await logoTile(ctx.streaming.image, 120),
+  };
+  return preset.badges.flatMap((badge, index) => {
     const label = labelFor(badge, item, preview, ctx);
-    if (!label) return;
-    const rendered =
-      badge.type === "streaming" && ctx.streaming
-        ? renderLogoBadge(badge, ctx.streaming.image)
-        : renderBadge(badge, label);
-    // A dragged badge carries free (x, y) coords that override the preset corner.
-    const pos =
-      typeof badge.x === "number" && typeof badge.y === "number"
-        ? freePlacement(badge.x, badge.y, rendered.width, rendered.height)
-        : (() => {
-            const stack = perPosition.get(rendered.position) ?? 0;
-            perPosition.set(rendered.position, stack + 1);
-            return placement(rendered.position, rendered.width, rendered.height, stack);
-          })();
-    placed.push({ index, label, rendered, left: pos.left, top: pos.top });
+    const content =
+      badgeContent(badge, item, label, service) ??
+      (preview ? badgeContent(badge, SAMPLE, label, service) : undefined);
+    return content ? [{ index, badge, label: label ?? "", content }] : [];
   });
+}
+
+const sameSpot = (a: Badge, b: Badge) => a.position === b.position && a.x === b.x && a.y === b.y;
+
+async function sizeBadges(
+  preset: OverlayPreset,
+  item: MediaItem,
+  preview: boolean,
+  ctx: OverlayContext,
+): Promise<SizedBadge[]> {
+  const { style } = preset;
+  if (style === "classic") {
+    return preset.badges.flatMap((badge, index) => {
+      const label = labelFor(badge, item, preview, ctx);
+      if (!label) return [];
+      const classic =
+        badge.type === "streaming" && ctx.streaming
+          ? renderLogoBadge(badge, ctx.streaming.image)
+          : renderBadge(badge, label);
+      return [{ index, label, width: classic.width, height: classic.height, classic }];
+    });
+  }
+  const contents = await badgeContents(preset, item, preview, ctx);
+  // HDR in the same place as the resolution goes on its plate: "4K | HDR".
+  const quality = contents.find((c) => c.badge.type === "resolution");
+  const hdr = quality && contents.find((c) => c.badge.type === "hdr" && sameSpot(c.badge, quality.badge));
+  return Promise.all(
+    contents
+      .filter((c) => c !== hdr)
+      .map(async ({ index, badge, label, content }) => {
+        const joins = hdr && index === quality.index;
+        const art = await badgeArt(
+          style === "marquee" ? "glass" : style,
+          joins ? joinContent(content, hdr.content) : content,
+        );
+        const scale = Math.min(badge.scale, (POSTER_WIDTH - EDGE * 2) / art.width);
+        return {
+          index,
+          joined: joins ? hdr.index : undefined,
+          label: joins ? `${label} ${hdr.label}` : label,
+          width: Math.round(art.width * scale),
+          height: Math.round(art.height * scale),
+          drawn: { art, scale },
+        };
+      }),
+  );
+}
+
+/** Resolve every applicable badge to a concrete pixel box on the 1000×1500 canvas. */
+async function placeBadges(
+  preset: OverlayPreset,
+  item: MediaItem,
+  preview: boolean,
+  ctx: OverlayContext,
+): Promise<PlacedBadge[]> {
+  const placed: PlacedBadge[] = [];
+  const perPosition = new Map<BadgePosition, SizedBadge[]>();
+  for (const sized of await sizeBadges(preset, item, preview, ctx)) {
+    const badge = preset.badges[sized.index];
+    // A dragged badge carries free (x, y) coords that override the preset corner.
+    if (typeof badge.x === "number" && typeof badge.y === "number") {
+      placed.push({ ...sized, ...freePlacement(badge.x, badge.y, sized.width, sized.height) });
+    } else {
+      const position = badge.position ?? "bottom-right";
+      perPosition.set(position, [...(perPosition.get(position) ?? []), sized]);
+    }
+  }
+  for (const [position, sharing] of perPosition) {
+    // In the middle, drawn badges sit side by side. Everywhere else they stack.
+    const sideBySide = position.endsWith("center") && preset.style !== "classic";
+    let edge = EDGE;
+    for (const line of sideBySide ? lines(sharing) : sharing.map((s) => [s])) {
+      const height = Math.max(...line.map((s) => s.height));
+      const width = line.reduce((sum, s) => sum + s.width + GAP, -GAP);
+      let left = position.endsWith("left")
+        ? EDGE
+        : position.endsWith("right")
+          ? POSTER_WIDTH - EDGE - width
+          : Math.round((POSTER_WIDTH - width) / 2);
+      for (const s of line) {
+        const inLine = edge + Math.round((height - s.height) / 2);
+        const top = position.startsWith("top") ? inLine : POSTER_HEIGHT - inLine - s.height;
+        placed.push({ ...s, left: Math.max(0, left), top: clamp(top, 0, POSTER_HEIGHT - s.height) });
+        left += s.width + GAP;
+      }
+      edge += height + GAP;
+    }
+  }
   return placed;
 }
 
+/** Break badges into lines that fit the poster's width. */
+function lines(badges: SizedBadge[]): SizedBadge[][] {
+  const result: SizedBadge[][] = [];
+  let room = 0;
+  for (const badge of badges) {
+    if (!result.length || badge.width > room) {
+      result.push([]);
+      room = POSTER_WIDTH - EDGE * 2;
+    }
+    result[result.length - 1].push(badge);
+    room -= badge.width + GAP;
+  }
+  return result;
+}
+
+const svgImage = (width: number, height: number, inside: string) =>
+  Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">${inside}</svg>`,
+  );
+
+/** One badge by itself, to show while it's dragged. */
+async function badgeImage({ classic, drawn, width, height }: SizedBadge): Promise<string> {
+  const png = drawn
+    ? await sharp(svgImage(width, height, `${BADGE_DEFS}<g transform="scale(${drawn.scale})">${drawn.art.body}</g>`))
+        .png()
+        .toBuffer()
+    : classic!.logo
+      ? await logoTile(classic!.logo, width)
+      : await sharp(classic!.svg).png().toBuffer();
+  return `data:image/png;base64,${png.toString("base64")}`;
+}
+
+/** Where the badges land, for dragging them. Nothing for a marquee: its bar places them. */
 export async function badgeLayout(
   preset: OverlayPreset,
   item: MediaItem,
   preview = false,
 ): Promise<BadgeBox[]> {
+  if (preset.style === "marquee") return [];
   const ctx = await overlayContext(preset, item, preview);
-  return placeBadges(preset, item, preview, ctx).map((p) => ({
-    index: p.index,
-    label: p.label,
-    imageUrl: p.rendered.logo ? providerLogoUrl(ctx.streaming?.logoPath) : undefined,
-    x: p.left / POSTER_WIDTH,
-    y: p.top / POSTER_HEIGHT,
-    w: p.rendered.width / POSTER_WIDTH,
-    h: p.rendered.height / POSTER_HEIGHT,
-  }));
+  return Promise.all(
+    (await placeBadges(preset, item, preview, ctx)).map(async (p) => ({
+      index: p.index,
+      joined: p.joined,
+      label: p.label,
+      imageUrl: await badgeImage(p),
+      x: p.left / POSTER_WIDTH,
+      y: p.top / POSTER_HEIGHT,
+      w: p.width / POSTER_WIDTH,
+      h: p.height / POSTER_HEIGHT,
+    })),
+  );
+}
+
+/** Drawn badges on a poster, with a blurred copy of it behind the see-through ones. */
+async function drawnLayers(
+  poster: Buffer,
+  arts: { art: BadgeArt; left: number; top: number; scale: number }[],
+): Promise<OverlayOptions[]> {
+  const put = (part: "plate" | "body") =>
+    arts
+      .map((a) => `<g transform="translate(${a.left} ${a.top}) scale(${a.scale})">${a.art[part]}</g>`)
+      .join("");
+  const layers: OverlayOptions[] = [];
+  if (arts.some((a) => a.art.plate)) {
+    // Blurred small and enlarged again: looks the same and is many times faster.
+    const small = await sharp(poster).resize(POSTER_WIDTH / 4).blur(6).toBuffer();
+    const frosted = await sharp(small)
+      .resize(POSTER_WIDTH, POSTER_HEIGHT)
+      .modulate({ saturation: 1.35, brightness: 0.92 })
+      .ensureAlpha()
+      .composite([{ input: svgImage(POSTER_WIDTH, POSTER_HEIGHT, put("plate")), blend: "dest-in" }])
+      .png({ compressionLevel: 1 })
+      .toBuffer();
+    layers.push({ input: frosted });
+  }
+  layers.push({ input: svgImage(POSTER_WIDTH, POSTER_HEIGHT, BADGE_DEFS + put("body")) });
+  return layers;
 }
 
 /**
@@ -356,15 +523,31 @@ export async function compositePoster(
   ctx?: OverlayContext,
 ): Promise<Buffer> {
   const resolved = ctx ?? (await overlayContext(preset, item, preview));
-  const base = sharp(original).resize(POSTER_WIDTH, POSTER_HEIGHT, { fit: "cover" });
-  const layers: OverlayOptions[] = await Promise.all(
-    placeBadges(preset, item, preview, resolved).map(async (p) => ({
-      input: p.rendered.logo ? await logoTile(p.rendered.logo, p.rendered.width) : p.rendered.svg,
-      left: p.left,
-      top: p.top,
-    })),
-  );
-  return base.composite(layers).jpeg({ quality: 92 }).toBuffer();
+  const poster = await sharp(original)
+    .resize(POSTER_WIDTH, POSTER_HEIGHT, { fit: "cover" })
+    .png({ compressionLevel: 1 })
+    .toBuffer();
+  let layers: OverlayOptions[];
+  if (preset.style === "marquee") {
+    const art = await marqueeArt(await badgeContents(preset, item, preview, resolved), POSTER_WIDTH);
+    layers = await drawnLayers(poster, [{ art, left: 0, top: POSTER_HEIGHT - art.height, scale: 1 }]);
+  } else {
+    const placed = await placeBadges(preset, item, preview, resolved);
+    layers =
+      preset.style === "classic"
+        ? await Promise.all(
+            placed.map(async ({ classic, left, top }) => ({
+              input: classic!.logo ? await logoTile(classic!.logo, classic!.width) : classic!.svg,
+              left,
+              top,
+            })),
+          )
+        : await drawnLayers(
+            poster,
+            placed.map(({ drawn, left, top }) => ({ ...drawn!, left, top })),
+          );
+  }
+  return sharp(poster).composite(layers).jpeg({ quality: 92 }).toBuffer();
 }
 
 // ---------- Original artwork safety net ----------
@@ -496,11 +679,27 @@ export async function restoreOriginal(client: PlexClient, ratingKey: string): Pr
  * Built from what a library listing has, so checking a whole library is cheap.
  */
 function overlayHash(preset: OverlayPreset, item: MediaItem, ctx: OverlayContext): string {
-  const labels = preset.badges.map((b) =>
-    // Listings leave HDR out. It only changes along with the file.
-    b.type === "hdr" ? [item.mediaId, item.videoResolution] : (badgeLabel(b, item, ctx) ?? ""),
+  const labels = preset.badges.map((b) => {
+    if (!needsDetails(preset, b)) return badgeLabel(b, item, ctx) ?? "";
+    // Listings leave these out. HDR and Atmos only change along with the file.
+    if (b.type === "hdr") return [item.mediaId, item.videoResolution];
+    if (b.type === "audio") return [item.mediaId, item.audioCodec];
+    // shortcut: a score is only redrawn once one of Plex's two main scores moves too,
+    // read every title's details each hour if that turns out too slow for people.
+    return [item.rating, item.audienceRating, item.mediaId];
+  });
+  // Classic presets are hashed as before there were styles, so they aren't all redrawn.
+  const design = preset.style === "classic" ? [preset.badges] : [preset.style, preset.badges];
+  return createHash("sha1").update(JSON.stringify([...design, labels])).digest("hex");
+}
+
+/** Whether a badge shows something only the per-item metadata call has. */
+function needsDetails(preset: OverlayPreset, badge: Badge): boolean {
+  return (
+    badge.type === "hdr" ||
+    (badge.type === "rating" && !!badge.value) ||
+    (badge.type === "audio" && preset.style !== "classic")
   );
-  return createHash("sha1").update(JSON.stringify([preset.badges, labels])).digest("hex");
 }
 
 async function drawOverlay(
@@ -596,10 +795,13 @@ export function applyOverlays(
       else due.push({ item, hash, ctx });
     });
 
-    if (preset.badges.some((b) => b.type === "hdr")) {
+    if (preset.badges.some((b) => needsDetails(preset, b))) {
       const full = await client.items(due.map((d) => d.item.ratingKey));
-      const hdr = new Map(full.map((i) => [i.ratingKey, i.hdr]));
-      for (const { item } of due) item.hdr = hdr.get(item.ratingKey);
+      const details = new Map(full.map((i) => [i.ratingKey, i]));
+      for (const { item } of due) {
+        const { hdr, audioFormat, ratings } = details.get(item.ratingKey) ?? {};
+        Object.assign(item, { hdr, audioFormat, ratings });
+      }
     }
 
     let started = 0;

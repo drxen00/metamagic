@@ -47,6 +47,12 @@ export interface LibrarySection {
   count?: number;
 }
 
+export interface PlexRating {
+  /** Whose score it is, and for Rotten Tomatoes how good: "rottentomatoes://image.rating.ripe". */
+  image: string;
+  value: number;
+}
+
 export interface MediaItem {
   ratingKey: string;
   title: string;
@@ -72,7 +78,19 @@ export interface MediaItem {
   audioCodec?: string;
   audioChannels?: number;
   /** Only populated by the per-item metadata call, not section listings */
-  hdr?: "dv" | "hdr";
+  hdr?: "dv" | "hdr10plus" | "hdr" | "hlg";
+  /** Like Plex's "ma" for DTS-HD Master Audio. */
+  audioProfile?: string;
+  /** Object audio inside the codec. Per-item metadata only, like hdr. */
+  audioFormat?: "atmos" | "dtsx";
+  /** Every score Plex has. Per-item metadata only, like hdr. */
+  ratings?: PlexRating[];
+  /** Where `rating` and `audienceRating` come from, like "imdb://image.rating". */
+  ratingImage?: string;
+  audienceRatingImage?: string;
+  edition?: string;
+  /** Movies: the studio. Shows: the network. */
+  studio?: string;
   /** Plex's id for the file, so a replaced file can be told apart. */
   mediaId?: number;
   genres?: string[];
@@ -1036,12 +1054,54 @@ export interface PosterSources {
   tmdbBackdrop: boolean;
 }
 
+/** Looks for a generated poster: light to dark, with artwork to match on the server. */
+export const POSTER_THEMES = [
+  { id: "cinema", label: "Cinema", colors: ["#ffb347", "#7a3b12", "#120b08"] },
+  { id: "best", label: "Best of", colors: ["#ffdf85", "#a8700f", "#120d05"] },
+  { id: "action", label: "Action", colors: ["#ff8a1f", "#c2200f", "#16060a"] },
+  { id: "adventure", label: "Adventure", colors: ["#ffc46b", "#1f7a6d", "#06191d"] },
+  { id: "animation", label: "Animation", colors: ["#5ef0e0", "#4a5cf0", "#2a1166"] },
+  { id: "comedy", label: "Comedy", colors: ["#ffd23f", "#ff7a3d", "#7a1f3d"] },
+  { id: "crime", label: "Crime", colors: ["#e8c15a", "#4a3a1c", "#0b0a08"] },
+  { id: "documentary", label: "Documentary", colors: ["#8fd3c7", "#2f6475", "#0a1a24"] },
+  { id: "drama", label: "Drama", colors: ["#ff9b85", "#8c1c2f", "#17060d"] },
+  { id: "family", label: "Family", colors: ["#ffd98a", "#3aa17e", "#0c3b4a"] },
+  { id: "fantasy", label: "Fantasy", colors: ["#d3b0ff", "#6a35d4", "#130a2e"] },
+  { id: "holiday", label: "Holiday", colors: ["#ffe3a3", "#0f7a4f", "#04211d"] },
+  { id: "horror", label: "Horror", colors: ["#ff3b30", "#6e0612", "#080204"] },
+  { id: "music", label: "Music", colors: ["#ff6ee0", "#7b2ff7", "#14083a"] },
+  { id: "mystery", label: "Mystery", colors: ["#9fb4ff", "#33447f", "#080c1c"] },
+  { id: "romance", label: "Romance", colors: ["#ffb3ba", "#e0457b", "#3d0b2e"] },
+  { id: "scifi", label: "Sci-fi", colors: ["#3fe0ff", "#4b3fe0", "#070822"] },
+  { id: "thriller", label: "Thriller", colors: ["#9af0d8", "#14616a", "#031015"] },
+  { id: "war", label: "War", colors: ["#e3c98f", "#5c5a36", "#11120b"] },
+  { id: "western", label: "Western", colors: ["#ffc27a", "#c2501f", "#2a0e08"] },
+] as const satisfies { id: string; label: string; colors: [string, string, string] }[];
+export type PosterTheme = (typeof POSTER_THEMES)[number]["id"];
+
+export const POSTER_STYLES = [
+  { id: "backdrop", label: "Backdrop", hint: "One picture with the title over it" },
+  { id: "tinted", label: "Tinted", hint: "One picture in two colors" },
+  { id: "wall", label: "Poster wall", hint: "The collection’s own posters, tilted" },
+  { id: "trio", label: "Trio", hint: "Three of its posters, fanned out" },
+  { id: "art", label: "Artwork", hint: "Drawn to suit the genre" },
+  { id: "gradient", label: "Gradient", hint: "Color and type only" },
+] as const;
+export type PosterStyle = (typeof POSTER_STYLES)[number]["id"];
+
+const idsOf = <T extends string>(list: readonly { id: T }[]) => list.map((x) => x.id) as [T, ...T[]];
+
 export const posterGenerateSchema = z.object({
-  title: z.string().optional(),
-  accent: z.string().optional(),
-  style: z.enum(["backdrop", "collage"]).optional(),
+  title: z.string().trim().max(120).optional(),
+  /** The small line under the title. */
+  subtitle: z.string().trim().max(60).optional(),
+  style: z.enum(idsOf(POSTER_STYLES)).default("backdrop"),
+  /** Nothing picks one from the title and what's in the collection. */
+  theme: z.enum(idsOf(POSTER_THEMES)).optional(),
   /** "auto" | "collection" | "tmdb" | a member ratingKey. */
   source: z.string().optional(),
+  /** Another number is another arrangement of the same design. */
+  seed: z.number().int().min(0).default(0),
 });
 export type PosterGenerateInput = z.infer<typeof posterGenerateSchema>;
 
@@ -1095,6 +1155,10 @@ export const badgeTypeSchema = z.enum([
   "text",
   /** The streaming service a title is on (auto-detected via TMDb), as its real logo. */
   "streaming",
+  "edition",
+  "ageRating",
+  "network",
+  "runtime",
 ]);
 export type BadgeType = z.infer<typeof badgeTypeSchema>;
 
@@ -1115,7 +1179,10 @@ export const badgeSchema = z.object({
   scale: z.number().min(0.5).max(2).default(1),
   /** Background colour (hex) — the accent bar behind the label */
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#111827"),
-  /** For type "text": the literal label. For "new": days threshold as text. */
+  /**
+   * For type "text": the literal label. For "new": days threshold as text.
+   * For "rating": one of RATING_SOURCES, or nothing for the score Plex shows.
+   */
   value: z.string().optional(),
   /**
    * Free placement as a fraction of the poster (0–1, top-left anchor). When both
@@ -1127,8 +1194,21 @@ export const badgeSchema = z.object({
 });
 export type Badge = z.infer<typeof badgeSchema>;
 
+export const RATING_SOURCES = [
+  { id: "imdb", label: "IMDb" },
+  { id: "rt-critics", label: "Rotten Tomatoes critics" },
+  { id: "rt-audience", label: "Rotten Tomatoes audience" },
+  { id: "tmdb", label: "TMDb" },
+] as const;
+
+/** How a preset's badges look. "marquee" puts them all in one bar along the bottom. */
+export const overlayStyleSchema = z.enum(["glass", "onyx", "marquee", "gauge", "classic"]);
+export type OverlayStyle = z.infer<typeof overlayStyleSchema>;
+
 export const overlayPresetInputSchema = z.object({
   name: z.string().min(1, "Give the preset a name"),
+  /** Presets from before there were styles are "classic", and keep looking the same. */
+  style: overlayStyleSchema.default("classic"),
   badges: z.array(badgeSchema).min(1, "Add at least one badge"),
 });
 export type OverlayPresetInput = z.infer<typeof overlayPresetInputSchema>;
@@ -1159,8 +1239,10 @@ export interface BadgeBox {
   /** Index into the preset's badges array. */
   index: number;
   label: string;
-  /** For logo badges (streaming): the logo image to draw on the drag handle. */
-  imageUrl?: string;
+  /** A second badge drawn inside this one (HDR next to the resolution). They move together. */
+  joined?: number;
+  /** The badge as an image, to show while it's dragged. */
+  imageUrl: string;
   x: number;
   y: number;
   w: number;

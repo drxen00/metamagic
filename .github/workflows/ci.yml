@@ -35,5 +35,11 @@ jobs:
       - name: Type-check API
         run: pnpm --filter @metamagic/api build
 
+      # Text on badges and posters silently falls back to another font when these are missing.
+      - name: Draw badges and posters
+        run: |
+          sudo cp -r apps/api/assets/fonts /usr/share/fonts/truetype/metamagic
+          pnpm --filter @metamagic/api check:art
+
       - name: Build web (type-checks + Next.js build)
         run: pnpm --filter @metamagic/web build

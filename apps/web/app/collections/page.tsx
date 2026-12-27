@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Download, ExternalLink, Images, ImagePlus, Pencil, Plus, Search, Shuffle, SlidersHorizontal, SquareStack, Trash2, X } from "lucide-react";
+import { Check, Download, ExternalLink, ImagePlus, Pencil, Plus, Search, SlidersHorizontal, SquareStack, Trash2, X } from "lucide-react";
 import type {
   IntegrationsStatus,
   ArrSettings,
@@ -13,7 +13,6 @@ import type {
   MissingCollectionItem,
   PagedResult,
   PlexCollection,
-  PosterSources,
   SmartFilter,
   TmdbCollectionOption,
 } from "@metamagic/shared";
@@ -31,6 +30,7 @@ import { Pill } from "@/components/ui/pill";
 import { Sheet } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ItemDrawer } from "@/components/library/item-drawer";
+import { GeneratePosterDialog } from "@/components/library/generate-poster-dialog";
 import { PosterPicker } from "@/components/library/poster-picker";
 import { ProvenanceNote } from "@/components/library/provenance-note";
 import { CollectionDisplayPanel } from "@/components/library/collection-display";
@@ -746,9 +746,8 @@ export default function CollectionsPage() {
         />
       )}
 
-      {open && (
+      {open && genOpen && (
         <GeneratePosterDialog
-          open={genOpen}
           onClose={() => setGenOpen(false)}
           ratingKey={open.ratingKey}
           defaultTitle={open.title}
@@ -942,236 +941,6 @@ function LinkCollectionDialog({
             Clear pin (back to automatic)
           </Button>
         )}
-      </div>
-    </Dialog>
-  );
-}
-
-function GeneratePosterDialog({
-  open,
-  onClose,
-  ratingKey,
-  defaultTitle,
-  onApplied,
-}: {
-  open: boolean;
-  onClose: () => void;
-  ratingKey: string;
-  defaultTitle: string;
-  onApplied: () => void;
-}) {
-  type Style = "backdrop" | "collage";
-  const [title, setTitle] = React.useState(defaultTitle);
-  const [style, setStyle] = React.useState<Style>("backdrop");
-  const [source, setSource] = React.useState<string>("auto");
-  const [src, setSrc] = React.useState<string | null>(null);
-  const [loading, setLoading] = React.useState(false);
-  const [applying, setApplying] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
-
-  const { data: sources } = useQuery({
-    queryKey: ["poster-sources", ratingKey],
-    queryFn: () => api<PosterSources>(`/api/collections/${ratingKey}/poster/sources`),
-    enabled: open,
-  });
-
-  // Pictures can take different times to draw, so only the last one asked for counts.
-  const latest = React.useRef(0);
-  const generate = React.useCallback(
-    async (p: { title: string; style: Style; source: string }) => {
-      const mine = ++latest.current;
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await fetch(`/api/collections/${ratingKey}/poster/generate`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(p),
-          signal: AbortSignal.timeout(40_000),
-        });
-        if (!res.ok) {
-          const b = (await res.json().catch(() => ({}))) as { error?: string };
-          throw new Error(b.error ?? `Failed to generate (${res.status})`);
-        }
-        const blob = await res.blob();
-        if (mine !== latest.current) return;
-        setSrc((old) => {
-          if (old) URL.revokeObjectURL(old);
-          return URL.createObjectURL(blob);
-        });
-      } catch (e) {
-        if (mine === latest.current) setError((e as Error).message);
-      } finally {
-        if (mine === latest.current) setLoading(false);
-      }
-    },
-    [ratingKey],
-  );
-
-  React.useEffect(() => {
-    if (open) {
-      setTitle(defaultTitle);
-      setStyle("backdrop");
-      setSource("auto");
-      void generate({ title: defaultTitle, style: "backdrop", source: "auto" });
-    } else {
-      latest.current++;
-      setSrc((old) => {
-        if (old) URL.revokeObjectURL(old);
-        return null;
-      });
-    }
-  }, [open, defaultTitle, generate]);
-
-  const pickStyle = (s: Style) => {
-    setStyle(s);
-    void generate({ title, style: s, source });
-  };
-  const pickSource = (s: string) => {
-    setSource(s);
-    setStyle("backdrop");
-    void generate({ title, style: "backdrop", source: s });
-  };
-  const shuffle = () => {
-    const members = sources?.members ?? [];
-    if (members.length === 0) return;
-    pickSource(members[Math.floor(Math.random() * members.length)].ratingKey);
-  };
-
-  const apply = async () => {
-    setApplying(true);
-    setError(null);
-    try {
-      const res = await fetch(`/api/collections/${ratingKey}/poster/apply`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, style, source }),
-      });
-      if (!res.ok) {
-        const b = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(b.error ?? `Failed to apply (${res.status})`);
-      }
-      onApplied();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setApplying(false);
-    }
-  };
-
-  return (
-    <Dialog open={open} onClose={onClose} title="Generate a collection poster" className="max-w-3xl">
-      <div className="grid gap-4 sm:grid-cols-[1fr_240px]">
-        <div className="order-2 space-y-3 sm:order-1">
-          <div className="space-y-1.5">
-            <Label htmlFor="gen-title">Title</Label>
-            <Input id="gen-title" value={title} onChange={(e) => setTitle(e.target.value)} />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label className="text-xs">Style</Label>
-            <div className="flex gap-1.5">
-              <Pill on={style === "backdrop"} onClick={() => pickStyle("backdrop")}>
-                Backdrop
-              </Pill>
-              <Pill on={style === "collage"} onClick={() => pickStyle("collage")}>
-                <Images className="h-3.5 w-3.5" /> Collage
-              </Pill>
-            </div>
-          </div>
-
-          {style === "backdrop" && (
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <Label className="text-xs">Background</Label>
-                <button
-                  className="inline-flex items-center gap-1 text-xs text-primary hover:underline disabled:opacity-40"
-                  disabled={!sources?.members.length}
-                  onClick={shuffle}
-                >
-                  <Shuffle className="h-3 w-3" /> Shuffle
-                </button>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                <Pill on={source === "auto"} onClick={() => pickSource("auto")}>
-                  Auto
-                </Pill>
-                {sources?.collectionArt && (
-                  <Pill on={source === "collection"} onClick={() => pickSource("collection")}>
-                    Collection art
-                  </Pill>
-                )}
-                {sources?.tmdbBackdrop && (
-                  <Pill on={source === "tmdb"} onClick={() => pickSource("tmdb")}>
-                    TMDb backdrop
-                  </Pill>
-                )}
-              </div>
-              {sources && sources.members.length > 0 && (
-                <div className="flex gap-1.5 overflow-x-auto pb-1">
-                  {sources.members.map((m) => (
-                    <button
-                      key={m.ratingKey}
-                      onClick={() => pickSource(m.ratingKey)}
-                      title={`Use ${m.title}'s artwork`}
-                      className={cn(
-                        "relative h-20 w-[3.4rem] shrink-0 overflow-hidden rounded border transition-colors",
-                        source === m.ratingKey
-                          ? "border-primary ring-2 ring-primary"
-                          : "border-border/60 hover:border-primary/60",
-                      )}
-                    >
-                      {m.thumb ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={imageUrl(m.thumb, 80, 120)}
-                          alt=""
-                          loading="lazy"
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <span className="flex h-full items-center justify-center bg-secondary/50 text-muted-foreground">
-                          ?
-                        </span>
-                      )}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          <ErrorNote error={error} />
-
-          <div className="flex justify-end gap-2 pt-1">
-            <Button
-              variant="outline"
-              loading={loading}
-              onClick={() => void generate({ title, style, source })}
-            >
-              Regenerate
-            </Button>
-            <Button loading={applying} disabled={!src || loading} onClick={apply}>
-              <Check className="h-4 w-4" /> Apply to collection
-            </Button>
-          </div>
-        </div>
-
-        <div className="order-1 flex justify-center sm:order-2">
-          {src ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={src}
-              alt="Generated poster preview"
-              className={cn(
-                "h-80 rounded-lg border border-border/60 transition-opacity",
-                loading && "opacity-50",
-              )}
-            />
-          ) : (
-            <Skeleton className="h-80 w-[213px] rounded-lg" />
-          )}
-        </div>
       </div>
     </Dialog>
   );
