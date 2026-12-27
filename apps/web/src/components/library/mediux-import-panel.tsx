@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Loader2, XCircle } from "lucide-react";
-import type { MediuxMatch } from "@metamagic/shared";
+import type { MediuxKind, MediuxMatch } from "@metamagic/shared";
 import { api } from "@/lib/api";
 import { useJob } from "@/lib/use-job";
 import { imageUrl } from "@/lib/utils";
@@ -19,6 +19,7 @@ export function MediuxImportPanel({
   scope,
   slot = "main",
   yaml,
+  parts,
 }: {
   rows?: number;
   /** When set, a "Done" button appears once an apply finishes (e.g. to close the poster picker). */
@@ -32,6 +33,8 @@ export function MediuxImportPanel({
   slot?: "main" | "episodes";
   /** A set picked in the app: used as is, with no paste box. */
   yaml?: string;
+  /** Use only these kinds of artwork from it. Everything when unset. */
+  parts?: MediuxKind[];
 }) {
   const qc = useQueryClient();
   const [yamlText, setYamlText] = React.useState(yaml ?? "");
@@ -47,6 +50,7 @@ export function MediuxImportPanel({
         body: JSON.stringify({
           yaml: yamlText,
           slot,
+          parts,
           ...(scope ? { scopeRatingKey: scope.ratingKey, scopeType: scope.type } : {}),
         }),
       }),
@@ -65,6 +69,7 @@ export function MediuxImportPanel({
         body: JSON.stringify({
           yaml: yamlText,
           slot,
+          parts,
           ...(scope ? { scopeRatingKey: scope.ratingKey, scopeType: scope.type } : {}),
         }),
       }),

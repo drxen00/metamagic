@@ -139,8 +139,8 @@ export function setToOption(set: ApiSet, target: MediuxTarget): MediuxSetOption 
   const add = (kind: MediuxSetImage["kind"], label: string, img: ApiImage | null | undefined) => {
     if (img) images.push({ id: img.id, kind, label });
   };
-  const addTitle = (t: ApiTitle) => {
-    add("poster", t.title, t.poster);
+  const addTitle = (t: ApiTitle, kind: "title" | "collection" = "title") => {
+    add(kind, t.title, t.poster);
     add("background", t.title, t.backdrop);
   };
 
@@ -152,7 +152,7 @@ export function setToOption(set: ApiSet, target: MediuxTarget): MediuxSetOption 
     }
   } else if (set.collection) {
     doc.collections = { [target.title]: titleArt(set.collection) };
-    addTitle(set.collection);
+    addTitle(set.collection, "collection");
     for (const m of set.collection.movies ?? []) {
       doc[`movie-${m.id}`] = titleArt(m);
       addTitle(m);
@@ -161,7 +161,7 @@ export function setToOption(set: ApiSet, target: MediuxTarget): MediuxSetOption 
     const seasons: Record<string, unknown> = {};
     addTitle(set.show);
     for (const s of set.show.seasons ?? []) {
-      add("poster", s.seasonNumber === 0 ? "Specials" : `Season ${s.seasonNumber}`, s.poster);
+      add("season", s.seasonNumber === 0 ? "Specials" : `Season ${s.seasonNumber}`, s.poster);
       const episodes: Record<string, unknown> = {};
       for (const e of s.episodes ?? []) {
         if (!e.titlecard) continue;
@@ -173,7 +173,7 @@ export function setToOption(set: ApiSet, target: MediuxTarget): MediuxSetOption 
     doc[`show-${set.show.id}`] = { ...titleArt(set.show), seasons };
   }
 
-  const posters = images.filter((i) => i.kind === "poster");
+  const posters = images.filter((i) => i.kind !== "background" && i.kind !== "card");
   const cards = images.filter((i) => i.kind === "card");
   const yaml = stringify(doc);
   if (!yaml.includes("url_")) return undefined;

@@ -3,6 +3,7 @@ import type { Rule } from "@metamagic/shared";
 import { PlexError, type PlexClient } from "./plex.js";
 import { mapLimit } from "./map-limit.js";
 import {
+  clearMediuxWatchSlot,
   getAppSetting,
   getMediuxWatch,
   listMediuxWatches,
@@ -17,8 +18,8 @@ import {
 import {
   applyMediux,
   extractSetUrl,
-  filterSet,
-  parseMediuxYaml,
+  hasPart,
+  rememberAlongside,
   type MediuxPart,
   type ProgressReporter,
 } from "./mediux.js";
@@ -26,7 +27,7 @@ import { evaluateRule } from "./rules.js";
 import { resolveTmdbCollection } from "./collection-match.js";
 import { recordActivity } from "./activity.js";
 import { notifyMediuxSweep, type MediuxSweepChange } from "./notify.js";
-import type { MediuxMatch, MediuxSyncMode, RuleChange } from "@metamagic/shared";
+import type { MediuxKind, MediuxMatch, MediuxSyncMode, RuleChange } from "@metamagic/shared";
 
 const SCHEDULE_INTERVALS: Record<Exclude<MediuxSyncMode, "detect">, number> = {
   hourly: 60 * 60 * 1000,
@@ -153,7 +154,8 @@ export function changedSeasons(before: string | undefined, after: string): strin
  * Remember (or refresh) a MediUX set applied to a collection or show so it can
  * be re-applied automatically later. A show has two slots — `main` (show &
  * season posters) and `episodes` (episode title cards only) — so sets that
- * MediUX uploaders publish separately can both be tracked.
+ * MediUX uploaders publish separately can both be tracked. `parts` is what was
+ * taken from the set; earlier sets are kept for the kinds this one didn't bring.
  */
 export async function rememberMediuxSet(
   client: PlexClient,
@@ -161,6 +163,7 @@ export async function rememberMediuxSet(
   scopeType: "collection" | "show" | "season" | "movie" | undefined,
   yaml: string,
   slot: MediuxSetSlot = "main",
+  parts?: MediuxKind[],
 ): Promise<void> {
   const target = await resolveWatchTarget(client, scopeRatingKey, scopeType);
   if (!target) return;
@@ -168,7 +171,15 @@ export async function rememberMediuxSet(
   const effectiveSlot = target.type === "show" ? slot : "main";
   const setUrl = extractSetUrl(yaml).url;
   const signature = await computeSignature(client, target).catch(() => undefined);
-  upsertMediuxWatch({ ...target, yaml, setUrl, signature, slot: effectiveSlot });
+  const remembered =
+    effectiveSlot === "main"
+      ? rememberAlongside(yaml, parts, getMediuxWatch(target.ratingKey)?.yaml ?? "")
+      : yaml;
+  upsertMediuxWatch({ ...target, yaml: remembered, setUrl, signature, slot: effectiveSlot });
+  // Title cards picked together with other artwork replace a separate card set.
+  if (effectiveSlot === "main" && parts?.includes("card") && hasPart(yaml, ["card"])) {
+    clearMediuxWatchSlot(target.ratingKey, "episodes");
+  }
 }
 
 /**
@@ -184,16 +195,6 @@ export function mainSetPart(watch: { episodesYaml?: string } | undefined): Mediu
 export function partForSlot(slot: MediuxSetSlot, targetRatingKey: string | undefined): MediuxPart {
   if (slot === "episodes") return "episodes";
   return targetRatingKey ? mainSetPart(getMediuxWatch(targetRatingKey)) : "all";
-}
-
-/** Whether a YAML has anything for this part (no throw). */
-function hasPart(yaml: string, part: MediuxPart): boolean {
-  try {
-    filterSet(parseMediuxYaml(yaml), part);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /**

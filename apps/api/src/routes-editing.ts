@@ -495,7 +495,11 @@ export function registerEditingRoutes(app: FastifyInstance): void {
     const target = input.scopeRatingKey
       ? await resolveWatchTarget(client, input.scopeRatingKey, input.scopeType)
       : undefined;
-    return { slot, part: partForSlot(slot, target?.type === "show" ? target.ratingKey : undefined) };
+    const part =
+      slot === "main" && input.parts
+        ? input.parts
+        : partForSlot(slot, target?.type === "show" ? target.ratingKey : undefined);
+    return { slot, part };
   }
 
   app.post("/api/mediux/preview", async (req) => {
@@ -538,7 +542,7 @@ export function registerEditingRoutes(app: FastifyInstance): void {
       // Applied from a collection/show picker → remember it for auto-sync.
       if (input.scopeRatingKey) {
         report.log("• remembering this MediUX set for auto-sync");
-        await rememberMediuxSet(client, input.scopeRatingKey, input.scopeType, input.yaml, slot).catch(
+        await rememberMediuxSet(client, input.scopeRatingKey, input.scopeType, input.yaml, slot, input.parts).catch(
           (err) => report.log(`✗ couldn't remember set — ${err instanceof Error ? err.message : "failed"}`),
         );
       }

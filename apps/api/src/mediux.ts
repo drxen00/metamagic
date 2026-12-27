@@ -1,5 +1,11 @@
-import { parse } from "yaml";
-import type { LibraryType, MediuxMatch, PlexCollection } from "@metamagic/shared";
+import { parse, stringify } from "yaml";
+import {
+  MEDIUX_KINDS,
+  type LibraryType,
+  type MediuxKind,
+  type MediuxMatch,
+  type PlexCollection,
+} from "@metamagic/shared";
 import type { PlexClient } from "./plex.js";
 import { EDIT_TYPE_IDS } from "./plex.js";
 import { fetchRemoteImage } from "./remote-image.js";
@@ -157,39 +163,120 @@ export function parseMediuxYaml(text: string): MediuxSet {
  * - `posters`: show/movie/collection posters & backgrounds and season posters —
  *   no episode cards (used when a separate episode-card set is tracked)
  * - `episodes`: only episode title cards
+ * - a list: just those kinds of artwork, picked in the app
  */
-export type MediuxPart = "all" | "posters" | "episodes";
+export type MediuxPart = "all" | "posters" | "episodes" | MediuxKind[];
+
+const partKinds = (part: MediuxPart): readonly MediuxKind[] =>
+  part === "all"
+    ? MEDIUX_KINDS
+    : part === "posters"
+      ? MEDIUX_KINDS.filter((k) => k !== "card")
+      : part === "episodes"
+        ? ["card"]
+        : part;
 
 /** Keep only the requested part of a parsed set; empty entries are dropped. */
 export function filterSet(set: MediuxSet, part: MediuxPart): MediuxSet {
   if (part === "all") return set;
+  const kinds = partKinds(part);
+  const only = (kind: MediuxKind, url?: string) => (kinds.includes(kind) ? url : undefined);
   const entries: MediuxEntry[] = [];
   for (const e of set.entries) {
     const seasons: Record<string, MediuxSeason> = {};
     for (const [num, sd] of Object.entries(e.seasons)) {
-      const season: MediuxSeason =
-        part === "posters"
-          ? { urlPoster: sd.urlPoster, episodes: {} }
-          : { urlPoster: undefined, episodes: sd.episodes };
+      const season: MediuxSeason = {
+        urlPoster: only("season", sd.urlPoster),
+        episodes: kinds.includes("card") ? sd.episodes : {},
+      };
       if (season.urlPoster || Object.keys(season.episodes).length > 0) seasons[num] = season;
     }
-    const entry: MediuxEntry =
-      part === "posters"
-        ? { id: e.id, urlPoster: e.urlPoster, urlBackground: e.urlBackground, seasons }
-        : { id: e.id, seasons };
+    const entry: MediuxEntry = {
+      id: e.id,
+      urlPoster: only("title", e.urlPoster),
+      urlBackground: only("background", e.urlBackground),
+      seasons,
+    };
     if (entry.urlPoster || entry.urlBackground || Object.keys(seasons).length > 0) {
       entries.push(entry);
     }
   }
-  const collections = part === "posters" ? set.collections : [];
+  const collections = set.collections
+    .map((c) => ({
+      name: c.name,
+      urlPoster: only("collection", c.urlPoster),
+      urlBackground: only("background", c.urlBackground),
+    }))
+    .filter((c) => c.urlPoster || c.urlBackground);
   if (entries.length === 0 && collections.length === 0) {
     throw new MediuxError(
       part === "episodes"
         ? "This set has no episode title cards. Paste it into the show & season posters box instead."
-        : "This set only has episode title cards. Paste it into the episode cards box instead.",
+        : part === "posters"
+          ? "This set only has episode title cards. Paste it into the episode cards box instead."
+          : "This set has none of the artwork you chose.",
     );
   }
   return { entries, collections };
+}
+
+/** Splits a remembered YAML whose artwork comes from more than one set. */
+const ALSO_FROM = "\n--- # also from\n";
+const setsIn = (yaml: string) => yaml.split(ALSO_FROM);
+
+/** The pages of every set in a remembered YAML. */
+export const setUrlsIn = (yaml: string) => setsIn(yaml).flatMap((y) => extractSetUrl(y).url ?? []);
+
+/** One set's YAML cut down to these kinds. Undefined when nothing is left. */
+function narrowYaml(yaml: string, kinds: MediuxKind[]): string | undefined {
+  let set: MediuxSet;
+  try {
+    set = filterSet(parseMediuxYaml(yaml), kinds);
+  } catch {
+    return undefined;
+  }
+  const art = (a: { urlPoster?: string; urlBackground?: string }) => ({
+    url_poster: a.urlPoster,
+    url_background: a.urlBackground,
+  });
+  const mapValues = <T, R>(o: Record<string, T>, f: (v: T) => R) =>
+    Object.fromEntries(Object.entries(o).map(([k, v]) => [k, f(v)]));
+  const doc = {
+    ...(set.collections.length > 0 && {
+      collections: Object.fromEntries(set.collections.map((c) => [c.name, art(c)])),
+    }),
+    ...Object.fromEntries(
+      set.entries.map((e) => [
+        e.id,
+        {
+          ...art(e),
+          seasons: mapValues(e.seasons, (s) => ({
+            url_poster: s.urlPoster,
+            episodes: mapValues(s.episodes, (url) => ({ url_poster: url })),
+          })),
+        },
+      ]),
+    ),
+  };
+  const { url } = extractSetUrl(yaml);
+  return `${url ? `# ${url}\n` : ""}${stringify(doc)}`;
+}
+
+/** Whether a YAML has anything for this part (no throw). */
+export function hasPart(yaml: string, part: MediuxPart): boolean {
+  return setsIn(yaml).some((y) => narrowYaml(y, [...partKinds(part)]) !== undefined);
+}
+
+/**
+ * What to remember after applying `parts` of a set: those, plus whatever the
+ * sets before it still supply. Without this, taking only the season posters
+ * from one set would stop new episodes getting title cards from another.
+ */
+export function rememberAlongside(yaml: string, parts: MediuxKind[] | undefined, before: string): string {
+  const brought = (parts ?? MEDIUX_KINDS).filter((k) => hasPart(yaml, [k]));
+  const others = MEDIUX_KINDS.filter((k) => !brought.includes(k));
+  const kept = setsIn(before).flatMap((y) => narrowYaml(y, others) ?? []);
+  return [(parts && narrowYaml(yaml, parts)) ?? yaml, ...kept].join(ALSO_FROM);
 }
 
 /**
@@ -410,12 +497,20 @@ export async function applyMediux(
   report?: ProgressReporter<MediuxMatch>,
   part: MediuxPart = "all",
   /** Syncs keep title cards picked one by one; applying a set by hand replaces them. */
-  opts: { onlySeasons?: string[]; replacePicked?: boolean } = {},
+  opts: { onlySeasons?: string[]; replacePicked?: boolean; index?: LibraryIndex } = {},
 ): Promise<MediuxMatch[]> {
+  const sets = setsIn(yamlText).filter((y, _, all) => all.length === 1 || hasPart(y, part));
+  if (sets.length > 1) {
+    const index = opts.index ?? (await indexByIds(client));
+    const all: MediuxMatch[] = [];
+    for (const y of sets) all.push(...(await applyMediux(client, y, report, part, { ...opts, index })));
+    return all;
+  }
+  yamlText = sets[0] ?? yamlText;
   let set = filterSet(parseMediuxYaml(yamlText), part);
   if (opts.onlySeasons) set = restrictToSeasons(set, opts.onlySeasons);
   report?.setCurrent("Scanning your libraries…");
-  const index = await indexByIds(client);
+  const index = opts.index ?? (await indexByIds(client));
   const origin = extractSetUrl(yamlText);
   const results: MediuxMatch[] = [];
   const total = set.collections.length + set.entries.length;
