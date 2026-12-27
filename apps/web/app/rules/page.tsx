@@ -1,239 +1,164 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ListVideo, Pause, Pencil, Play, Plus, RotateCw, Trash2 } from "lucide-react";
-import type { AutomationSettings, Rule } from "@metamagic/shared";
+import { Layers, Pause, Search } from "lucide-react";
+import type { AutomationSettings, LibrarySection, OverlayStatus } from "@metamagic/shared";
 import { api } from "@/lib/api";
-import { cn } from "@/lib/utils";
 import { Topbar } from "@/components/shell/topbar";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { ConfirmDialog } from "@/components/ui/dialog";
-import { ErrorNote } from "@/components/ui/error-note";
+import { Card, CardContent } from "@/components/ui/card";
+import { ErrorNote, LoadError } from "@/components/ui/error-note";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { RuleDialog, SourceIcon, sourceName } from "@/components/rules/rule-dialog";
-import { JobDialog } from "@/components/rules/job-log";
+import {
+  AutomationBoard,
+  AutomationGroup,
+  AutomationTile,
+  listed,
+} from "@/components/rules/automation-tile";
+import { ListsTile } from "@/components/rules/lists-tile";
 import { MediuxSyncPanel } from "@/components/rules/mediux-sync-panel";
-import { PresetAutomations } from "@/components/rules/preset-automations-panel";
+import {
+  ActorCard,
+  AutoAddCard,
+  ChartsCard,
+  FranchiseCard,
+  SeasonalCard,
+  StudioCard,
+  usePresets,
+} from "@/components/rules/preset-automations-panel";
 
-const SCHEDULE_LABEL: Record<string, string> = {
-  manual: "only when you run it",
-  hourly: "every hour",
-  daily: "every day",
-  weekly: "every week",
-};
-
-export default function RulesPage() {
-  const qc = useQueryClient();
-  const [dialogOpen, setDialogOpen] = React.useState(false);
-  const [editing, setEditing] = React.useState<Rule | undefined>();
-  const [confirmDelete, setConfirmDelete] = React.useState<Rule | null>(null);
-  const [runJobId, setRunJobId] = React.useState<string | null>(null);
-  const [runningRule, setRunningRule] = React.useState<string | null>(null);
-
-  const { data: rules, isLoading, error } = useQuery({
-    queryKey: ["rules"],
-    queryFn: () => api<Rule[]>("/api/rules"),
-  });
-
-  const { data: automations } = useQuery({
-    queryKey: ["automations"],
-    queryFn: () => api<AutomationSettings>("/api/settings/automations"),
-  });
-
-  const toggleEnabled = useMutation({
-    mutationFn: (rule: Rule) =>
-      api(`/api/rules/${rule.id}`, {
-        method: "PUT",
-        body: JSON.stringify({ ...rule, enabled: !rule.enabled }),
-      }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["rules"] }),
-  });
-
-  const remove = useMutation({
-    mutationFn: (rule: Rule) => api(`/api/rules/${rule.id}`, { method: "DELETE" }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["rules"] });
-      setConfirmDelete(null);
-    },
-  });
-
-  const runNow = useMutation({
-    mutationFn: (rule: Rule) =>
-      api<{ jobId: string }>(`/api/rules/${rule.id}/run`, { method: "POST" }),
-    onSuccess: (data, rule) => {
-      setRunJobId(data.jobId);
-      setRunningRule(rule.name);
-    },
-  });
+export default function AutomationsPage() {
+  const [search, setSearch] = React.useState("");
+  const { data: presets, error, refetch } = usePresets();
+  const lastRunAt = presets?.lastRunAt;
+  const anyPreset =
+    !!presets &&
+    [presets.franchise, presets.autoAdd, presets.studio, presets.actor, presets.charts, presets.seasonal].some(
+      (p) => p.enabled,
+    );
+  const waiting = (tiles: number) =>
+    error ? (
+      <LoadError error={error} onRetry={refetch} />
+    ) : (
+      Array.from({ length: tiles }, (_, i) => <Skeleton key={i} data-tile className="h-32 rounded-3xl" />)
+    );
 
   return (
     <main>
       <Topbar title="Automations" />
-      <div className="space-y-4 p-4 md:p-8">
-        {automations?.paused && (
-          <Card className="border-warning/40">
-            <CardContent className="flex items-center gap-3 p-4 text-sm">
-              <Pause className="h-4 w-4 shrink-0 text-warning" />
-              Automations are paused, so nothing runs by itself. You can resume them in Settings.
-            </CardContent>
-          </Card>
-        )}
+      <div className="space-y-8 p-4 md:p-8">
+        <PausedNote />
+        <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-4">
+          <p className="max-w-xl text-sm text-muted-foreground">
+            Switch on what you want done for you. Click one to see what it does and to change its settings.{" "}
+            <Link href="/activity" className="text-foreground underline-offset-4 hover:underline">
+              See what they changed
+            </Link>
+          </p>
+          <div className="relative w-full sm:w-72">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              type="search"
+              aria-label="Find an automation"
+              placeholder="Find an automation, studio, list…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="pl-9"
+            />
+          </div>
+        </div>
 
-        <MediuxSyncPanel />
+        <AutomationBoard search={search}>
+          <AutomationGroup title="Artwork" about="Keeps posters looking right as your library grows.">
+            <MediuxSyncPanel />
+            <OverlaysTile />
+          </AutomationGroup>
 
-        <Card>
-          <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">
-            <div>
-              <CardTitle className="flex items-center gap-2">
-                <ListVideo className="h-4 w-4 text-muted-foreground" /> Collections from lists
-              </CardTitle>
-              <CardDescription className="mt-1 max-w-2xl">
-                Follow a list from MDBList or TMDb, a film series or a keyword. The collection
-                changes along with it, and titles join when they arrive in Plex.
-              </CardDescription>
-            </div>
-            <Button
-              onClick={() => {
-                setEditing(undefined);
-                setDialogOpen(true);
-              }}
-            >
-              <Plus className="h-4 w-4" /> Add a list
-            </Button>
-          </CardHeader>
-          {(isLoading || error || !!rules?.length) && (
-            <CardContent>
-              {isLoading ? (
-                <Skeleton className="h-16 rounded-xl" />
-              ) : !rules ? (
-                <ErrorNote error={error} />
-              ) : (
-                <ul className="divide-y divide-border">
-                  {rules.map((rule) => (
-                    <RuleRow
-                      key={rule.id}
-                      rule={rule}
-                      running={runNow.isPending && runNow.variables?.id === rule.id}
-                      onRun={() => runNow.mutate(rule)}
-                      onToggle={() => toggleEnabled.mutate(rule)}
-                      onEdit={() => {
-                        setEditing(rule);
-                        setDialogOpen(true);
-                      }}
-                      onDelete={() => {
-                        remove.reset();
-                        setConfirmDelete(rule);
-                      }}
-                    />
-                  ))}
-                </ul>
-              )}
-              <ErrorNote error={runNow.error ?? toggleEnabled.error} className="mt-3" />
-            </CardContent>
-          )}
-        </Card>
+          <AutomationGroup title="From your library" about="Collections made from what you already own.">
+            {presets ? (
+              <>
+                <FranchiseCard value={presets.franchise} lastRunAt={lastRunAt} isFirst={!anyPreset} />
+                <AutoAddCard value={presets.autoAdd} lastRunAt={lastRunAt} />
+                <StudioCard value={presets.studio} lastRunAt={lastRunAt} />
+                <ActorCard value={presets.actor} lastRunAt={lastRunAt} />
+              </>
+            ) : (
+              waiting(4)
+            )}
+          </AutomationGroup>
 
-        <PresetAutomations />
+          <AutomationGroup
+            title="Charts, seasons and lists"
+            about="Collections that change by themselves, limited to what you own."
+          >
+            {presets ? (
+              <>
+                <ChartsCard value={presets.charts} lastRunAt={lastRunAt} />
+                <SeasonalCard value={presets.seasonal} lastRunAt={lastRunAt} />
+              </>
+            ) : (
+              !error && waiting(2)
+            )}
+            <ListsTile />
+          </AutomationGroup>
+        </AutomationBoard>
       </div>
-
-      <RuleDialog
-        open={dialogOpen}
-        onClose={() => setDialogOpen(false)}
-        rule={editing}
-        onCreated={(rule) => runNow.mutate(rule)}
-      />
-
-      <JobDialog
-        jobId={runJobId}
-        title={runningRule ?? "Running"}
-        onClose={() => setRunJobId(null)}
-        onFinished={() => {
-          qc.invalidateQueries({ queryKey: ["rules"] });
-          qc.invalidateQueries({ queryKey: ["runs"] });
-          qc.invalidateQueries({ queryKey: ["collections"] });
-        }}
-      />
-
-      <ConfirmDialog
-        open={!!confirmDelete}
-        onClose={() => setConfirmDelete(null)}
-        title={`Stop following “${confirmDelete ? sourceName(confirmDelete.source) : ""}”?`}
-        action="Stop following"
-        loading={remove.isPending}
-        error={remove.error}
-        onConfirm={() => confirmDelete && remove.mutate(confirmDelete)}
-      >
-        <p>
-          The collection “{confirmDelete?.collectionTitle}” stays in Plex as it is now. It just
-          won’t change with the list anymore.
-        </p>
-      </ConfirmDialog>
     </main>
   );
 }
 
-function RuleRow({
-  rule,
-  running,
-  onRun,
-  onToggle,
-  onEdit,
-  onDelete,
-}: {
-  rule: Rule;
-  running: boolean;
-  onRun: () => void;
-  onToggle: () => void;
-  onEdit: () => void;
-  onDelete: () => void;
-}) {
-  const from = sourceName(rule.source);
+function PausedNote() {
+  const qc = useQueryClient();
+  const { data } = useQuery({
+    queryKey: ["automations"],
+    queryFn: () => api<AutomationSettings>("/api/settings/automations"),
+  });
+  const resume = useMutation({
+    mutationFn: () =>
+      api("/api/settings/automations", { method: "PUT", body: JSON.stringify({ paused: false }) }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["automations"] }),
+  });
+  if (!data?.paused) return null;
   return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0">
-      <div className={cn("min-w-0 flex-1 basis-60", !rule.enabled && "opacity-60")}>
-        <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
-          <SourceIcon kind={rule.source.kind} className="h-4 w-4 shrink-0 text-muted-foreground" />
-          <span className="min-w-0 truncate">{rule.collectionTitle}</span>
-          {!rule.enabled && <Badge variant="outline">off</Badge>}
-          {rule.requireApproval && <Badge variant="secondary">asks first</Badge>}
-        </p>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {from !== rule.collectionTitle && `From “${from}”, `}
-          {from === rule.collectionTitle
-            ? `Checked ${SCHEDULE_LABEL[rule.schedule]}`
-            : `checked ${SCHEDULE_LABEL[rule.schedule]}`}
-          {rule.lastResult && ` · Last time: ${rule.lastResult}`}
-        </p>
-      </div>
-      <div className="flex items-center gap-1">
-        <Button size="sm" variant="outline" loading={running} onClick={onRun}>
-          <RotateCw className="h-3.5 w-3.5" /> Run now
+    <Card className="border-warning/40">
+      <CardContent className="flex flex-wrap items-center gap-3 p-4 text-sm max-sm:p-4">
+        <Pause className="h-4 w-4 shrink-0 text-warning" />
+        <span className="min-w-0 flex-1 basis-52">Everything is paused, so nothing runs by itself.</span>
+        <Button size="sm" loading={resume.isPending} onClick={() => resume.mutate()}>
+          Resume
         </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={onToggle}
-          title={rule.enabled ? "Turn off" : "Turn on"}
-          aria-label={rule.enabled ? "Turn off" : "Turn on"}
-        >
-          {rule.enabled ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-        </Button>
-        <Button size="sm" variant="ghost" onClick={onEdit} title="Edit" aria-label="Edit">
-          <Pencil className="h-3.5 w-3.5" />
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={onDelete}
-          title="Stop following"
-          aria-label="Stop following"
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </Button>
-      </div>
-    </li>
+        <ErrorNote error={resume.error} className="w-full" />
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Overlays are set up on their own page. This says which libraries stay up to date, and leads there. */
+function OverlaysTile() {
+  const { data: status, error } = useQuery({
+    queryKey: ["overlay-status"],
+    queryFn: () => api<OverlayStatus>("/api/overlays/status"),
+  });
+  const { data: sections } = useQuery({
+    queryKey: ["sections"],
+    queryFn: () => api<LibrarySection[]>("/api/library/sections"),
+  });
+  const kept = status?.auto ?? [];
+  const names = kept.map((a) => sections?.find((s) => s.id === a.sectionId)?.title ?? "a library");
+  return (
+    <AutomationTile
+      icon={Layers}
+      title="Badges on new titles"
+      short="New arrivals get your overlay badges, like 4K or IMDb"
+      status={`For ${listed(names)}`}
+      todo={kept.length ? undefined : "Apply an overlay to start"}
+      on={kept.length > 0}
+      words={["overlays", "rating", "resolution", "HDR"]}
+      href="/overlays"
+      error={error}
+    />
   );
 }
