@@ -25,6 +25,7 @@ import {
   deleteOriginalArtwork,
   deleteOverlayState,
   getAppSetting,
+  getConnection,
   getOriginalArtwork,
   getOverlayPreset,
   getOverlayState,
@@ -577,11 +578,6 @@ function originalPath(ratingKey: string): string {
   return path.join(ORIGINALS_DIR, `${ratingKey}.bin`);
 }
 
-/** Plex's key for the poster an item shows now. */
-async function selectedPoster(client: MediaServer, ratingKey: string): Promise<string | undefined> {
-  return (await client.listArtwork(ratingKey, "poster")).find((p) => p.selected)?.key;
-}
-
 /**
  * The untouched poster for an item. On first use the current Plex poster is
  * saved to /config/originals; afterwards the saved copy is returned — so
@@ -614,16 +610,16 @@ export async function loadOriginalPoster(
   try {
     res = await fetch(url, { signal: AbortSignal.timeout(30_000) });
   } catch {
-    throw new PlexError(`Could not reach Plex to download the poster for ${item.title}.`, 502);
+    throw new PlexError(`Could not reach your media server to download the poster for ${item.title}.`, 502);
   }
-  if (!res.ok) throw new PlexError(`Plex returned ${res.status} for ${item.title}'s poster.`, 502);
+  if (!res.ok) throw new PlexError(`Your media server returned ${res.status} for ${item.title}'s poster.`, 502);
   const buffer = Buffer.from(await res.arrayBuffer());
   const contentType = res.headers.get("content-type")?.split(";")[0] ?? "image/jpeg";
 
   // Only persist as the restorable "original" during a real apply — previewing
   // must not create backups (it would inflate the restore count).
   if (persist) {
-    const posterKey = await selectedPoster(client, item.ratingKey).catch(() => undefined);
+    const posterKey = await client.selectedPoster(item.ratingKey).catch(() => undefined);
     const fileName = `${item.ratingKey}.bin`;
     fs.writeFileSync(originalPath(item.ratingKey), buffer);
     recordOriginalArtwork(item.ratingKey, fileName, contentType, posterKey);
@@ -649,7 +645,7 @@ function dropOriginal(ratingKey: string): boolean {
 async function dropIfReplaced(client: MediaServer, item: MediaItem): Promise<void> {
   const state = getOverlayState(item.ratingKey);
   if (!state || state.thumb === item.thumb) return;
-  if (state.poster && (await selectedPoster(client, item.ratingKey)) === state.poster) {
+  if (state.poster && (await client.selectedPoster(item.ratingKey)) === state.poster) {
     saveOverlayState(item.ratingKey, { ...state, thumb: item.thumb });
   } else {
     dropOriginal(item.ratingKey);
@@ -679,7 +675,7 @@ export async function restoreOriginal(client: MediaServer, ratingKey: string): P
   if (saved.posterKey) {
     try {
       await client.setArtwork(ratingKey, "poster", saved.posterKey);
-      back = (await selectedPoster(client, ratingKey)) === saved.posterKey;
+      back = (await client.selectedPoster(ratingKey)) === saved.posterKey;
     } catch (err) {
       if (err instanceof PlexError && err.status === undefined) throw err; // Plex is unreachable
     }
@@ -755,7 +751,7 @@ async function drawOverlay(
   if (item.librarySectionId) {
     await client.lockArtwork(item.librarySectionId, item.type, key, "poster");
   }
-  const [{ thumb }, poster] = await Promise.all([client.item(key), selectedPoster(client, key)]);
+  const [{ thumb }, poster] = await Promise.all([client.item(key), client.selectedPoster(key)]);
   saveOverlayState(key, { hash, thumb, poster });
   return "applied";
 }
@@ -887,7 +883,7 @@ export function restoreAll(
       } catch (err) {
         if (err instanceof PlexError && err.status === 404) {
           dropOriginal(ratingKey);
-          report?.log(`· ${item.title} — no longer in Plex`);
+          report?.log(`· ${item.title} — no longer in your library`);
           return;
         }
         failed++;
@@ -906,8 +902,8 @@ let lookAgain = false;
 let lastRun = 0;
 const HOUR = 60 * 60 * 1000;
 
-/** Which preset each library is kept up to date with. */
-export function autoOverlays(): { sectionId: string; presetId: number }[] {
+/** Which preset each library is kept up to date with, those of a server used before included. */
+function savedAutoOverlays(): { sectionId: string; presetId: number }[] {
   try {
     const saved = JSON.parse(getAppSetting("overlay_auto") ?? "{}") as Record<string, number>;
     return Object.entries(saved).map(([sectionId, presetId]) => ({ sectionId, presetId }));
@@ -916,9 +912,15 @@ export function autoOverlays(): { sectionId: string; presetId: number }[] {
   }
 }
 
+/** The ones on the connected server. Jellyfin's ids are 32 characters, Plex's are short numbers. */
+export function autoOverlays(): { sectionId: string; presetId: number }[] {
+  const jellyfin = getConnection()?.kind === "jellyfin";
+  return savedAutoOverlays().filter((a) => (a.sectionId.length === 32) === jellyfin);
+}
+
 /** Keep a library up to date with a preset, or stop (no preset). */
 export function setAutoOverlay(sectionId: string, presetId?: number): void {
-  const others = autoOverlays().filter((a) => a.sectionId !== sectionId);
+  const others = savedAutoOverlays().filter((a) => a.sectionId !== sectionId);
   const next = presetId ? [...others, { sectionId, presetId }] : others;
   setAppSetting(
     "overlay_auto",

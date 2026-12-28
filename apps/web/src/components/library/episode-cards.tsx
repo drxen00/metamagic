@@ -38,7 +38,7 @@ export function EpisodeCards({
     );
   }
   if (episodes.length === 0) {
-    return <EmptyState icon={ImageIcon} title="No episodes" description="Plex has none for this season." />;
+    return <EmptyState icon={ImageIcon} title="No episodes" description="Your server has none for this season." />;
   }
 
   const missing = episodes.filter((e) => !e.hasCard).length;
@@ -47,7 +47,7 @@ export function EpisodeCards({
       <p className="text-sm text-muted-foreground">
         {missing === 0
           ? `All ${episodes.length} episodes have a title card.`
-          : `${episodes.length - missing} of ${episodes.length} episodes have a title card. The rest still show Plex’s own image.`}{" "}
+          : `${episodes.length - missing} of ${episodes.length} episodes have a title card. The rest still show your server’s own image.`}{" "}
         Select an episode to change its card.
       </p>
       <div className={GRID}>

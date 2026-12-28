@@ -13,18 +13,24 @@ const optionalHttpUrl = z
   )
   .optional();
 
-// ---------- Plex connection ----------
+// ---------- Media server connection ----------
+
+export const SERVER_KINDS = ["plex", "jellyfin"] as const;
+export type ServerKind = (typeof SERVER_KINDS)[number];
 
 export const plexConnectionInputSchema = z.object({
+  kind: z.enum(SERVER_KINDS).default("plex"),
   url: z
     .string()
     .url("Must be a valid URL, e.g. http://192.168.1.10:32400")
+    .regex(/^https?:\/\//i, "Must start with http:// or https://")
     .transform((u) => u.replace(/\/+$/, "")),
-  token: z.string().min(1, "Token is required"),
+  token: z.string().trim().min(1, "Token or API key is required"),
 });
 export type PlexConnectionInput = z.infer<typeof plexConnectionInputSchema>;
 
 export interface PlexServerInfo {
+  kind: ServerKind;
   name: string;
   machineIdentifier: string;
   version: string;

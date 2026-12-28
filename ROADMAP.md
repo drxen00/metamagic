@@ -4,7 +4,7 @@ A running backlog of features we've considered or want to build. Nothing here is
 committed to a timeline — it's the "what could come next" list. Roughly ordered
 by value-to-effort within each section.
 
-Up to date with version 0.48.1. What shipped in each version is in the
+Up to date with version 1.0.0. What shipped in each version is in the
 [changelog](packages/shared/src/changelog.ts).
 
 ## Where MetaMagic already stands out vs. Kometa
@@ -20,6 +20,7 @@ These are done and are our differentiators — keep them sharp:
 - Sub-minute **change watcher** (automations feel instant)
 - Built-in **Radarr/Sonarr** request UI with collection/season completeness detection
 - Encrypted Plex token, backend-proxied images
+- **Jellyfin** as well as Plex (in beta)
 
 ## Previously considered (from earlier sessions)
 
@@ -160,5 +161,9 @@ above doesn't cover:
 6. Collections per streaming service (A), with the country setting (C2).
 
 **The big one:** Jellyfin and Emby. It's the most requested feature across every tool in
-this space, and the biggest job. The groundwork is in: the app now talks to a neutral media
-server, with Plex as the only one so far. Jellyfin comes first, then Emby.
+this space, and the biggest job.
+
+- [x] **Jellyfin, in beta** — browsing, details, posters, Mediux sets, title cards and badges.
+- [ ] **Collections on Jellyfin**, and the automations that make them.
+- [ ] Pick whose watched state counts on Jellyfin (the first administrator's today).
+- [ ] **Emby**, after that.

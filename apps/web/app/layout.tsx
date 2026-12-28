@@ -10,7 +10,7 @@ const mono = Geist_Mono({ subsets: ["latin"], variable: "--font-geist-mono" });
 
 export const metadata: Metadata = {
   title: "MetaMagic",
-  description: "Posters, collections and overlays for your Plex library",
+  description: "Posters, collections and overlays for Plex and Jellyfin",
 };
 
 const themeInit = `

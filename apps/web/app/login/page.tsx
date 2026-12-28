@@ -58,7 +58,7 @@ export default function LoginPage() {
               <CardDescription>
                 {setupMode
                   ? "First run. Choose the username and password you'll sign in with"
-                  : "Posters, collections and overlays for your Plex library"}
+                  : "Posters, collections and overlays for Plex and Jellyfin"}
               </CardDescription>
             </CardHeader>
             <CardContent>

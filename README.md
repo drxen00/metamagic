@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <strong>A Plex library manager you run from your browser.</strong><br/>
+  <strong>A library manager for Plex that you run from your browser. Jellyfin is in beta.</strong><br/>
   Collections, artwork, overlays and automations, without config files.
 </p>
 
@@ -25,6 +25,8 @@
 If you've used [Kometa](https://kometa.wiki), the idea will be familiar: keep a Plex library organised and good-looking, automatically. MetaMagic does it from a web page. You can fix one poster by hand, style a whole franchise in a click, or switch on an automation and leave it alone.
 
 It's free, open source and self-hosted, and runs as a single Docker container.
+
+> **Jellyfin (beta):** browsing, editing details, posters and backgrounds, Mediux sets, title cards and overlays work. Collections, and the automations that make them, are Plex only for now. MetaMagic connects to one server at a time.
 
 ## What it does
 
@@ -156,7 +158,9 @@ Everything else (internal API port, config dir) is preset inside the image and d
 ## First-run setup
 
 1. **Create your admin account.** The first time you open the UI it asks you to set a username and password. This is the only account; there's no public sign-up.
-2. **Connect Plex.** Go to **Settings → Plex**, enter your server URL (e.g. `http://192.168.1.10:32400`) and an [X-Plex-Token](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/), and **Test**, then **Save**. The token is encrypted at rest.
+2. **Connect your media server.** Go to **Settings → Media server**, **Test**, then **Save**. The token or key is encrypted at rest.
+   - **Plex:** your server URL (e.g. `http://192.168.1.10:32400`) and an [X-Plex-Token](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/).
+   - **Jellyfin (beta):** your server URL (e.g. `http://192.168.1.10:8096`) and an API key, made in Jellyfin under **Dashboard → API Keys**.
 3. **Add a TMDb API key** (**Settings → Integrations**). It powers artwork, collection matching (including Mediux sets for collections) and the library scan. A free key from [themoviedb.org](https://www.themoviedb.org/settings/api) is all you need.
 4. *(Optional)* **Add an MDBList key** (**Settings → Integrations**) to search lists, and to use the IMDb, Trakt or Letterboxd lists you added to your MDBList account. It's free, and links to public MDBList lists work without it.
 5. *(Optional)* **Radarr / Sonarr** (**Settings → Integrations**) to request missing movies and seasons.
@@ -167,12 +171,12 @@ Everything else (internal API port, config dir) is preset inside the image and d
 MetaMagic is a small pnpm monorepo:
 
 - **`apps/web`** — Next.js (App Router, Tailwind) web UI on port `3800`.
-- **`apps/api`** — Fastify API on `3801` (internal), which talks to Plex, TMDb, MDBList, Mediux, ThePosterDB, Radarr and Sonarr, and stores its data in SQLite under `/config`.
+- **`apps/api`** — Fastify API on `3801` (internal), which talks to Plex or Jellyfin, TMDb, MDBList, Mediux, ThePosterDB, Radarr and Sonarr, and stores its data in SQLite under `/config`.
 - **`packages/shared`** — shared Zod schemas and types.
 
 A scheduler runs the periodic automations, and a small watcher checks your libraries about once a minute so new arrivals are picked up quickly.
 
-Your Plex token is encrypted at rest (AES-256-GCM) and never reaches the browser; posters are loaded through the API.
+Your Plex token or Jellyfin key is encrypted at rest (AES-256-GCM) and never reaches the browser; posters are loaded through the API.
 
 ## Updating
 
@@ -204,7 +208,7 @@ Planned features, and what Kometa still does that MetaMagic doesn't, are in [ROA
 
 Questions and feature ideas go in [Discussions](https://github.com/drxen00/metamagic/discussions). Found a bug? [Open an issue](https://github.com/drxen00/metamagic/issues).
 
-MetaMagic is free and built by one person, with help from AI coding tools. If it's made your Plex library nicer to live with, you can support development:
+MetaMagic is free and built by one person, with help from AI coding tools. If it's made your library nicer to live with, you can support development:
 
 <a href="https://buymeacoffee.com/drxen00" target="_blank"><img src="https://img.shields.io/badge/Buy_me_a_Beer-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Buy me a Beer" /></a>
 

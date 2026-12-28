@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { History, Layers, Pause, Search } from "lucide-react";
 import type { AutomationSettings, LibrarySection, OverlayStatus } from "@metamagic/shared";
 import { api } from "@/lib/api";
+import { useServer } from "@/lib/use-server";
 import { Topbar } from "@/components/shell/topbar";
 import { Button, buttonClass } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -33,6 +34,7 @@ import {
 export default function AutomationsPage() {
   const [search, setSearch] = React.useState("");
   const { paused, change } = usePause();
+  const { collections } = useServer();
   const { data: presets, error, refetch } = usePresets();
   const lastRunAt = presets?.lastRunAt;
   const anyPreset =
@@ -102,34 +104,43 @@ export default function AutomationsPage() {
             <OverlaysTile />
           </AutomationGroup>
 
-          <AutomationGroup title="From your library" about="Collections made from what you already own.">
-            {presets ? (
-              <>
-                <FranchiseCard value={presets.franchise} lastRunAt={lastRunAt} isFirst={!anyPreset} />
-                <AutoAddCard value={presets.autoAdd} lastRunAt={lastRunAt} />
-                <StudioCard value={presets.studio} lastRunAt={lastRunAt} />
-                <ActorCard value={presets.actor} lastRunAt={lastRunAt} />
-              </>
-            ) : (
-              waiting(4)
-            )}
-          </AutomationGroup>
+          {collections && (
+            <>
+              <AutomationGroup title="From your library" about="Collections made from what you already own.">
+                {presets ? (
+                  <>
+                    <FranchiseCard value={presets.franchise} lastRunAt={lastRunAt} isFirst={!anyPreset} />
+                    <AutoAddCard value={presets.autoAdd} lastRunAt={lastRunAt} />
+                    <StudioCard value={presets.studio} lastRunAt={lastRunAt} />
+                    <ActorCard value={presets.actor} lastRunAt={lastRunAt} />
+                  </>
+                ) : (
+                  waiting(4)
+                )}
+              </AutomationGroup>
 
-          <AutomationGroup
-            title="Charts, seasons and lists"
-            about="Collections that change by themselves, limited to what you own."
-          >
-            {presets ? (
-              <>
-                <ChartsCard value={presets.charts} lastRunAt={lastRunAt} />
-                <SeasonalCard value={presets.seasonal} lastRunAt={lastRunAt} />
-              </>
-            ) : (
-              !error && waiting(2)
-            )}
-            <ListsTile />
-          </AutomationGroup>
+              <AutomationGroup
+                title="Charts, seasons and lists"
+                about="Collections that change by themselves, limited to what you own."
+              >
+                {presets ? (
+                  <>
+                    <ChartsCard value={presets.charts} lastRunAt={lastRunAt} />
+                    <SeasonalCard value={presets.seasonal} lastRunAt={lastRunAt} />
+                  </>
+                ) : (
+                  !error && waiting(2)
+                )}
+                <ListsTile />
+              </AutomationGroup>
+            </>
+          )}
         </AutomationBoard>
+        {!collections && (
+          <p className="text-sm text-muted-foreground">
+            The automations that make collections only work with Plex for now.
+          </p>
+        )}
       </div>
     </main>
   );

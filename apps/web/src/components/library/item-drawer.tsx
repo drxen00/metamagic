@@ -5,13 +5,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ExternalLink, ImageIcon, Pencil, Plus, Star, Tag, X } from "lucide-react";
 import type {
   ArtworkKind,
-  ConnectionStatus,
   EditItemInput,
   MediaItem,
   PlexCollection,
   ShowCompleteness,
 } from "@metamagic/shared";
 import { api } from "@/lib/api";
+import { useServer } from "@/lib/use-server";
 import { cn, formatDuration, imageUrl } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonClass } from "@/components/ui/button";
@@ -32,6 +32,7 @@ interface ItemDrawerProps {
 
 export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
   const qc = useQueryClient();
+  const { connection, kind, name: serverName, collections: hasCollections } = useServer();
   const [addOpen, setAddOpen] = React.useState(false);
   const [editing, setEditing] = React.useState(false);
   const [pickerKind, setPickerKind] = React.useState<ArtworkKind | null>(null);
@@ -55,7 +56,7 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
   const { data: collections } = useQuery({
     queryKey: ["collections", sectionId],
     queryFn: () => api<PlexCollection[]>(`/api/collections?sectionId=${sectionId}`),
-    enabled: !!ratingKey,
+    enabled: !!ratingKey && hasCollections,
   });
 
   const { data: seasons } = useQuery({
@@ -94,7 +95,7 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
     onSuccess: invalidateItem,
   });
 
-  // Only what changed: Plex locks every field it is sent.
+  // Only what changed: the server locks every field it is sent.
   const saveFields = () => {
     const name = title.trim();
     edit.mutate(
@@ -128,15 +129,14 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
 
   const collectionByTitle = new Map(collections?.map((c) => [c.title, c]) ?? []);
 
-  const { data: connection } = useQuery({
-    queryKey: ["connection"],
-    queryFn: () => api<ConnectionStatus>("/api/settings/connection"),
-    enabled: !!ratingKey,
-  });
-  const plexUrl =
-    connection?.server?.machineIdentifier && ratingKey
-      ? `https://app.plex.tv/desktop/#!/server/${connection.server.machineIdentifier}/details?key=${encodeURIComponent(`/library/metadata/${ratingKey}`)}`
-      : undefined;
+  const serverUrl =
+    kind === "jellyfin"
+      ? connection?.url && ratingKey
+        ? `${connection.url}/web/#/details?id=${ratingKey}`
+        : undefined
+      : connection?.server?.machineIdentifier && ratingKey
+        ? `https://app.plex.tv/desktop/#!/server/${connection.server.machineIdentifier}/details?key=${encodeURIComponent(`/library/metadata/${ratingKey}`)}`
+        : undefined;
 
   return (
     <Sheet open={!!ratingKey} onClose={onClose} label={item?.title} className="max-w-2xl">
@@ -253,14 +253,14 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
                   >
                     <Pencil className="h-3.5 w-3.5" /> Edit metadata
                   </Button>
-                  {plexUrl && (
+                  {serverUrl && (
                     <a
-                      href={plexUrl}
+                      href={serverUrl}
                       target="_blank"
                       rel="noreferrer"
                       className={buttonClass({ size: "sm", variant: "outline" })}
                     >
-                      <ExternalLink className="h-3.5 w-3.5" /> Open in Plex
+                      <ExternalLink className="h-3.5 w-3.5" /> Open in {serverName}
                     </a>
                   )}
                 </>
@@ -379,45 +379,47 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
               </div>
             )}
 
-            <div className="space-y-2 pt-2">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-medium text-muted-foreground">
-                  Collections
-                </h3>
-                <Button variant="outline" size="sm" onClick={() => setAddOpen(true)}>
-                  <Plus className="h-3.5 w-3.5" /> Add
-                </Button>
-              </div>
-              {item.collections && item.collections.length > 0 ? (
-                <div className="flex flex-wrap gap-1.5">
-                  {item.collections.map((c) => {
-                    const collection = collectionByTitle.get(c.tag);
-                    return (
-                      <Badge key={c.tag} className="pr-1">
-                        {c.tag}
-                        {/* Plex fills smart collections itself, so there is nothing to remove from. */}
-                        {collection && !collection.smart && (
-                          <button
-                            aria-label={`Remove from ${c.tag}`}
-                            disabled={removeFromCollection.isPending}
-                            onClick={() => removeFromCollection.mutate(collection.ratingKey)}
-                            className={cn(
-                              "ml-0.5 rounded-full p-0.5 hover:bg-primary/25",
-                              removeFromCollection.isPending && "opacity-50",
-                            )}
-                          >
-                            <X className="h-3 w-3" />
-                          </button>
-                        )}
-                      </Badge>
-                    );
-                  })}
+            {hasCollections && (
+              <div className="space-y-2 pt-2">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-medium text-muted-foreground">
+                    Collections
+                  </h3>
+                  <Button variant="outline" size="sm" onClick={() => setAddOpen(true)}>
+                    <Plus className="h-3.5 w-3.5" /> Add
+                  </Button>
                 </div>
-              ) : (
-                <p className="text-sm text-muted-foreground">Not in any collection yet.</p>
-              )}
-              <ErrorNote error={removeFromCollection.error} />
-            </div>
+                {item.collections && item.collections.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {item.collections.map((c) => {
+                      const collection = collectionByTitle.get(c.tag);
+                      return (
+                        <Badge key={c.tag} className="pr-1">
+                          {c.tag}
+                          {/* Plex fills smart collections itself, so there is nothing to remove from. */}
+                          {collection && !collection.smart && (
+                            <button
+                              aria-label={`Remove from ${c.tag}`}
+                              disabled={removeFromCollection.isPending}
+                              onClick={() => removeFromCollection.mutate(collection.ratingKey)}
+                              className={cn(
+                                "ml-0.5 rounded-full p-0.5 hover:bg-primary/25",
+                                removeFromCollection.isPending && "opacity-50",
+                              )}
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          )}
+                        </Badge>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted-foreground">Not in any collection yet.</p>
+                )}
+                <ErrorNote error={removeFromCollection.error} />
+              </div>
+            )}
           </div>
 
           {ratingKey && (

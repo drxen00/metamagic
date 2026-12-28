@@ -7,6 +7,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Library as LibraryIcon, Loader2, Search, SquarePlus, X } from "lucide-react";
 import type { FilterOption, LibrarySection, MediaItem, PagedResult } from "@metamagic/shared";
 import { api } from "@/lib/api";
+import { useServer } from "@/lib/use-server";
 import { cn } from "@/lib/utils";
 import { Topbar } from "@/components/shell/topbar";
 import { Button } from "@/components/ui/button";
@@ -58,6 +59,7 @@ function LibraryPageInner() {
 
   const [search, setSearch] = React.useState("");
   const [debouncedSearch, setDebouncedSearch] = React.useState("");
+  const { collections } = useServer();
   const [sort, setSort] = React.useState(SORTS[0].id);
   const [genrePick, setGenrePick] = React.useState({ sectionId, id: "" });
   // Every library numbers its genres itself, so a pick only counts where it was made.
@@ -150,7 +152,7 @@ function LibraryPageInner() {
           <EmptyState
             icon={LibraryIcon}
             title="No libraries found"
-            description="This Plex server has no movie or TV library yet."
+            description="This server has no movie or TV library yet."
           />
         ) : (
           <>
@@ -248,7 +250,7 @@ function LibraryPageInner() {
                     selected={selected.has(item.ratingKey)}
                     selectionMode={selected.size > 0}
                     onClick={() => setOpenItem(item.ratingKey)}
-                    onToggleSelect={() => toggleSelect(item.ratingKey)}
+                    onToggleSelect={collections ? () => toggleSelect(item.ratingKey) : undefined}
                   />
                 ))}
               </div>

@@ -376,7 +376,7 @@ async function sweep(client: MediaServer, log: FastifyBaseLogger): Promise<void>
     if (typeof current !== "string") {
       // Say so once when it was removed. Anything else gets another try next tick.
       const { err } = current;
-      const gone = "No longer in Plex";
+      const gone = "No longer in your library";
       if (err instanceof PlexError && err.status === 404 && watch.lastResult !== gone) {
         setMediuxWatchResult(watch.ratingKey, gone);
       }

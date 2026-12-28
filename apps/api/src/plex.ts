@@ -9,6 +9,7 @@ import type {
   PagedResult,
   PlexCollection,
   PlexServerInfo,
+  ServerKind,
   CollectionDisplay,
   SmartTag,
 } from "@metamagic/shared";
@@ -138,14 +139,14 @@ interface PlexContainer {
 const MAX_ARTWORK_BYTES = 10_000_000;
 
 /** Artwork Plex would refuse, as a JPEG of at most 4K. Anything smaller is left as it is. */
-async function fitForPlex(image: Buffer, contentType: string): Promise<{ body: Buffer; contentType: string }> {
+export async function fitArtwork(image: Buffer, contentType: string): Promise<{ body: Buffer; contentType: string }> {
   if (image.length <= MAX_ARTWORK_BYTES) return { body: image, contentType };
   const small = sharp(image).rotate().resize(3840, 3840, { fit: "inside", withoutEnlargement: true });
   for (const quality of [95, 80, 60]) {
     const body = await small.clone().jpeg({ quality }).toBuffer().catch(() => undefined);
     if (body && body.length <= MAX_ARTWORK_BYTES) return { body, contentType: "image/jpeg" };
   }
-  throw new PlexError("Plex only takes images up to 10 MB, and this one couldn't be made smaller.", 400);
+  throw new PlexError("Images can be up to 10 MB, and this one couldn't be made smaller.", 400);
 }
 
 /** Rating keys per request when a collection changes: they all go in the address. */
@@ -169,6 +170,8 @@ function editTypeId(itemType: string): number {
 }
 
 export class PlexClient {
+  readonly kind: ServerKind = "plex";
+
   constructor(
     private baseUrl: string,
     private token: string,
@@ -180,6 +183,10 @@ export class PlexClient {
     params: Record<string, string | number | undefined> = {},
     init: { method?: string; body?: Buffer; contentType?: string } = {},
   ): Promise<T> {
+    // Not "gone" (a 404), or its backups would be thrown away: they're needed after switching back.
+    if (/\/[0-9a-f]{32}(\/|$)/i.test(pathname)) {
+      throw new PlexError("That was saved from Jellyfin, not from this Plex server.", 400);
+    }
     const url = new URL(pathname, this.baseUrl);
     for (const [k, v] of Object.entries(params)) {
       if (v !== undefined) url.searchParams.set(k, String(v));
@@ -226,6 +233,7 @@ export class PlexClient {
     }
     this.machineIdentifier = mc.machineIdentifier;
     return {
+      kind: this.kind,
       name: mc.friendlyName ?? "Plex Server",
       machineIdentifier: mc.machineIdentifier,
       version: mc.version ?? "unknown",
@@ -694,6 +702,11 @@ export class PlexClient {
     }));
   }
 
+  /** The key of the poster an item shows now. */
+  async selectedPoster(ratingKey: string): Promise<string | undefined> {
+    return (await this.listArtwork(ratingKey, "poster")).find((p) => p.selected)?.key;
+  }
+
   /** Apply artwork: `url` is either a key from listArtwork or a remote http(s) URL. */
   async setArtwork(ratingKey: string, kind: "poster" | "art", url: string): Promise<void> {
     await this.request(`/library/metadata/${ratingKey}/${kind}`, { url }, { method: "PUT" });
@@ -707,7 +720,7 @@ export class PlexClient {
   ): Promise<void> {
     await this.request(`/library/metadata/${ratingKey}/${kind}s`, {}, {
       method: "POST",
-      ...(await fitForPlex(image, contentType)),
+      ...(await fitArtwork(image, contentType)),
     });
   }
 

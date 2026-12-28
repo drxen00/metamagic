@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight, Plug } from "lucide-react";
 import type { DashboardData, LibrarySection, MediaItem, PagedResult } from "@metamagic/shared";
 import { api } from "@/lib/api";
+import { SERVER_NAMES, useServer } from "@/lib/use-server";
 import { cn, imageUrl } from "@/lib/utils";
 import { useCountUp } from "@/lib/use-count-up";
 import { buttonClass } from "@/components/ui/button";
@@ -32,8 +33,8 @@ export default function DashboardPage() {
         ) : !data.connected ? (
           <EmptyState
             icon={Plug}
-            title="Connect your Plex server"
-            description="Add your server URL and token in Settings, and MetaMagic can start managing your posters and collections."
+            title="Connect your Plex or Jellyfin server"
+            description="Add its address in Settings, and MetaMagic can start managing your posters and collections."
             action={
               <Link href="/settings" className={buttonClass({ className: "mt-2" })}>
                 Open Settings
@@ -88,7 +89,7 @@ function Gauge({ data, titles }: { data: DashboardData; titles: number }) {
       <div className="stagger text-center">
         <h2 className="text-[26px] font-medium tracking-[-0.02em] md:text-[30px]">Artwork curated</h2>
         <p className="mt-1 text-xs text-muted-foreground">
-          {data.server?.name ?? "Plex"} · {titles.toLocaleString()} titles ·{" "}
+          {data.server?.name ?? "Your server"} · {titles.toLocaleString()} titles ·{" "}
           <span className="text-foreground">live</span>
         </p>
       </div>
@@ -162,7 +163,7 @@ function Gauge({ data, titles }: { data: DashboardData; titles: number }) {
       <dl className="animate-rise-in mt-2 grid w-full max-w-[420px] grid-cols-3 divide-x divide-border text-center [animation-delay:400ms]">
         <Stat label="Titles" value={titles.toLocaleString()} />
         <Stat label="Past year" value={data.addedByWeek ? added.toLocaleString() : "–"} />
-        <Stat label="Plex" value={data.server?.version?.split("-")[0] ?? "–"} />
+        <Stat label={SERVER_NAMES[data.server?.kind ?? "plex"]} value={data.server?.version?.split("-")[0] ?? "–"} />
       </dl>
     </div>
   );
@@ -328,6 +329,7 @@ const WAFFLE = 48;
 
 function CollectionsCard({ data }: { data: DashboardData }) {
   const n = data.collectionCount;
+  const { collections } = useServer();
   return (
     <StatCard
       href="/collections"
@@ -350,7 +352,7 @@ function CollectionsCard({ data }: { data: DashboardData }) {
         </div>
       }
       footLeft={n > WAFFLE ? `Each dot is one, ${WAFFLE} shown` : "Each dot is one collection"}
-      footRight="Scan for more"
+      footRight={collections ? "Scan for more" : "In Jellyfin"}
     />
   );
 }
@@ -424,7 +426,7 @@ const RANGES = [
   { label: "1 year", weeks: 52 },
 ];
 
-/** Black band under the panel: titles added to Plex each week. */
+/** Black band under the panel: titles added each week. */
 function GrowthChart({ weeks: all }: { weeks?: number[] }) {
   const [range, setRange] = React.useState(52);
   const weeks = (all ?? []).slice(-range);
@@ -466,7 +468,7 @@ function GrowthChart({ weeks: all }: { weeks?: number[] }) {
 
       {!all ? (
         <p className="py-16 text-center text-sm text-white/50">
-          Couldn&apos;t read the library history from Plex.
+          Couldn&apos;t read the library history from your server.
         </p>
       ) : (
         <>

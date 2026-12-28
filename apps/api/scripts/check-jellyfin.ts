@@ -1,0 +1,125 @@
+/**
+ * Runs the Jellyfin client, and badges on top of it, against a small fake server.
+ *
+ *   pnpm --filter @metamagic/api check:jellyfin
+ */
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import sharp from "sharp";
+import { startFakeJellyfin, id, KEY, MOVIES, SHOWS } from "./fake-jellyfin.js";
+
+process.env.CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "metamagic-check-"));
+const { JellyfinClient } = await import("../src/jellyfin.js");
+const { PlexClient } = await import("../src/plex.js");
+const db = await import("../src/db.js");
+const overlays = await import("../src/overlays.js");
+
+const fake = await startFakeJellyfin(0);
+const client = new JellyfinClient(fake.url, KEY);
+const film = id("movie-0");
+
+// Connecting
+assert.deepEqual(await client.identity(), { kind: "jellyfin", name: "Fake", machineIdentifier: id("server"), version: "12.4.0" });
+await assert.rejects(new JellyfinClient(fake.url, "wrong").identity(), /rejected the API key/);
+await assert.rejects(new JellyfinClient("http://127.0.0.1:9", KEY).identity(), /Could not reach Jellyfin/);
+
+// Libraries and filters
+const sections = await client.sections();
+assert.deepEqual(sections.map((s) => [s.id, s.type]), [[MOVIES, "movie"], [SHOWS, "show"]]);
+const all = await client.allItems(MOVIES);
+assert.equal(new Set(all.map((i) => i.ratingKey)).size, 620);
+const page = (q: object) => client.sectionItems(MOVIES, { offset: 0, limit: 50, ...q });
+assert.equal((await page({ search: "movie 01" })).totalSize, 10);
+const [drama] = await client.filterChoices(sections[0], "genre");
+assert.equal((await page({ genre: drama.id })).totalSize, 310);
+assert.equal((await page({ unwatched: true })).totalSize, 620 - 207);
+assert.equal((await page({ addedWithinDays: 30 })).totalSize, 30);
+assert.equal((await page({ addedWithinDays: 600, offset: 550 })).items.length, 50, "reads on past one page");
+const newest = await page({ addedWithinDays: 30, sort: "year:desc" });
+assert.equal(newest.items[0].year, 1989);
+assert.ok((await client.contentMarker(sections[0])).startsWith("620:"));
+
+// What a title looks like
+const movie = await client.item(film);
+assert.deepEqual(
+  [movie.type, movie.videoResolution, movie.hdr, movie.audioCodec, movie.audioFormat, movie.audioChannels, movie.duration, movie.tmdbId, movie.viewCount],
+  ["movie", "4k", "dv", "truehd", "atmos", 8, 7_200_000, "1000", 2],
+);
+assert.deepEqual([movie.audienceRating, movie.rating, movie.ratingImage], [5, 4, "rottentomatoes://image.rating.rotten"]);
+const second = await client.item(id("movie-1"));
+assert.deepEqual([second.videoResolution, second.hdr, second.audioCodec, second.audioProfile], ["1080", undefined, "dca", "ma"]);
+assert.equal((await client.items(all.slice(0, 350).map((i) => i.ratingKey))).length, 350);
+const [season] = await client.children(id("show-0"));
+assert.deepEqual([season.type, season.index, season.leafCount, season.parentRatingKey], ["season", 1, 2, id("show-0")]);
+const [episode] = await client.children(season.ratingKey);
+assert.deepEqual([episode.type, episode.parentRatingKey], ["episode", season.ratingKey]);
+
+// An edit changes what was asked and nothing else
+const before = JSON.parse(JSON.stringify(fake.items.get(film)));
+assert.equal(await client.editItem(movie, { title: "New", addLabels: ["Keep"], removeGenres: ["drama"] }), true);
+assert.deepEqual(fake.items.get(film), { ...before, Name: "New", Tags: ["Keep"], Genres: [], LockedFields: ["Name", "Tags", "Genres"] });
+assert.equal(await client.editItem(movie, { title: "New", addLabels: ["keep"] }), false);
+
+// Pictures
+const color = (background: string, width = 1920, height = 1080) =>
+  sharp({ create: { width, height, channels: 3, background } }).png().toBuffer();
+for (const c of ["red", "blue"]) await client.uploadArtwork(film, "art", await color(c), "image/png");
+assert.ok(fake.pictures.get(`${film}/Backdrop`)![0].body.equals(await color("blue")), "the newest background comes first");
+const [current, remote] = await client.listArtwork(film, "poster");
+assert.ok(current.selected && remote.key.startsWith("https://"));
+await client.setArtwork(film, "poster", current.key);
+await assert.rejects(client.setArtwork(film, "poster", "1-1x1"), { status: 404 });
+assert.ok(client.imageUrl(movie.thumb!, 300, 450).startsWith(`${fake.url}/Items/${film}/Images/Primary?tag=`));
+for (const bad of ["/Users", `/Items/${film}/Images/../../../Users`, `/Items/${film}/Images/Primary/../../Download`, "/Items/1/Images/Primary"]) {
+  assert.throws(() => client.imageUrl(bad, 300, 450), { status: 400 }, bad);
+}
+
+// Badges go on once, survive a file that only got a new date, and come off again
+const poster = () => fake.pictures.get(`${film}/Primary`)![0];
+const original = poster().body;
+const preset = db.createOverlayPreset({
+  name: "Check",
+  style: "onyx",
+  bar: "bottom",
+  badges: [{ type: "resolution", position: "top-left", scale: 1, color: "#111827" }, { type: "hdr", position: "top-right", scale: 1, color: "#111827" }],
+});
+const run = () => overlays.applyOverlays(client, preset, MOVIES, [film]);
+assert.equal((await run()).applied, 1);
+const badged = poster().body;
+assert.ok(!badged.equals(original));
+assert.equal((await run()).current, 1);
+poster().at++;
+assert.ok((await client.item(film)).thumb !== movie.thumb);
+await run();
+assert.ok(poster().body.equals(badged), "no badges on top of badges");
+assert.deepEqual(await overlays.restoreAll(client, [film]), { restored: 1, failed: 0 });
+assert.ok(poster().body.equals(original), "restore puts the very same file back");
+
+// Backups of the other server's posters must outlive a switch
+fs.writeFileSync(path.join(process.env.CONFIG_DIR, "originals", "123.bin"), original);
+db.recordOriginalArtwork("123", "123.bin", "image/jpeg", "key");
+db.saveOverlayState("123", { hash: "h", thumb: "/library/metadata/123/thumb/1", poster: "p" });
+assert.deepEqual(await overlays.restoreAll(client, ["123"]), { restored: 0, failed: 1 });
+assert.ok(db.getOriginalArtwork("123"), "kept: a Plex poster isn't gone, only elsewhere");
+await assert.rejects(new PlexClient(fake.url, "t").item(film), { status: 400 });
+
+const connected = { url: fake.url, token: KEY, serverName: "Fake", machineIdentifier: "x", serverVersion: "12" };
+overlays.setAutoOverlay("1", preset.id);
+overlays.setAutoOverlay(MOVIES, preset.id);
+for (const [kind, section, originals] of [["jellyfin", MOVIES, 0], ["plex", "1", 1]] as const) {
+  db.saveConnection({ kind, ...connected });
+  assert.deepEqual(overlays.autoOverlays().map((a) => a.sectionId), [section]);
+  assert.equal(db.countOriginalArtwork(), originals);
+}
+
+// Collections can be read, not changed
+assert.equal((await client.collections()).length, 1);
+await assert.rejects(client.deleteCollection(), /can't change collections on Jellyfin yet/);
+
+assert.ok(!fake.requests.some((r) => r.startsWith("DELETE")), "a DELETE would remove files");
+assert.ok(!fake.requests.some((r) => /good|wrong/i.test(r)), "the key never goes into an address");
+fake.close();
+console.log(`Jellyfin client OK (${fake.requests.length} requests)`);
+process.exit(0);

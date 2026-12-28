@@ -549,8 +549,8 @@ export async function applyMediux(
         report?.log(`✗ ${result.title} — ${result.error}`);
       }
     } else {
-      result.error = "No matching collection in Plex";
-      report?.log(`✗ ${c.name} — no matching collection in Plex`);
+      result.error = "No matching collection in your library";
+      report?.log(`✗ ${c.name} — no matching collection in your library`);
     }
     results.push(result);
     report?.push(result);
@@ -609,8 +609,8 @@ export async function applyMediux(
         for (const [num, sd] of Object.entries(e.seasons)) {
           const season = plexSeasons.find((s) => s.index === Number(num));
           if (!season) {
-            failures.push(`season ${num} not in Plex`);
-            report?.log(`✗ ${hit.title} — season ${num} not in Plex`);
+            failures.push(`season ${num} not in your library`);
+            report?.log(`✗ ${hit.title} — season ${num} not in your library`);
             continue;
           }
           if (sd.urlPoster) {
@@ -638,8 +638,8 @@ export async function applyMediux(
             for (const [eNum, url] of episodeEntries) {
               const episode = plexEpisodes.find((p) => p.index === Number(eNum));
               if (!episode) {
-                failures.push(`s${num}e${eNum} not in Plex`);
-                report?.log(`✗ ${hit.title} — s${num}e${eNum} not in Plex`);
+                failures.push(`s${num}e${eNum} not in your library`);
+                report?.log(`✗ ${hit.title} — s${num}e${eNum} not in your library`);
                 continue;
               }
               const current = getArtworkSources(episode.ratingKey).poster;

@@ -41,5 +41,8 @@ jobs:
           sudo cp -r apps/api/assets/fonts /usr/share/fonts/truetype/metamagic
           pnpm --filter @metamagic/api check:art
 
+      - name: Check the Jellyfin client against a fake server
+        run: pnpm --filter @metamagic/api check:jellyfin
+
       - name: Build web (type-checks + Next.js build)
         run: pnpm --filter @metamagic/web build

@@ -20,6 +20,7 @@ export async function restoreStampedCollectionLogos(
   client: MediaServer,
   log: FastifyBaseLogger,
 ): Promise<void> {
+  if (client.kind !== "plex") return; // only ever drawn on Plex collections
   const rows = listCollectionLogos();
   if (rows.length === 0) return;
 

@@ -31,8 +31,8 @@ export function LoadError({
     return (
       <EmptyState
         icon={Unplug}
-        title="Plex isn’t connected yet"
-        description="Add your server’s address and token in Settings to get started."
+        title="No media server is connected yet"
+        description="Add your Plex or Jellyfin server in Settings to get started."
         action={
           <Link href="/settings" className={buttonClass({ className: "mt-1" })}>
             Open Settings

@@ -29,6 +29,7 @@ import {
   type OverlayStyle,
 } from "@metamagic/shared";
 import { api } from "@/lib/api";
+import { useServer } from "@/lib/use-server";
 import { useDebounced } from "@/lib/use-debounced";
 import { cn, imageUrl } from "@/lib/utils";
 import { Topbar } from "@/components/shell/topbar";
@@ -346,6 +347,7 @@ function DraggableBadges({
 }
 
 export default function OverlaysPage() {
+  const { kind: serverKind, name: serverName } = useServer();
   const qc = useQueryClient();
   const [name, setName] = React.useState("My overlay");
   const [style, setStyle] = React.useState<OverlayStyle>("onyx");
@@ -697,8 +699,14 @@ export default function OverlaysPage() {
                             value={badge.value ?? ""}
                             onChange={(e) => updateBadge(i, { value: e.target.value || undefined })}
                           >
-                            {[{ id: "", label: "The score Plex shows" }, ...RATING_SOURCES]
-                              .filter((s) => s.id === (badge.value ?? "") || freeScores(badges).includes(s.id))
+                            {[{ id: "", label: `The score ${serverName} shows` }, ...RATING_SOURCES]
+                              .filter(
+                                (s) =>
+                                  s.id === (badge.value ?? "") ||
+                                  (freeScores(badges).includes(s.id) &&
+                                    // Jellyfin has no IMDb or audience score of its own.
+                                    (serverKind === "plex" || !["imdb", "rt-audience"].includes(s.id))),
+                              )
                               .map((s) => (
                                 <option key={s.id} value={s.id}>
                                   {s.label}

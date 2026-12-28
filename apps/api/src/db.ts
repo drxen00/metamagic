@@ -13,6 +13,7 @@ import type {
   RuleRun,
   RuleSource,
   RunStatus,
+  ServerKind,
 } from "@metamagic/shared";
 import { CONFIG_DIR } from "./env.js";
 import { encrypt, decrypt } from "./crypto.js";
@@ -209,6 +210,8 @@ function ensureColumn(table: string, column: string, ddl: string): void {
   if (!cols.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
 }
 ensureColumn("activity_events", "url", "url TEXT");
+// The table is older than Jellyfin support, hence its name.
+ensureColumn("plex_connection", "kind", "kind TEXT NOT NULL DEFAULT 'plex'");
 // Production companies ride along with the cached movie → collection lookup
 // (same TMDb call), for the library scan's studio suggestions.
 ensureColumn("tmdb_movie_cache", "companies_json", "companies_json TEXT");
@@ -243,6 +246,7 @@ export function replaceMediuxLink(from: string, to: string): void {
 }
 
 export interface StoredConnection {
+  kind: ServerKind;
   url: string;
   token: string;
   serverName?: string;
@@ -255,6 +259,7 @@ export function getConnection(): StoredConnection | null {
     .prepare("SELECT * FROM plex_connection WHERE id = 1")
     .get() as
     | {
+        kind: ServerKind;
         url: string;
         token_enc: string;
         server_name?: string;
@@ -264,6 +269,7 @@ export function getConnection(): StoredConnection | null {
     | undefined;
   if (!row) return null;
   return {
+    kind: row.kind,
     url: row.url,
     token: decrypt(row.token_enc),
     serverName: row.server_name ?? undefined,
@@ -274,9 +280,10 @@ export function getConnection(): StoredConnection | null {
 
 export function saveConnection(conn: StoredConnection): void {
   db.prepare(
-    `INSERT INTO plex_connection (id, url, token_enc, server_name, machine_identifier, server_version, updated_at)
-     VALUES (1, @url, @tokenEnc, @serverName, @machineIdentifier, @serverVersion, @updatedAt)
+    `INSERT INTO plex_connection (id, kind, url, token_enc, server_name, machine_identifier, server_version, updated_at)
+     VALUES (1, @kind, @url, @tokenEnc, @serverName, @machineIdentifier, @serverVersion, @updatedAt)
      ON CONFLICT(id) DO UPDATE SET
+       kind = excluded.kind,
        url = excluded.url,
        token_enc = excluded.token_enc,
        server_name = excluded.server_name,
@@ -284,6 +291,7 @@ export function saveConnection(conn: StoredConnection): void {
        server_version = excluded.server_version,
        updated_at = excluded.updated_at`,
   ).run({
+    kind: conn.kind,
     url: conn.url,
     tokenEnc: encrypt(conn.token),
     serverName: conn.serverName ?? null,
@@ -749,9 +757,13 @@ export function deleteOriginalArtwork(ratingKey: string): void {
   db.prepare("DELETE FROM original_artwork WHERE rating_key = ?").run(ratingKey);
 }
 
+/** Rows for the connected server's items: Jellyfin's ids are 32 characters, Plex's are short numbers. */
+const FROM_THIS_SERVER =
+  "(length(rating_key) = 32) = (SELECT kind = 'jellyfin' FROM plex_connection)";
+
 export function listOriginalArtwork(): OriginalArtworkRow[] {
   return (
-    db.prepare("SELECT rating_key, file_name, content_type FROM original_artwork").all() as {
+    db.prepare(`SELECT rating_key, file_name, content_type FROM original_artwork WHERE ${FROM_THIS_SERVER}`).all() as {
       rating_key: string;
       file_name: string;
       content_type: string;
@@ -785,13 +797,13 @@ export function deleteOverlayState(ratingKey: string): boolean {
 
 export function countCuratedPosters(): number {
   const row = db
-    .prepare("SELECT COUNT(*) AS n FROM artwork_sources WHERE kind = 'poster'")
+    .prepare(`SELECT COUNT(*) AS n FROM artwork_sources WHERE kind = 'poster' AND ${FROM_THIS_SERVER}`)
     .get() as { n: number };
   return row.n;
 }
 
 export function countOriginalArtwork(): number {
-  const row = db.prepare("SELECT COUNT(*) AS n FROM original_artwork").get() as { n: number };
+  const row = db.prepare(`SELECT COUNT(*) AS n FROM original_artwork WHERE ${FROM_THIS_SERVER}`).get() as { n: number };
   return row.n;
 }
 
