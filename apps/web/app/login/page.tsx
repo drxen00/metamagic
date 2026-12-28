@@ -45,7 +45,7 @@ export default function LoginPage() {
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-background p-4">
       <div className="w-full max-w-sm space-y-6">
         <div className="flex items-center justify-center gap-2.5">
-          <span aria-hidden className="logo-mark h-7 w-8" />
+          <span aria-hidden className="logo-mark h-8" />
           <span className="text-xl font-medium">MetaMagic</span>
         </div>
 

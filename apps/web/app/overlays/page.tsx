@@ -845,7 +845,7 @@ export default function OverlaysPage() {
               {needsMdblist && (
                 <p className="text-sm text-muted-foreground">
                   Jellyfin doesn’t have IMDb or Rotten Tomatoes audience scores. Add a free MDBList key in{" "}
-                  <Link href="/settings" className="text-primary underline-offset-2 hover:underline">
+                  <Link href="/settings?open=mdblist" className="text-primary underline-offset-2 hover:underline">
                     Settings
                   </Link>{" "}
                   and MetaMagic gets them there. Until then, that badge is left out.

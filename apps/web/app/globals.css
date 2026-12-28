@@ -354,10 +354,27 @@
 
 @layer utilities {
   /* The brand mark, drawn in the current accent so it follows the theme. */
+  /* A silver screen, whose light on the floor takes the server's colors. */
   .logo-mark {
-    background-color: hsl(var(--primary));
-    mask: url(/logo.svg) center / contain no-repeat;
-    -webkit-mask: url(/logo.svg) center / contain no-repeat;
+    position: relative;
+    aspect-ratio: 480 / 340;
+  }
+  .logo-mark::before,
+  .logo-mark::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+  .logo-mark::before {
+    background: url(/logo.svg) center / contain no-repeat;
+  }
+  .logo-mark::after {
+    background: linear-gradient(90deg, hsl(var(--primary)), hsl(var(--signal-end)));
+    mask: url(/logo-light.svg) center / contain no-repeat;
+    -webkit-mask: url(/logo-light.svg) center / contain no-repeat;
+  }
+  [data-theme="light"] .logo-mark::before {
+    filter: brightness(0.32);
   }
 
   @keyframes fade-in-up {

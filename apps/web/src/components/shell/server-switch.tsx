@@ -16,7 +16,7 @@ const LOGOS: Record<ServerKind, string> = {
 /** Each in its own colors, whatever the theme. */
 const FILLS: Record<ServerKind, string> = { plex: "#e5a00d", jellyfin: "url(#jellyfin-colors)" };
 
-function ServerLogo({ kind, className }: { kind: ServerKind; className?: string }) {
+export function ServerLogo({ kind, className }: { kind: ServerKind; className?: string }) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden className={cn("shrink-0", className)}>
       <linearGradient id="jellyfin-colors" x1="3" y1="9" x2="21" y2="19" gradientUnits="userSpaceOnUse">

@@ -331,7 +331,7 @@ export function RuleDialog({ open, onClose, rule, initial, onCreated }: RuleDial
               {sourceTab === "list" && integrations && !integrations.mdblistConfigured && (
                 <p className="text-sm text-muted-foreground">
                   Public lists only need their link. With your free MDBList key in{" "}
-                  <Link href="/settings" className="text-primary underline-offset-2 hover:underline">
+                  <Link href="/settings?open=mdblist" className="text-primary underline-offset-2 hover:underline">
                     Settings
                   </Link>{" "}
                   you can also search, and follow the lists in your account, like the ones you

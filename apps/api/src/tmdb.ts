@@ -29,7 +29,7 @@ export class TmdbError extends Error {
 export function tmdbKey(): string {
   const key = getAppSetting("tmdb_api_key");
   if (!key) {
-    throw new TmdbError("No TMDb API key yet. Add one in Settings, under Integrations.", 428);
+    throw new TmdbError("No TMDb API key yet. Add one in Settings.", 428);
   }
   return key;
 }
