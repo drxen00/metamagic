@@ -11,7 +11,7 @@ import { fetchRemoteImage } from "./remote-image.js";
 import { BACKGROUND_WAIT_MS } from "./mediux-api.js";
 import { getArtworkSources, recordArtworkSource } from "./db.js";
 import { resolveTitleById } from "./tmdb.js";
-import { forgetOriginalPoster } from "./overlays.js";
+import { replacePoster } from "./overlays.js";
 
 /** MediUX "Copy YAML" embeds the set link in a comment — pull it out for provenance. */
 export function extractSetUrl(yamlText: string): { url?: string; label: string } {
@@ -431,9 +431,8 @@ async function applyImage(
   itemType: string,
 ): Promise<void> {
   const img = await fetchRemoteImage(url, BACKGROUND_WAIT_MS);
-  await client.uploadArtwork(ratingKey, kind, img.buffer, img.contentType);
-  // A new poster replaces whatever overlay backup we had for this item.
-  if (kind === "poster") forgetOriginalPoster(ratingKey);
+  const upload = () => client.uploadArtwork(ratingKey, kind, img.buffer, img.contentType);
+  await (kind === "poster" ? replacePoster(client, ratingKey, upload) : upload());
   if (sectionId) await client.lockArtwork(sectionId, itemType, ratingKey, kind);
 }
 

@@ -1,9 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { SERVER_KINDS, type ConnectionStatus, type ServerKind } from "@metamagic/shared";
-import { ConfirmDialog } from "@/components/ui/dialog";
+import { ConfirmDialog, Dialog } from "@/components/ui/dialog";
 import { SERVER_NAMES, useSwitchServer } from "@/lib/use-server";
 import { cn } from "@/lib/utils";
 
@@ -15,6 +15,50 @@ const LOGOS: Record<ServerKind, string> = {
 
 /** Each in its own colors, whatever the theme. */
 const FILLS: Record<ServerKind, string> = { plex: "#e5a00d", jellyfin: "url(#jellyfin-colors)" };
+
+function ServerLogo({ kind, className }: { kind: ServerKind; className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden className={cn("shrink-0", className)}>
+      <linearGradient id="jellyfin-colors" x1="3" y1="9" x2="21" y2="19" gradientUnits="userSpaceOnUse">
+        <stop stopColor="#aa5cc3" />
+        <stop offset="1" stopColor="#00a4dc" />
+      </linearGradient>
+      <path d={LOGOS[kind]} fill={FILLS[kind]} />
+    </svg>
+  );
+}
+
+/** First time here: nothing works without a server, so ask which one to connect. */
+export function FirstServer() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const [later, setLater] = React.useState(false);
+  // Settings is where they connect it.
+  if (later || pathname === "/settings") return null;
+  return (
+    <Dialog open onClose={() => setLater(true)} title="Connect your media server">
+      <p className="text-sm text-muted-foreground">
+        MetaMagic needs a server to work on. Which one do you have? You can add the other one later.
+      </p>
+      <div className="mt-5 grid grid-cols-2 gap-3">
+        {SERVER_KINDS.map((kind) => (
+          <button
+            key={kind}
+            type="button"
+            onClick={() => router.push(`/settings?connect=${kind}`)}
+            className="flex flex-col items-center gap-3 rounded-2xl border border-border bg-card px-4 py-6 text-sm font-medium transition-colors hover:border-foreground/40 hover:bg-secondary"
+          >
+            <ServerLogo kind={kind} className="h-9 w-9" />
+            <span>
+              {SERVER_NAMES[kind]}
+              {kind === "jellyfin" && <span className="font-normal text-muted-foreground"> (beta)</span>}
+            </span>
+          </button>
+        ))}
+      </div>
+    </Dialog>
+  );
+}
 
 /** Which server you're working on. Picking one that isn't set up offers to do that, and stays put. */
 export function ServerSwitch({ connection }: { connection: ConnectionStatus }) {
@@ -56,20 +100,13 @@ export function ServerSwitch({ connection }: { connection: ConnectionStatus }) {
                 on ? "text-foreground" : "text-muted-foreground hover:text-foreground",
               )}
             >
-              <svg
-                viewBox="0 0 24 24"
-                aria-hidden
+              <ServerLogo
+                kind={kind}
                 className={cn(
-                  "h-4 w-4 shrink-0 transition-[transform,filter,opacity] duration-500 ease-[var(--spring)]",
+                  "h-4 w-4 transition-[transform,filter,opacity] duration-500 ease-[var(--spring)]",
                   !on && "scale-85 opacity-75 grayscale",
                 )}
-              >
-                <linearGradient id="jellyfin-colors" x1="3" y1="9" x2="21" y2="19" gradientUnits="userSpaceOnUse">
-                  <stop stopColor="#aa5cc3" />
-                  <stop offset="1" stopColor="#00a4dc" />
-                </linearGradient>
-                <path d={LOGOS[kind]} fill={FILLS[kind]} />
-              </svg>
+              />
               <span className="max-xl:hidden">{SERVER_NAMES[kind]}</span>
             </button>
           );

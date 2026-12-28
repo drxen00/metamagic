@@ -23,7 +23,7 @@ import { useServer, useSwitchServer } from "@/lib/use-server";
 import { cn } from "@/lib/utils";
 import { GoldDollar } from "./gold-dollar";
 import { useIsDesktop, useMobileNav } from "./mobile-nav";
-import { ServerSwitch } from "./server-switch";
+import { FirstServer, ServerSwitch } from "./server-switch";
 
 const NAV = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
@@ -106,6 +106,7 @@ export function AppBar() {
 
   return (
     <>
+      {connection?.servers.length === 0 && <FirstServer />}
       <header className="glass-bar sticky top-0 z-40 border-b border-border/60">
         <div className="mx-auto flex h-16 max-w-[1600px] items-center gap-3 px-4 md:px-8">
           <button
@@ -273,14 +274,31 @@ function PillNav({ nav: items, pathname }: { nav: typeof NAV; pathname: string }
 }
 
 // Neutral tones: the accent colors come from the server you're on. Ids are from when these were
-// accents, so a saved pick still works. Swatches are fixed hex, to look the same in every theme.
+// accents, so a saved pick still works.
 const THEMES = [
-  { id: "amber", label: "Gotham", hint: "Default", swatch: "#000000" },
-  { id: "blue", label: "Midnight", hint: "Dark", swatch: "#1c2433" },
-  { id: "green", label: "Graphite", hint: "Dark", swatch: "#3a3a3a" },
-  { id: "rose", label: "Espresso", hint: "Dark", swatch: "#3b2f28" },
-  { id: "light", label: "Daylight", hint: "Light", swatch: "#f3ede2" },
+  { id: "amber", label: "Gotham", hint: "Default" },
+  { id: "blue", label: "Midnight", hint: "Dark blue" },
+  { id: "green", label: "Graphite", hint: "Dark gray" },
+  { id: "rose", label: "Espresso", hint: "Dark brown" },
+  { id: "light", label: "Daylight", hint: "Light" },
 ] as const;
+
+/** A tiny page in a theme's own colors, whatever theme is on. */
+function ThemePreview({ id }: { id: string }) {
+  return (
+    // The dark themes only change what differs from the default, so that one goes underneath.
+    <span data-theme="amber" className="shrink-0">
+      <span
+        data-theme={id}
+        className="flex h-11 w-[72px] flex-col gap-1 rounded-lg border border-foreground/25 bg-background p-1.5"
+      >
+        <span className="h-1 w-5 rounded-full bg-foreground/80" />
+        {/* Lifted a little: this small, the dark tones all read as black. */}
+        <span className={cn("flex-1 rounded-[3px] bg-secondary", id !== "light" && "brightness-[1.7] saturate-[1.8]")} />
+      </span>
+    </span>
+  );
+}
 
 const THEME_KEY = "metamagic-theme";
 const KNOWN = new Set<string>(THEMES.map((t) => t.id));
@@ -338,20 +356,16 @@ function ThemeMenu({ className }: { className: string }) {
                 key={t.id}
                 onClick={() => applyTheme(t.id)}
                 className={cn(
-                  "flex h-9 w-full items-center gap-2.5 rounded-xl px-2.5 text-sm transition-colors hover:bg-secondary",
+                  "flex w-full items-center gap-3 rounded-xl p-1.5 pr-3 text-sm transition-colors hover:bg-secondary",
                   theme === t.id && "bg-secondary",
                 )}
               >
-                <span
-                  className="h-3.5 w-3.5 shrink-0 rounded-full ring-1 ring-inset ring-foreground/30"
-                  style={{ backgroundColor: t.swatch }}
-                />
-                <span className="flex-1 text-left">{t.label}</span>
-                {theme === t.id ? (
-                  <Check className="h-4 w-4 text-muted-foreground" />
-                ) : (
-                  <span className="font-mono text-xs text-muted-foreground">{t.hint}</span>
-                )}
+                <ThemePreview id={t.id} />
+                <span className="flex-1 text-left">
+                  <span className="block">{t.label}</span>
+                  <span className="block text-xs text-muted-foreground">{t.hint}</span>
+                </span>
+                {theme === t.id && <Check className="h-4 w-4 text-muted-foreground" />}
               </button>
             ))}
           </div>

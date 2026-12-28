@@ -17,6 +17,7 @@ import {
   updateOverlayPreset,
 } from "./db.js";
 import {
+  addMissingScores,
   applyOverlays,
   autoOverlays,
   badgeLayout,
@@ -71,6 +72,7 @@ export function registerOverlayRoutes(app: FastifyInstance): void {
 
       const client = requirePlex();
       const item = await client.item(ratingKey);
+      await addMissingScores(client, input, [item]).catch(() => undefined); // the preview then shows a sample
       const { buffer } = await loadOriginalPoster(client, item, false);
       const composed = await compositePoster(buffer, { id: 0, ...input }, item, true);
 
@@ -92,6 +94,7 @@ export function registerOverlayRoutes(app: FastifyInstance): void {
       if (!ratingKey) return reply.status(400).send({ error: "ratingKey is required" }) as never;
       const client = requirePlex();
       const item = await client.item(ratingKey);
+      await addMissingScores(client, input, [item]).catch(() => undefined);
       return { boxes: await badgeLayout({ id: 0, ...input }, item, true) };
     },
   );

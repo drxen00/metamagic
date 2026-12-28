@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { flushSync } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -17,6 +18,7 @@ import {
 } from "lucide-react";
 import {
   RATING_SOURCES,
+  type IntegrationsStatus,
   type Badge as BadgeSpec,
   type BadgeBox,
   type BadgePosition,
@@ -394,6 +396,15 @@ export default function OverlaysPage() {
     if (!sectionId && sections?.length) setSectionId(sections[0].id);
   }, [sections, sectionId]);
 
+  const { data: integrations } = useQuery({
+    queryKey: ["integrations"],
+    queryFn: () => api<IntegrationsStatus>("/api/settings/integrations"),
+  });
+  const needsMdblist =
+    serverKind === "jellyfin" &&
+    integrations?.mdblistConfigured === false &&
+    badges.some((b) => b.type === "rating" && (b.value === "imdb" || b.value === "rt-audience"));
+
   const { data: sample, error: noSample } = useQuery({
     queryKey: ["overlay-sample", sectionId],
     queryFn: () => api<MediaItem>(`/api/overlays/sample?sectionId=${sectionId}`),
@@ -606,7 +617,8 @@ export default function OverlaysPage() {
               <CardTitle>Badges</CardTitle>
               <CardDescription>
                 Badges are drawn onto the poster. MetaMagic keeps each original first, so you can
-                always put it back, and applying again never stacks badges on badges.
+                always put it back. Pick another poster in MetaMagic later, and its badges go on that
+                one too.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -700,13 +712,7 @@ export default function OverlaysPage() {
                             onChange={(e) => updateBadge(i, { value: e.target.value || undefined })}
                           >
                             {[{ id: "", label: `The score ${serverName} shows` }, ...RATING_SOURCES]
-                              .filter(
-                                (s) =>
-                                  s.id === (badge.value ?? "") ||
-                                  (freeScores(badges).includes(s.id) &&
-                                    // Jellyfin has no IMDb or audience score of its own.
-                                    (serverKind === "plex" || !["imdb", "rt-audience"].includes(s.id))),
-                              )
+                              .filter((s) => s.id === (badge.value ?? "") || freeScores(badges).includes(s.id))
                               .map((s) => (
                                 <option key={s.id} value={s.id}>
                                   {s.label}
@@ -836,6 +842,15 @@ export default function OverlaysPage() {
                 </p>
               )}
 
+              {needsMdblist && (
+                <p className="text-sm text-muted-foreground">
+                  Jellyfin doesn’t have IMDb or Rotten Tomatoes audience scores. Add a free MDBList key in{" "}
+                  <Link href="/settings" className="text-primary underline-offset-2 hover:underline">
+                    Settings
+                  </Link>{" "}
+                  and MetaMagic gets them there. Until then, that badge is left out.
+                </p>
+              )}
               <div className="flex flex-wrap gap-1.5">
                 {BADGE_TYPES.filter((t) => canAdd(t.id, badges)).map((t) => (
                   <Button
@@ -1109,7 +1124,8 @@ export default function OverlaysPage() {
           <span>
             <span className="block text-foreground">Keep {sectionName} up to date</span>
             New titles get these badges within minutes of arriving, and a poster is redrawn when its
-            badges change, like a better file or the end of NEW.
+            badges change, like a better file or the end of NEW. Without this, badges only go back on
+            posters you change in MetaMagic, not on ones you change in {serverName}.
           </span>
         </Check>
       </ConfirmDialog>

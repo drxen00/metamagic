@@ -3,14 +3,16 @@
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, CheckCircle2, ChevronDown, MessageSquare } from "lucide-react";
-import type { DiscordEvents, DiscordSettings } from "@metamagic/shared";
+import { SERVER_KINDS, type DiscordEvents, type DiscordSettings } from "@metamagic/shared";
 import { api } from "@/lib/api";
+import { SERVER_NAMES, useServer } from "@/lib/use-server";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ErrorNote } from "@/components/ui/error-note";
 import { Input, Label } from "@/components/ui/input";
+import { Pill } from "@/components/ui/pill";
 
 const EVENT_ROWS: { key: keyof DiscordEvents; label: string; hint: string }[] = [
   { key: "rules", label: "List changes", hint: "A list you follow that changed its collection, or needs your approval" },
@@ -53,6 +55,7 @@ export function DiscordCard() {
 
   const configured = data?.configured ?? false;
   const events = data?.events;
+  const both = (useServer().connection?.servers.length ?? 0) > 1;
 
   return (
     <Card id="discord" className="scroll-mt-24">
@@ -90,6 +93,25 @@ export function DiscordCard() {
             <p className="text-xs text-muted-foreground">Save a webhook first to pick notifications</p>
           )}
         </div>
+        {both && (
+          <div className="space-y-1.5">
+            <p className="text-sm font-medium leading-none">From</p>
+            <div className="flex gap-2" role="group" aria-label="Servers to notify about">
+              {SERVER_KINDS.map((kind) => (
+                <Pill
+                  key={kind}
+                  on={data?.servers[kind] ?? false}
+                  disabled={!configured || save.isPending}
+                  onClick={() => save.mutate({ servers: { [kind]: !data?.servers[kind] } })}
+                >
+                  {data?.servers[kind] && <Check className="h-3.5 w-3.5" />}
+                  {SERVER_NAMES[kind]}
+                </Pill>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">Every message says which server it’s about</p>
+          </div>
+        )}
 
         <ErrorNote error={save.error ?? test.error ?? error} />
         {test.isSuccess && (

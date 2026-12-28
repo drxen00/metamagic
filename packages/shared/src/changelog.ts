@@ -14,10 +14,17 @@ export interface ChangelogEntry {
 export const CHANGELOG: ChangelogEntry[] = [
   {
     version: "1.1.1",
-    title: "Artwork, made of artwork",
+    title: "Badges that stay",
     date: "2026-12-27",
     added: [
       "On the dashboard, the word Artwork is filled with your newest posters, each fading into the next. It changes as titles arrive, and when you switch servers.",
+      "On Jellyfin, badges can show the IMDb and Rotten Tomatoes audience scores. Jellyfin doesn't have those itself, so they come from MDBList, with a free key you add in Settings.",
+      "Discord messages say whether they're about Plex or Jellyfin. With both connected, you can choose in Settings which of the two to hear from.",
+      "A fresh install asks which server you have, Plex or Jellyfin, and opens that one's dashboard once it's connected.",
+      "The theme menu shows a small preview of each theme, so the dark ones are easy to tell apart.",
+    ],
+    fixed: [
+      "Pick a new poster for a title that has badges, and they now go on it right away. It no longer matters which you do first, on Plex or Jellyfin.",
     ],
   },
   {

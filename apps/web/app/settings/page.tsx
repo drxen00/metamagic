@@ -107,9 +107,10 @@ function SettingsPageInner() {
         method: "PUT",
         body: JSON.stringify({ kind, url, token }),
       }),
-    // Go on with the server that was just connected.
+    // Go on with the server that was just connected. The first one is what everything was waiting for.
     onSuccess: (status) => {
       switchServer(kind, status);
+      if (!servers.length) router.push("/");
     },
   });
 
@@ -392,8 +393,9 @@ function IntegrationsCard() {
             onChange={(e) => setMdblistKey(e.target.value)}
           />
           <p className="text-xs text-muted-foreground">
-            Optional. Lets you search MDBList and follow the lists in your account, including the
-            ones you added there from IMDb, Trakt or Letterboxd. Find it at the bottom of{" "}
+            Optional, and free. Lets you search MDBList and follow the lists in your account,
+            including the ones you added there from IMDb, Trakt or Letterboxd. On Jellyfin it also
+            brings IMDb and Rotten Tomatoes audience scores to your badges. Find it at the bottom of{" "}
             <a
               href="https://mdblist.com/preferences/"
               target="_blank"

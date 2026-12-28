@@ -838,6 +838,8 @@ export interface DiscordEvents {
 export interface DiscordSettings {
   configured: boolean;
   events: DiscordEvents;
+  /** Which servers' news to send. */
+  servers: Record<ServerKind, boolean>;
 }
 
 export const discordEventsSchema = z.object({
@@ -852,6 +854,7 @@ export const discordEventsSchema = z.object({
 
 export const discordSettingsInputSchema = z.object({
   webhookUrl: optionalHttpUrl,
+  servers: z.object({ plex: z.boolean(), jellyfin: z.boolean() }).partial().optional(),
   events: discordEventsSchema.partial().optional(),
 });
 export type DiscordSettingsInput = z.infer<typeof discordSettingsInputSchema>;

@@ -249,6 +249,7 @@ ensureColumn("mediux_watches", "episodes_yaml", "episodes_yaml TEXT");
 ensureColumn("mediux_watches", "episodes_set_url", "episodes_set_url TEXT");
 ensureColumn("overlay_presets", "style", "style TEXT NOT NULL DEFAULT 'classic'");
 ensureColumn("overlay_presets", "bar", "bar TEXT NOT NULL DEFAULT 'bottom'");
+ensureColumn("overlay_state", "preset_id", "preset_id INTEGER");
 // MediUX moved to mediux.io with the same ids; its old links no longer resolve.
 db.exec(`
   UPDATE mediux_watches SET
@@ -814,26 +815,54 @@ export function listOriginalArtwork(): OriginalArtworkRow[] {
 
 export interface OverlayState {
   hash: string;
+  /** Missing when the poster was replaced and its badges still have to go on the new one. */
   thumb?: string;
   poster?: string;
+  /** Missing on titles drawn before 1.1.1. */
+  presetId?: number;
 }
 
 export function getOverlayState(ratingKey: string): OverlayState | undefined {
   const row = db
-    .prepare("SELECT hash, thumb, poster FROM overlay_state WHERE rating_key = ?")
-    .get(ratingKey) as { hash: string; thumb: string | null; poster: string | null } | undefined;
-  return row && { hash: row.hash, thumb: row.thumb ?? undefined, poster: row.poster ?? undefined };
+    .prepare("SELECT hash, thumb, poster, preset_id FROM overlay_state WHERE rating_key = ?")
+    .get(ratingKey) as
+    | { hash: string; thumb: string | null; poster: string | null; preset_id: number | null }
+    | undefined;
+  return (
+    row && {
+      hash: row.hash,
+      thumb: row.thumb ?? undefined,
+      poster: row.poster ?? undefined,
+      presetId: row.preset_id ?? undefined,
+    }
+  );
 }
 
 export function saveOverlayState(ratingKey: string, state: OverlayState): void {
   db.prepare(
-    "INSERT OR REPLACE INTO overlay_state (rating_key, hash, thumb, poster) VALUES (?, ?, ?, ?)",
-  ).run(ratingKey, state.hash, state.thumb ?? null, state.poster ?? null);
+    "INSERT OR REPLACE INTO overlay_state (rating_key, hash, thumb, poster, preset_id) VALUES (?, ?, ?, ?, ?)",
+  ).run(ratingKey, state.hash, state.thumb ?? null, state.poster ?? null, state.presetId ?? null);
 }
 
 /** Returns whether there was anything to forget. */
 export function deleteOverlayState(ratingKey: string): boolean {
   return db.prepare("DELETE FROM overlay_state WHERE rating_key = ?").run(ratingKey).changes > 0;
+}
+
+/** Titles on the current server whose new poster still misses its badges. */
+export function listMissingBadges(): string[] {
+  const rows = db
+    .prepare(`SELECT rating_key FROM overlay_state WHERE thumb IS NULL AND ${FROM_THIS_SERVER}`)
+    .all(isJellyfin()) as { rating_key: string }[];
+  return rows.map((r) => r.rating_key);
+}
+
+/** After a restore: titles without a saved original have nothing on them, and shouldn't get badges again. */
+export function forgetPlainPosters(): void {
+  db.prepare(
+    `DELETE FROM overlay_state WHERE ${FROM_THIS_SERVER}
+     AND rating_key NOT IN (SELECT rating_key FROM original_artwork)`,
+  ).run(isJellyfin());
 }
 
 export function countCuratedPosters(): number {

@@ -64,7 +64,7 @@ You can also build your own:
 - **By hand.** Pick the titles yourself.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/collections.webp" alt="Collections page with the scanner and a grid of collection posters" width="900" />
+  <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/collections.webp" alt="Collections page with the scanner and a grid of posters made by the poster generator" width="900" />
 </p>
 
 ### Automations
@@ -84,7 +84,9 @@ Each one is a tile with a switch, sorted into groups you can search. Click it fo
 
 ### Overlays
 
-Add badges for resolution, HDR, audio, IMDb, Rotten Tomatoes and TMDb scores, age rating, runtime, edition, network, streaming service, new arrivals or your own text. There are five styles: **Onyx & gold**, **Glass**, **Marquee**, **Gauge** and **Classic**. Drag badges into place on a live preview, or line them up in one bar on any side of the poster, then apply the design to a whole library and let MetaMagic keep it up to date as titles arrive or change. Every original poster is saved first, so you can restore them all.
+Add badges for resolution, HDR, audio, IMDb, Rotten Tomatoes and TMDb scores, age rating, runtime, edition, network, streaming service, new arrivals or your own text. There are five styles: **Onyx & gold**, **Glass**, **Marquee**, **Gauge** and **Classic**. Drag badges into place on a live preview, or line them up in one bar on any side of the poster, then apply the design to a whole library and let MetaMagic keep it up to date as titles arrive or change. Change a poster in MetaMagic later, and its badges go on the new one right away. Every original poster is saved first, so you can restore them all.
+
+Jellyfin doesn't have IMDb or Rotten Tomatoes audience scores itself. Add a free [MDBList](https://mdblist.com) key, and MetaMagic gets them there.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/overlays.webp" alt="Overlay editor with five badge styles and a live preview of resolution, Dolby Vision and IMDb badges on a Dune poster" width="900" />
@@ -95,14 +97,14 @@ Add badges for resolution, HDR, audio, IMDb, Rotten Tomatoes and TMDb scores, ag
 Search, sort and filter large libraries as a poster grid. Open a title to edit its details, labels, genres and artwork, or select several and add them to a collection together. Pick a look in the theme menu: Gotham, Midnight, Graphite and Espresso are dark, Daylight is light.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/library.webp" alt="Library page showing a grid of movie posters with search and filters" width="900" />
+  <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/library.webp" alt="Library page showing a grid of collections and movies with badges, search and filters" width="900" />
 </p>
 
 ### Activity, requests and notifications
 
 - **Activity** lists what MetaMagic changed, when, and what triggered it.
 - **Radarr and Sonarr** can fetch missing collection movies and show seasons. You confirm each request, or opt in to automatic requests for new franchise films.
-- **Discord** notifications, with a switch for each kind of event.
+- **Discord** notifications, with a switch for each kind of event. Each message says whether it's about Plex or Jellyfin, and you can choose to hear from one or both.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/activity.webp" alt="Activity page listing recent artwork changes" width="900" />
@@ -167,11 +169,11 @@ Everything else (internal API port, config dir) is preset inside the image and d
 ## First-run setup
 
 1. **Create your admin account.** The first time you open the UI it asks you to set a username and password. This is the only account; there's no public sign-up.
-2. **Connect your media server.** Go to **Settings → Media server**, pick Plex or Jellyfin, **Test**, then **Save**. To use both, do the same for the other one.
+2. **Connect your media server.** MetaMagic asks which one you have, Plex or Jellyfin. Fill in its address and key, then choose **Save & connect**. To use both, add the other one later under **Settings → Media server**.
    - **Plex:** your server URL (e.g. `http://192.168.1.10:32400`) and an [X-Plex-Token](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/).
    - **Jellyfin (beta):** your server URL (e.g. `http://192.168.1.10:8096`) and an API key, made in Jellyfin under **Dashboard → API Keys**.
 3. **Add a TMDb API key** (**Settings → Integrations**). It powers artwork, collection matching (including Mediux sets for collections) and the library scan. A free key from [themoviedb.org](https://www.themoviedb.org/settings/api) is all you need.
-4. *(Optional)* **Add an MDBList key** (**Settings → Integrations**) to search lists, and to use the IMDb, Trakt or Letterboxd lists you added to your MDBList account. It's free, and links to public MDBList lists work without it.
+4. *(Optional)* **Add an MDBList key** (**Settings → Integrations**) to search lists, to use the IMDb, Trakt or Letterboxd lists you added to your MDBList account, and for IMDb and Rotten Tomatoes audience scores on Jellyfin badges. It's free, and links to public MDBList lists work without it.
 5. *(Optional)* **Radarr / Sonarr** (**Settings → Integrations**) to request missing movies and seasons.
 6. *(Optional)* **Discord** (**Settings → Discord**) for notifications. Paste a webhook and pick the events you want.
 

@@ -98,7 +98,7 @@ import {
   searchPeople,
 } from "./tmdb.js";
 import { startJob, getJob } from "./jobs.js";
-import { getDiscordEvents, notifyMediuxSweep, sendTestNotification, type MediuxSweepChange } from "./notify.js";
+import { getDiscordEvents, getDiscordServers, notifyMediuxSweep, sendTestNotification, type MediuxSweepChange } from "./notify.js";
 import { count } from "./count.js";
 import { automationsPaused } from "./scheduler.js";
 
@@ -300,6 +300,7 @@ export function registerRuleRoutes(app: FastifyInstance): void {
   const discordState = (): DiscordSettings => ({
     configured: !!getAppSetting("discord_webhook_url"),
     events: getDiscordEvents(),
+    servers: getDiscordServers(),
   });
 
   app.get("/api/settings/discord", async (): Promise<DiscordSettings> => discordState());
@@ -312,6 +313,9 @@ export function registerRuleRoutes(app: FastifyInstance): void {
     if (input.events) {
       const merged: DiscordEvents = { ...getDiscordEvents(), ...input.events };
       setAppSetting("discord_events", JSON.stringify(merged));
+    }
+    if (input.servers) {
+      setAppSetting("discord_servers", JSON.stringify({ ...getDiscordServers(), ...input.servers }));
     }
     return discordState();
   });

@@ -6,6 +6,7 @@ import { Check, Plus, Wrench } from "lucide-react";
 import { CHANGELOG, CURRENT_VERSION, type ChangelogEntry } from "@metamagic/shared/changelog";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { useServer } from "@/lib/use-server";
 
 const STORAGE_KEY = "metamagic-seen-version";
 
@@ -17,9 +18,11 @@ const STORAGE_KEY = "metamagic-seen-version";
 export function WhatsNew() {
   const pathname = usePathname();
   const [entries, setEntries] = React.useState<ChangelogEntry[] | null>(null);
+  const { connection } = useServer({ enabled: pathname !== "/login" });
+  const servers = connection?.servers.length;
 
   React.useEffect(() => {
-    if (pathname === "/login") return;
+    if (pathname === "/login" || servers === undefined) return;
     let seen: string | null = null;
     try {
       seen = localStorage.getItem(STORAGE_KEY);
@@ -27,11 +30,15 @@ export function WhatsNew() {
       return; // storage blocked — skip silently
     }
     if (seen === CURRENT_VERSION) return;
+    if (!seen && servers === 0) {
+      dismiss(); // just installed: nothing is new
+      return;
+    }
 
     const idx = CHANGELOG.findIndex((c) => c.version === seen);
     // Unknown/first-run → just the latest; otherwise everything newer than seen.
     setEntries(idx === -1 ? [CHANGELOG[0]] : CHANGELOG.slice(0, idx));
-  }, [pathname]);
+  }, [pathname, servers]);
 
   const dismiss = () => {
     try {
