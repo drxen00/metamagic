@@ -35,7 +35,7 @@ It's free, open source and self-hosted, and runs as a single Docker container.
 Connect one or both, and switch between them at the top of the page. Each server has its own automations, so what you switch on or pause for one never touches the other. The colors tell you where you are: black and gold for Plex, purple and blue for Jellyfin.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/jellyfin.webp" alt="The same dashboard switched to Jellyfin, in purple and blue" width="900" />
+  <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/switch.gif" alt="Switching MetaMagic from Plex to Jellyfin and back: the colors change from black and gold to purple and blue, and the dashboard shows the other library" width="900" />
 </p>
 
 ### Artwork from Mediux
