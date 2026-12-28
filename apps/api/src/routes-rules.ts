@@ -244,7 +244,7 @@ export function registerRuleRoutes(app: FastifyInstance): void {
     const norm = (s: string) =>
       s.toLowerCase().replace(/\s+collection\s*$/, "").replace(/[^a-z0-9]+/g, " ").trim();
     let shared: Set<string> | undefined;
-    for (const it of await client.items(ratingKeys).catch(() => [])) {
+    for (const it of await client.items(ratingKeys).then((i) => client.withCollections(i)).catch(() => [])) {
       const tags = new Set((it.collections ?? []).map((c) => norm(c.tag)));
       shared = shared ? new Set([...shared].filter((t) => tags.has(t))) : tags;
       if (shared.size === 0) break;
@@ -342,7 +342,7 @@ export function registerRuleRoutes(app: FastifyInstance): void {
 
   app.get("/api/mediux/sync", async (): Promise<MediuxSyncState> => syncState());
 
-  // Collections that exist in Plex but aren't tracked by auto-sync yet (no MediUX
+  // Collections on the server that aren't tracked by auto-sync yet (no MediUX
   // set applied) — surfaced so the user can apply a set and start syncing them.
   app.get("/api/mediux/untracked", async (): Promise<UntrackedCollection[]> => {
     const client = requirePlex();

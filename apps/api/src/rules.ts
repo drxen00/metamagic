@@ -85,7 +85,7 @@ async function ruleCollection(
   if (!match) return undefined;
   if (match.smart) {
     throw new PlexError(
-      `“${match.title}” is a smart collection, which Plex fills by itself. Use another name.`,
+      `“${match.title}” is a smart collection, which fills itself. Use another name.`,
       400,
     );
   }
@@ -106,15 +106,18 @@ export async function evaluateRule(
   { dryRun, report, index }: EvaluateOptions,
 ): Promise<RuleEvaluation & RuleDiff> {
   const log = (line: string) => report?.log(line);
-  const section = (await client.sections()).find((s) => s.id === rule.sectionId);
-  if (!section) throw new PlexError("The rule's library is no longer in Plex. Pick another one.", 404);
+  // A tracked Jellyfin collection has no library of its own: it looks in all of them.
+  const section = rule.sectionId
+    ? (await client.sections()).find((s) => s.id === rule.sectionId)
+    : ({ title: "your libraries", type: "movie" } as const);
+  if (!section) throw new PlexError("The rule's library is no longer there. Pick another one.", 404);
 
   report?.setCurrent(`Reading the ${describeSource(rule.source)}…`);
   const sourceTitles = await resolveSource(rule.source, section.type);
   log(`• ${describeSource(rule.source)} has ${count(sourceTitles.length, section.type)}`);
 
   report?.setCurrent(`Scanning ${section.title}…`);
-  const library = index ?? (await indexByIds(client, rule.sectionId));
+  const library = index ?? (await indexByIds(client, rule.sectionId || undefined));
 
   // Which of the source's titles do we actually own?
   const owned = new Map<string, RuleChange>();
@@ -147,10 +150,15 @@ export async function evaluateRule(
   const toAdd = rule.addMatching
     ? [...owned.values()].filter((o) => !existingKeys.has(o.ratingKey))
     : [];
+  // A Jellyfin collection can also hold titles from libraries this rule doesn't look at.
+  const here =
+    client.kind === "jellyfin" && rule.sectionId
+      ? new Set([...library.values()].flatMap((i) => (i.sectionId === rule.sectionId ? i.ratingKey : [])))
+      : undefined;
   // A source that comes back empty is far likelier broken than truly empty.
   const toRemove =
     rule.removeStrays && sourceTitles.length > 0
-      ? existing.filter((e) => !owned.has(e.ratingKey))
+      ? existing.filter((e) => !owned.has(e.ratingKey) && (!here || here.has(e.ratingKey)))
       : [];
   const order = rule.keepOrder ? [...owned.keys()] : undefined;
 

@@ -348,7 +348,10 @@ export async function indexByIds(client: MediaServer, sectionId?: string): Promi
   return index;
 }
 
-/** A library's own copy of a title. A collection can only hold its library's items. */
+/**
+ * A library's own copy of a title: a Plex collection can only hold its library's
+ * items. Without a library, any copy: a Jellyfin collection can hold them all.
+ */
 export function copyIn(
   index: LibraryIndex,
   sectionId: string | undefined,
@@ -356,8 +359,9 @@ export function copyIn(
   tmdbId: string,
   tvdbId?: string,
 ): IndexedItem | undefined {
-  const byTmdb = index.get(`${sectionId}/tmdb:${type}-${tmdbId}`);
-  return byTmdb ?? (tvdbId ? index.get(`${sectionId}/tvdb:${tvdbId}`) : undefined);
+  const library = sectionId ? `${sectionId}/` : "";
+  const byTmdb = index.get(`${library}tmdb:${type}-${tmdbId}`);
+  return byTmdb ?? (tvdbId ? index.get(`${library}tvdb:${tvdbId}`) : undefined);
 }
 
 let indexCache: { client: MediaServer; at: number; index: LibraryIndex } | null = null;

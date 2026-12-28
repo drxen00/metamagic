@@ -1,20 +1,25 @@
+import { createHash } from "node:crypto";
 import type {
   CollectionDisplay,
   EditItemInput,
   FilterOption,
   LibraryQuery,
   LibrarySection,
+  LibraryType,
   MediaItem,
   PagedResult,
   PlexCollection,
   PlexServerInfo,
   ServerKind,
+  SmartSort,
   SmartTag,
 } from "@metamagic/shared";
 import { CURRENT_VERSION } from "@metamagic/shared/changelog";
+import { deleteMove, deleteSmartQuery, listMoves, listSmartQueries, saveMove, saveSmartQuery } from "./db.js";
 import { mapLimit } from "./map-limit.js";
 import type { Artwork, MediaServer } from "./media-server.js";
 import { fitArtwork, PlexError } from "./plex.js";
+import { parseSmartQuery } from "./smart-query.js";
 
 interface MediaStream {
   Type?: string;
@@ -56,6 +61,10 @@ interface JellyfinItem {
   BackdropImageTags?: string[];
   UserData?: { Played?: boolean; PlayCount?: number };
   LockedFields?: string[];
+  Path?: string;
+  /** Collections: what their titles are sorted by. */
+  DisplayOrder?: string;
+  ProductionLocations?: string[];
   People?: unknown;
   MediaSources?: { Size?: number; DefaultAudioStreamIndex?: number; MediaStreams?: MediaStream[] }[];
 }
@@ -79,6 +88,8 @@ type Params = Record<string, string | number | boolean | undefined>;
 const FIELDS =
   "ChildCount,DateCreated,Genres,MediaSources,Overview,ProviderIds,RecursiveItemCount,SortName,Studios,Tags";
 const PAGE = 500;
+/** Ids that fit in an address. */
+const KEYS_PER_REQUEST = 100;
 const DAY_MS = 86_400_000;
 
 const TYPES: Record<string, string> = {
@@ -96,6 +107,17 @@ const SORTS: Record<string, string> = {
   audienceRating: "CommunityRating,SortName",
 };
 
+/** A collection's DisplayOrder. "Default" is the order its titles were added in. */
+const DISPLAY_ORDERS = { release: "PremiereDate", alpha: "SortName", custom: "Default" } as const;
+const SMART_SORTS: Record<SmartSort, [by: string, order: "Ascending" | "Descending"]> = {
+  title: ["SortName", "Ascending"],
+  added: ["DateCreated", "Descending"],
+  released: ["PremiereDate,SortName", "Descending"],
+  rating: ["CommunityRating,SortName", "Descending"],
+  random: ["SortName", "Ascending"],
+};
+const RESOLUTIONS = { "4k": "4K", "1080": "1080p", "720": "720p", "576": "576p", "480": "480p", sd: "SD" };
+
 const JELLYFIN_ID = /^[0-9a-f]{32}$/i;
 /**
  * Ids go into addresses. One saved while connected to Plex isn't "gone" (a 404),
@@ -106,13 +128,19 @@ function checked(id: string): string {
   return id;
 }
 
-function notYet(): never {
-  throw new PlexError("MetaMagic can't change collections on Jellyfin yet.", 400);
-}
+const chunksOf = (keys: string[]): string[][] =>
+  Array.from({ length: Math.ceil(keys.length / KEYS_PER_REQUEST) }, (_, i) =>
+    keys.slice(i * KEYS_PER_REQUEST, (i + 1) * KEYS_PER_REQUEST),
+  );
+
+/** The folder Jellyfin makes for a collection. Two with one folder would be the same collection. */
+const folderOf = (title: string) =>
+  `${title.replace(/["<>|:*?\\/\x00-\x1f]/g, " ").trim().toLowerCase()} [boxset]`;
+const slashes = (path = "") => path.replace(/[\\/]+/g, "/").replace(/\/$/, "").toLowerCase();
 
 /**
- * Jellyfin as a MediaServer. It never sends a DELETE: Jellyfin's removes the
- * files from disk too.
+ * Jellyfin as a MediaServer. Deleting an item there removes its files from disk
+ * too, so only deleteCollection does that, after making sure of what it is.
  */
 export class JellyfinClient implements MediaServer {
   readonly kind: ServerKind = "jellyfin";
@@ -126,7 +154,7 @@ export class JellyfinClient implements MediaServer {
   private async request<T>(
     pathname: string,
     params: Params = {},
-    init: { body: string; contentType: string } | { method: "POST" } | undefined = undefined,
+    init: { body: string; contentType: string } | { method: "POST" | "DELETE" } | undefined = undefined,
   ): Promise<T> {
     const url = new URL(this.baseUrl + pathname);
     for (const [k, v] of Object.entries(params)) {
@@ -135,7 +163,7 @@ export class JellyfinClient implements MediaServer {
     let res: Response;
     try {
       res = await fetch(url, {
-        method: init ? "POST" : "GET",
+        method: init ? ("method" in init ? init.method : "POST") : "GET",
         headers: {
           Accept: "application/json",
           Authorization: `MediaBrowser Client="MetaMagic", Device="MetaMagic", DeviceId="metamagic-server", Version="${CURRENT_VERSION}", Token="${encodeURIComponent(this.apiKey)}"`,
@@ -186,6 +214,12 @@ export class JellyfinClient implements MediaServer {
       ...params,
     });
     return { items: data.Items ?? [], total: data.TotalRecordCount ?? 0 };
+  }
+
+  /** Everything goes back, not just the change: Jellyfin empties the fields it isn't sent. */
+  private async save({ People: _people, ...dto }: JellyfinItem): Promise<void> {
+    // Except the cast, which it leaves alone when missing and would strip of its ids.
+    await this.request(`/Items/${dto.Id}`, {}, { body: JSON.stringify(dto), contentType: "application/json" });
   }
 
   private async dto(id: string): Promise<JellyfinItem> {
@@ -283,25 +317,53 @@ export class JellyfinClient implements MediaServer {
     }
   }
 
-  async allItems(sectionId: string): Promise<MediaItem[]> {
-    const page = (offset: number) => this.sectionItems(sectionId, { offset, limit: PAGE });
+  /** Every item a query finds, page by page. */
+  private async all(params: Params): Promise<JellyfinItem[]> {
+    const page = (startIndex: number) => this.list({ sortBy: "SortName", ...params, startIndex, limit: PAGE });
     const first = await page(0);
     const offsets: number[] = [];
-    for (let o = PAGE; o < first.totalSize; o += PAGE) offsets.push(o);
+    for (let o = PAGE; o < first.total; o += PAGE) offsets.push(o);
     const rest = await mapLimit(offsets, 4, page);
     return [first, ...rest].flatMap((p) => p.items);
   }
 
+  async allItems(sectionId: string): Promise<MediaItem[]> {
+    return (await this.all(await this.inSection(sectionId))).map((i) => toMediaItem(i, sectionId));
+  }
+
   async filterChoices(section: LibrarySection, field: SmartTag): Promise<FilterOption[]> {
-    if (field !== "genre") return notYet();
-    const data = await this.request<JellyfinPage>("/Genres", {
+    const inLibrary = {
       parentId: checked(section.id),
       // Otherwise a show's episodes bring theirs along, which match no show.
       includeItemTypes: section.type === "movie" ? "Movie" : "Series",
       userId: await this.userId(),
-      sortBy: "SortName",
-    });
-    return (data.Items ?? []).map((g) => ({ id: g.Id, title: g.Name ?? "" }));
+    };
+    // A filter's choices are joined with commas, so none can have one.
+    const named = (names: string[]) =>
+      names.filter((n) => n && !n.includes(",")).map((n) => ({ id: n, title: n }));
+    switch (field) {
+      case "resolution":
+        return Object.entries(RESOLUTIONS).map(([id, title]) => ({ id, title }));
+      case "contentRating": {
+        const found = await this.request<{ OfficialRatings?: string[] }>("/Items/Filters", inLibrary);
+        return named(found.OfficialRatings ?? []);
+      }
+      case "country": {
+        const items = await this.all({ ...(await this.inSection(section.id)), fields: "ProductionLocations" });
+        return named([...new Set(items.flatMap((i) => i.ProductionLocations ?? []))].sort());
+      }
+      default: {
+        const { includeItemTypes: _type, ...people } = inLibrary;
+        const data = await (field === "genre"
+          ? this.request<JellyfinPage>("/Genres", { ...inLibrary, sortBy: "SortName" })
+          : this.request<JellyfinPage>("/Persons", {
+              ...people,
+              personTypes: field === "actor" ? "Actor" : "Director",
+              enableImages: false,
+            }));
+        return (data.Items ?? []).map((g) => ({ id: g.Id, title: g.Name ?? "" }));
+      }
+    }
   }
 
   async item(ratingKey: string): Promise<MediaItem> {
@@ -310,9 +372,7 @@ export class JellyfinClient implements MediaServer {
 
   async items(ratingKeys: string[]): Promise<MediaItem[]> {
     const known = ratingKeys.filter((k) => JELLYFIN_ID.test(k));
-    const chunks: string[][] = [];
-    for (let i = 0; i < known.length; i += 100) chunks.push(known.slice(i, i + 100));
-    const pages = await mapLimit(chunks, 4, (keys) => this.list({ ids: keys.join(",") }));
+    const pages = await mapLimit(chunksOf(known), 4, (keys) => this.list({ ids: keys.join(",") }));
     return pages.flatMap((p) => p.items.map((i) => toMediaItem(i)));
   }
 
@@ -330,17 +390,20 @@ export class JellyfinClient implements MediaServer {
     return (data.Items ?? []).map((i) => toMediaItem(i));
   }
 
-  // ---------- Collections: read only for now ----------
+  // ---------- Collections ----------
 
   /** Jellyfin's collections belong to the whole server, not to a library. */
   async collections(_sectionId?: string): Promise<PlexCollection[]> {
+    await this.finishMoves();
     const { items } = await this.list({ includeItemTypes: "BoxSet", sortBy: "SortName" });
+    const smart = listSmartQueries();
     return items.map((c) => ({
       ratingKey: c.Id,
       title: c.Name ?? "",
       summary: c.Overview,
       thumb: imagePath(c, "Primary"),
       childCount: c.ChildCount ?? 0,
+      ...(smart.has(c.Id) && { smart: true, sectionId: smart.get(c.Id)!.sectionId }),
     }));
   }
 
@@ -349,23 +412,296 @@ export class JellyfinClient implements MediaServer {
     return items.map((i) => toMediaItem(i));
   }
 
-  filteredItems = async (): Promise<{ total: number; items: MediaItem[] }> => notYet();
-  createSmartCollection = async (): Promise<PlexCollection> => notYet();
-  setSmartQuery = async (): Promise<void> => notYet();
-  smartQueryOf = async (): Promise<{ title: string; sectionId: string; query: string }> => notYet();
-  createCollection = async (): Promise<PlexCollection> => notYet();
-  addToCollection = async (): Promise<void> => notYet();
-  removeFromCollection = async (): Promise<void> => notYet();
-  deleteCollection = async (): Promise<void> => notYet();
-  moveCollectionItem = async (): Promise<void> => notYet();
-  setCollectionOrder = async (): Promise<void> => notYet();
-  collectionDisplay = async (): Promise<CollectionDisplay> => notYet();
-  setCollectionDisplay = async (): Promise<void> => notYet();
+  /** The items with the collections they're in, which Jellyfin only tells when asked. */
+  async withCollections(items: MediaItem[]): Promise<MediaItem[]> {
+    const tags = new Map<string, { tag: string; id: string }[]>();
+    const note = (ratingKey: string, c: JellyfinItem) =>
+      tags.set(ratingKey, [...(tags.get(ratingKey) ?? []), { tag: c.Name ?? "", id: c.Id }]);
+    if (items.length === 1) {
+      const [{ ratingKey }] = items;
+      const found = await this.request<JellyfinPage>(`/Items/${checked(ratingKey)}/Collections`, {
+        userId: await this.userId(),
+      }).catch((): JellyfinPage => ({})); // older versions can't tell
+      for (const c of found.Items ?? []) note(ratingKey, c);
+    } else {
+      const { items: sets } = await this.list({ includeItemTypes: "BoxSet", fields: undefined });
+      await mapLimit(sets, 4, async (c) => {
+        const inside = await this.list({ parentId: c.Id, recursive: false, fields: undefined });
+        for (const i of inside.items) note(i.Id, c);
+      });
+    }
+    return items.map((i) => ({ ...i, collections: tags.get(i.ratingKey) }));
+  }
+
+  /** Make a collection. Its name has to be free, or Jellyfin would write over the one that has it. */
+  private async newBoxSet(title: string, ratingKeys: string[]): Promise<PlexCollection> {
+    const { items } = await this.list({ includeItemTypes: "BoxSet", fields: "Path" });
+    const folder = folderOf(title);
+    const taken = items.find((c) => folderOf(c.Name ?? "") === folder || slashes(c.Path).endsWith(`/${folder}`));
+    if (taken) {
+      throw new PlexError(
+        folderOf(taken.Name ?? "") === folder
+          ? `Jellyfin already has a collection called “${taken.Name}”.`
+          : `“${taken.Name}” was called that before, and Jellyfin still holds on to the name. Pick another one.`,
+        409,
+      );
+    }
+    const [first = [], ...rest] = chunksOf(ratingKeys.map(checked));
+    const { Id } = await this.request<{ Id?: string }>(
+      "/Collections",
+      { name: title, ids: first.join(",") || undefined },
+      { method: "POST" },
+    );
+    if (!Id) throw new PlexError("Jellyfin did not return the created collection.");
+    await this.link(Id, rest.flat());
+    return { ratingKey: Id, title, childCount: ratingKeys.length };
+  }
+
+  async createCollection(
+    _sectionId: string,
+    _type: LibraryType,
+    title: string,
+    ratingKeys: string[],
+  ): Promise<PlexCollection> {
+    return this.newBoxSet(title, ratingKeys);
+  }
+
+  private async link(ratingKey: string, itemKeys: string[]): Promise<void> {
+    for (const ids of chunksOf(itemKeys.map(checked))) {
+      await this.request(`/Collections/${checked(ratingKey)}/Items`, { ids: ids.join(",") }, { method: "POST" });
+    }
+  }
+
+  /** Takes titles out of a collection. Their files stay. */
+  private async unlink(ratingKey: string, itemKeys: string[]): Promise<void> {
+    for (const ids of chunksOf(itemKeys.map(checked))) {
+      await this.request(`/Collections/${checked(ratingKey)}/Items`, { ids: ids.join(",") }, { method: "DELETE" });
+    }
+  }
+
+  private refuseSmart(ratingKey: string): void {
+    if (listSmartQueries().has(ratingKey)) {
+      throw new PlexError("That's a smart collection, which MetaMagic fills by its rules.", 400);
+    }
+  }
+
+  async addToCollection(ratingKey: string, itemKeys: string[]): Promise<void> {
+    this.refuseSmart(ratingKey);
+    await this.link(ratingKey, itemKeys);
+  }
+
+  async removeFromCollection(ratingKey: string, itemKey: string): Promise<void> {
+    this.refuseSmart(ratingKey);
+    await this.unlink(ratingKey, [itemKey]);
+  }
+
+  /**
+   * Deletes a collection, never its titles. Jellyfin also treats a media folder
+   * named "… [boxset]" as a collection, and deleting that one takes the films
+   * with it. So it has to be in the folder Jellyfin makes its own collections in.
+   */
+  async deleteCollection(ratingKey: string): Promise<void> {
+    const [set, info] = await Promise.all([
+      this.dto(ratingKey),
+      this.request<{ ProgramDataPath?: string }>("/System/Info"),
+    ]);
+    const own = info.ProgramDataPath && `${slashes(info.ProgramDataPath)}/data/collections/`;
+    if (set.Type !== "BoxSet" || !own || !slashes(set.Path).startsWith(own)) {
+      throw new PlexError(
+        `“${set.Name}” isn't one of the collections Jellyfin keeps itself, so deleting it could delete the titles in it. Delete it in Jellyfin.`,
+        400,
+      );
+    }
+    await this.request(`/Items/${set.Id}`, {}, { method: "DELETE" });
+    deleteSmartQuery(ratingKey);
+    deleteMove(ratingKey);
+  }
+
+  // ---------- Order ----------
+
+  private moving = new Set<string>();
+
+  /**
+   * Put these at the end, in this order. Jellyfin can only do that by taking them
+   * out and adding them again, so they're noted down first: see finishMoves.
+   */
+  private async moveToEnd(ratingKey: string, itemKeys: string[]): Promise<void> {
+    if (itemKeys.length === 0) return;
+    this.moving.add(ratingKey);
+    try {
+      saveMove(ratingKey, itemKeys);
+      await this.unlink(ratingKey, itemKeys);
+      await this.link(ratingKey, itemKeys);
+      deleteMove(ratingKey);
+    } finally {
+      this.moving.delete(ratingKey);
+    }
+  }
+
+  /** Put titles back that a move had taken out when it was cut off. */
+  private async finishMoves(): Promise<void> {
+    for (const { ratingKey, itemKeys } of listMoves()) {
+      if (this.moving.has(ratingKey)) continue;
+      try {
+        await this.dto(ratingKey);
+        const there = new Set((await this.items(itemKeys)).map((i) => i.ratingKey));
+        await this.link(ratingKey, itemKeys.filter((k) => there.has(k)));
+        deleteMove(ratingKey);
+      } catch (err) {
+        if (err instanceof PlexError && err.status === 404) deleteMove(ratingKey);
+        // Otherwise it's tried again the next time.
+      }
+    }
+  }
+
+  async setCollectionOrder(ratingKey: string, order: string[]): Promise<void> {
+    await this.finishMoves();
+    if (listMoves().some((m) => m.ratingKey === ratingKey)) {
+      throw new PlexError("Jellyfin is still putting this collection back in order. Try again in a minute.", 409);
+    }
+    const read = async () => (await this.collectionChildren(ratingKey)).map((c) => c.ratingKey);
+    let now = await read();
+    const arranged = () => {
+      const present = new Set(now);
+      const first = order.filter((k) => present.has(k));
+      return [...first, ...now.filter((k) => !first.includes(k))];
+    };
+    if (arranged().every((k, i) => k === now[i])) return;
+
+    // Under any other sort, the order Jellyfin lists is not the one they were added in.
+    await this.setCollectionDisplay(ratingKey, { sort: "custom" });
+    now = await read();
+    const want = arranged();
+    const from = want.findIndex((k, i) => k !== now[i]);
+    if (from >= 0) await this.moveToEnd(ratingKey, want.slice(from));
+  }
+
+  async collectionDisplay(ratingKey: string): Promise<CollectionDisplay> {
+    const { DisplayOrder } = await this.dto(ratingKey);
+    const sort = (["alpha", "custom"] as const).find((s) => DISPLAY_ORDERS[s] === DisplayOrder);
+    return { recommended: false, home: false, shared: false, sort: sort ?? "release", mode: "default" };
+  }
+
+  async setCollectionDisplay(ratingKey: string, { sort, ...rest }: Partial<CollectionDisplay>): Promise<void> {
+    if (Object.values(rest).some((v) => v !== undefined)) {
+      throw new PlexError("Jellyfin can't show a collection on Home, or hide one from a library.", 400);
+    }
+    if (!sort) return;
+    const set = await this.dto(ratingKey);
+    if (set.Type !== "BoxSet") throw new PlexError("Collection not found.", 404);
+    if (set.DisplayOrder !== DISPLAY_ORDERS[sort]) await this.save({ ...set, DisplayOrder: DISPLAY_ORDERS[sort] });
+  }
+
+  // ---------- Smart collections: Jellyfin has none, so MetaMagic fills ordinary ones ----------
+
+  /** What a filter finds, in its order. */
+  private async matches(sectionId: string, query: string): Promise<{ items: MediaItem[]; sort: SmartSort }> {
+    const inSection = await this.inSection(sectionId);
+    const shows = inSection.includeItemTypes === "Series";
+    const f = parseSmartQuery(shows ? "show" : "movie", query);
+    if (!f) throw new PlexError("MetaMagic can't read that filter.", 400);
+
+    const [sortBy, sortOrder] = SMART_SORTS[f.sort];
+    let found = await this.all({
+      ...inSection,
+      sortBy,
+      sortOrder,
+      fields: f.country ? `${FIELDS},ProductionLocations` : FIELDS,
+    });
+    const only = async (params: Params) => {
+      const ids = new Set((await this.all({ ...inSection, ...params, fields: undefined })).map((i) => i.Id));
+      found = found.filter((i) => ids.has(i.Id));
+    };
+    if (f.genre) for (const genreIds of f.allGenres ? f.genre : [f.genre.join(",")]) await only({ genreIds });
+    if (f.director) await only({ personIds: f.director.join(","), personTypes: "Director" });
+    if (f.actor) await only({ personIds: f.actor.join(","), personTypes: "Actor" });
+    if (f.country) found = found.filter((i) => i.ProductionLocations?.some((c) => f.country!.includes(c)));
+
+    // A show has no picture of its own, so its episodes count.
+    const episodes = new Map<string, MediaItem[]>();
+    if (shows && (f.resolution || f.hdr)) {
+      const all = await this.all({
+        parentId: sectionId,
+        includeItemTypes: "Episode",
+        isMissing: false,
+        fields: "MediaSources",
+      });
+      for (const e of all) {
+        const show = e.SeriesId ?? "";
+        episodes.set(show, [...(episodes.get(show) ?? []), toMediaItem(e)]);
+      }
+    }
+    const since = f.addedDays && (Date.now() - f.addedDays * DAY_MS) / 1000;
+    const items = found
+      .map((i) => toMediaItem(i, sectionId))
+      .filter(
+        (i) =>
+          (!f.contentRating || f.contentRating.includes(i.contentRating ?? "")) &&
+          (!f.yearFrom || (i.year ?? 0) >= f.yearFrom) &&
+          (!f.yearTo || (i.year ?? Infinity) <= f.yearTo) &&
+          (!f.minRating || (i.audienceRating ?? 0) >= f.minRating) &&
+          (!since || (i.addedAt ?? 0) >= since) &&
+          (!f.unwatched || !i.viewCount) &&
+          (shows ? (episodes.get(i.ratingKey) ?? [undefined]) : [i]).some(
+            (file) =>
+              (!f.resolution || f.resolution.includes(file?.videoResolution ?? "")) && (!f.hdr || !!file?.hdr),
+          ),
+      );
+    if (f.sort === "random") {
+      // A new mix every day. A new one every hour would keep the collection moving all day.
+      const today = new Date().toDateString();
+      const roll = (i: MediaItem) => createHash("md5").update(today + i.ratingKey).digest("hex");
+      items.sort((a, b) => (roll(a) < roll(b) ? -1 : 1));
+    }
+    return { items: items.slice(0, f.limit), sort: f.sort };
+  }
+
+  async filteredItems(
+    sectionId: string,
+    query: string,
+    size: number,
+  ): Promise<{ total: number; items: MediaItem[] }> {
+    const { items } = await this.matches(sectionId, query);
+    return { total: items.length, items: items.slice(0, size) };
+  }
+
+  async createSmartCollection(section: LibrarySection, title: string, query: string): Promise<PlexCollection> {
+    const { items } = await this.matches(section.id, query);
+    const created = await this.newBoxSet(title, items.map((i) => i.ratingKey));
+    await this.setSmartQuery(created.ratingKey, section.id, query);
+    return { ...created, smart: true, sectionId: section.id };
+  }
+
+  /** Keep a filter for a collection and make it hold exactly what that finds. */
+  async setSmartQuery(ratingKey: string, sectionId: string, query: string): Promise<void> {
+    await this.finishMoves();
+    const { items, sort } = await this.matches(sectionId, query);
+    const want = items.map((i) => i.ratingKey);
+    const now = (await this.collectionChildren(ratingKey)).map((c) => c.ratingKey);
+    if (now.length === 0) await this.dto(ratingKey); // throws when it's gone
+    saveSmartQuery(ratingKey, sectionId, query);
+    const [wanted, present] = [new Set(want), new Set(now)];
+    await this.unlink(ratingKey, now.filter((k) => !wanted.has(k)));
+    await this.link(ratingKey, want.filter((k) => !present.has(k)));
+    // Jellyfin sorts by title itself, so a new one doesn't move all that follow.
+    if (sort === "title") await this.setCollectionDisplay(ratingKey, { sort: "alpha" });
+    else {
+      await this.setCollectionDisplay(ratingKey, { sort: "custom" });
+      await this.setCollectionOrder(ratingKey, want);
+    }
+  }
+
+  async smartQueryOf(ratingKey: string): Promise<{ title: string; sectionId: string; query: string }> {
+    const { Name = "" } = await this.dto(ratingKey);
+    const smart = listSmartQueries().get(ratingKey);
+    if (!smart) throw new PlexError(`“${Name}” isn't a smart collection.`, 400);
+    return { title: Name, ...smart };
+  }
 
   // ---------- Details ----------
 
   async editItem(item: MediaItem, edit: EditItemInput): Promise<boolean> {
-    const { People: _people, ...dto } = await this.dto(item.ratingKey);
+    const dto = await this.dto(item.ratingKey);
     const locked = new Set(dto.LockedFields);
     const before = JSON.stringify(dto);
     if (edit.title !== undefined) {
@@ -387,9 +723,7 @@ export class JellyfinClient implements MediaServer {
     }
     dto.LockedFields = [...locked];
     if (JSON.stringify(dto) === before) return false;
-    // Everything goes back, not just the change: Jellyfin empties the fields it isn't sent.
-    // Except the cast, which it leaves alone when missing and would strip of its ids.
-    await this.request(`/Items/${dto.Id}`, {}, { body: JSON.stringify(dto), contentType: "application/json" });
+    await this.save(dto);
     return true;
   }
 

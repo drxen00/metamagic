@@ -13,7 +13,7 @@ import type {
 } from "@metamagic/shared";
 import type { MediaServer } from "./media-server.js";
 import { mapLimit } from "./map-limit.js";
-import { getAppSetting, listRules, recordArtworkSource, setAppSetting } from "./db.js";
+import { getAppSetting, listRules, recordArtworkSource, serverKey, setAppSetting } from "./db.js";
 import { discoverCollections } from "./discover.js";
 import { copyIn, indexByIds, type IndexedItem, type LibraryIndex } from "./mediux.js";
 import { normTitle } from "./actor-suggest.js";
@@ -53,7 +53,7 @@ interface RunOpts {
 }
 
 function readJson<T>(key: string, fallback: T): T {
-  const raw = getAppSetting(key);
+  const raw = getAppSetting(serverKey(key));
   if (!raw) return fallback;
   try {
     return { ...fallback, ...(JSON.parse(raw) as Partial<T>) };
@@ -67,7 +67,7 @@ export function getFranchiseAutoCreate(): FranchiseAutoCreate {
 }
 
 export function setFranchiseAutoCreate(cfg: FranchiseAutoCreate): void {
-  setAppSetting("auto_create_franchise", JSON.stringify(cfg));
+  setAppSetting(serverKey("auto_create_franchise"), JSON.stringify(cfg));
 }
 
 export function getAutoAddExisting(): AutoAddExisting {
@@ -75,7 +75,7 @@ export function getAutoAddExisting(): AutoAddExisting {
 }
 
 export function setAutoAddExisting(cfg: AutoAddExisting): void {
-  setAppSetting("auto_add_existing", JSON.stringify(cfg));
+  setAppSetting(serverKey("auto_add_existing"), JSON.stringify(cfg));
 }
 
 export function getStudioAutomation(): StudioAutomation {
@@ -83,7 +83,7 @@ export function getStudioAutomation(): StudioAutomation {
 }
 
 export function setStudioAutomation(cfg: StudioAutomation): void {
-  setAppSetting("auto_studio", JSON.stringify(cfg));
+  setAppSetting(serverKey("auto_studio"), JSON.stringify(cfg));
 }
 
 export function getActorAutomation(): ActorAutomation {
@@ -91,7 +91,7 @@ export function getActorAutomation(): ActorAutomation {
 }
 
 export function setActorAutomation(cfg: ActorAutomation): void {
-  setAppSetting("auto_actor", JSON.stringify(cfg));
+  setAppSetting(serverKey("auto_actor"), JSON.stringify(cfg));
 }
 
 export function getChartAutomation(): ChartAutomation {
@@ -99,7 +99,7 @@ export function getChartAutomation(): ChartAutomation {
 }
 
 export function setChartAutomation(cfg: ChartAutomation): void {
-  setAppSetting("auto_charts", JSON.stringify(cfg));
+  setAppSetting(serverKey("auto_charts"), JSON.stringify(cfg));
 }
 
 export function getSeasonalAutomation(): SeasonalAutomation {
@@ -107,7 +107,7 @@ export function getSeasonalAutomation(): SeasonalAutomation {
 }
 
 export function setSeasonalAutomation(cfg: SeasonalAutomation): void {
-  setAppSetting("auto_seasonal", JSON.stringify(cfg));
+  setAppSetting(serverKey("auto_seasonal"), JSON.stringify(cfg));
 }
 
 /**
@@ -128,7 +128,7 @@ export function managedCollectionTitles(): Set<string> {
 }
 
 export function automationsLastRunAt(): number | undefined {
-  const v = getAppSetting("automations_presets_last_run");
+  const v = getAppSetting(serverKey("automations_presets_last_run"));
   return v ? Number(v) : undefined;
 }
 
@@ -153,8 +153,10 @@ export async function runFranchiseAutoCreate(
     if (s.existing || s.owned.length < cfg.minMovies) continue;
     const section = sections.find((sec) => sec.id === s.sectionId);
     if (!section) continue;
-    // A collection can only hold items from its own library.
-    const members = s.owned.filter((o) => !o.sectionId || o.sectionId === s.sectionId);
+    // On Plex, a collection can only hold items from its own library.
+    const members = s.owned.filter(
+      (o) => client.kind === "jellyfin" || !o.sectionId || o.sectionId === s.sectionId,
+    );
     if (members.length < cfg.minMovies) continue;
     try {
       await client.createCollection(
@@ -360,9 +362,14 @@ interface LibraryContext {
   index: LibraryIndex;
   sections: LibrarySection[];
   collections: PlexCollection[];
-  /** Existing collections, keyed by `${sectionId}:${normalized title}`. */
+  /** Existing collections, see nameKey(). */
   byName: Map<string, { ratingKey: string; smart?: boolean }>;
+  /** On Plex a collection belongs to one library, on Jellyfin to the whole server. */
+  perLibrary: boolean;
 }
+
+const nameKey = (perLibrary: boolean, sectionId: string | undefined, name: string) =>
+  `${perLibrary ? (sectionId ?? "") : ""}:${normTitle(name)}`;
 
 async function libraryContext(client: MediaServer): Promise<LibraryContext> {
   const [index, collections, sections] = await Promise.all([
@@ -371,8 +378,9 @@ async function libraryContext(client: MediaServer): Promise<LibraryContext> {
     client.sections(),
   ]);
   const byName: LibraryContext["byName"] = new Map();
-  for (const c of collections) byName.set(`${c.sectionId ?? ""}:${normTitle(c.title)}`, c);
-  return { index, sections, collections, byName };
+  const perLibrary = client.kind === "plex";
+  for (const c of collections) byName.set(nameKey(perLibrary, c.sectionId, c.title), c);
+  return { index, sections, collections, byName, perLibrary };
 }
 
 /** Every library's copies of these movies, and how many different ones that is. */
@@ -390,8 +398,8 @@ function ownedCopies(ctx: LibraryContext, tmdbIds: string[]) {
 /**
  * Make sure a collection called `name` holds every owned film in `owned`. Films
  * can live in different libraries and a Plex collection belongs to exactly one,
- * so there's one collection per library the films are in. Adds only — never
- * removes what the user put there.
+ * so there's one collection per library the films are in. On Jellyfin one holds
+ * them all. Adds only — never removes what the user put there.
  */
 async function syncNamedCollection(
   client: MediaServer,
@@ -407,9 +415,10 @@ async function syncNamedCollection(
   const touched: string[] = [];
   const bySection = new Map<string, string[]>();
   for (const o of owned) {
-    const keys = bySection.get(o.sectionId) ?? [];
+    const { sectionId } = ctx.perLibrary ? o : owned[0];
+    const keys = bySection.get(sectionId) ?? [];
     if (!keys.includes(o.ratingKey)) keys.push(o.ratingKey);
-    bySection.set(o.sectionId, keys);
+    bySection.set(sectionId, keys);
   }
   const multi = bySection.size > 1;
 
@@ -417,7 +426,7 @@ async function syncNamedCollection(
     const section = ctx.sections.find((s) => s.id === sectionId);
     if (!section) continue;
     const where = multi ? ` (${section.title})` : "";
-    const key = `${sectionId}:${normTitle(name)}`;
+    const key = nameKey(ctx.perLibrary, sectionId, name);
     const existing = ctx.byName.get(key);
 
     if (existing?.smart) {
@@ -498,11 +507,12 @@ export async function runChartAutomation(
       opts.report?.setCurrent(`Checking ${chart.name}…`);
       const ranked = await chartTmdbIds(chart.path);
       const bySection = new Map<string, string[]>();
-      for (const section of ctx.sections) {
-        const keys = ranked.flatMap(
-          (tmdbId) => copyIn(ctx.index, section.id, chart.type, tmdbId)?.ratingKey ?? [],
+      const fitting = ctx.sections.filter((s) => s.type === chart.type);
+      for (const libraries of ctx.perLibrary ? fitting.map((s) => [s]) : [fitting]) {
+        const keys = ranked.flatMap((tmdbId) =>
+          libraries.flatMap((s) => copyIn(ctx.index, s.id, chart.type, tmdbId)?.ratingKey ?? []),
         );
-        if (keys.length > 0) bySection.set(section.id, [...new Set(keys)].slice(0, CHART_SIZE));
+        if (keys.length > 0) bySection.set(libraries[0].id, [...new Set(keys)].slice(0, CHART_SIZE));
       }
       if (bySection.size === 0) {
         opts.report?.log(`· ${chart.name} — nothing on the chart is in your library`);
@@ -534,8 +544,9 @@ async function syncChartCollection(
 ): Promise<void> {
   const section = ctx.sections.find((s) => s.id === sectionId);
   if (!section) return;
-  const where = ctx.sections.filter((s) => s.type === section.type).length > 1 ? ` (${section.title})` : "";
-  const mapKey = `${sectionId}:${normTitle(name)}`;
+  const several = ctx.perLibrary && ctx.sections.filter((s) => s.type === section.type).length > 1;
+  const where = several ? ` (${section.title})` : "";
+  const mapKey = nameKey(ctx.perLibrary, sectionId, name);
   if (ctx.byName.get(mapKey)?.smart) {
     opts.report?.log(`· ${name}${where} — left alone: a smart collection has that name`);
     return;
@@ -547,7 +558,8 @@ async function syncChartCollection(
     ctx.byName.set(mapKey, { ratingKey });
     // New collections sort by release date; charts read in chart order.
     await client.setCollectionDisplay(ratingKey, { sort: "custom" });
-    if (opts.showOnHome) {
+    // Jellyfin has no rows for collections on its Home.
+    if (opts.showOnHome && client.kind === "plex") {
       await client
         .setCollectionDisplay(ratingKey, { home: true, recommended: true })
         .catch((err) => opts.report?.log(`· ${name}${where} — not put on Home: ${(err as Error).message}`));
@@ -601,7 +613,7 @@ export function inSeason(today: string, start: string, end: string): boolean {
 
 /**
  * Keep a collection of owned movies per holiday (by TMDb keyword) and show it
- * on Home only during its dates. Adds only, like the studio collections.
+ * on Plex's Home only during its dates. Adds only, like the studio collections.
  */
 export async function runSeasonalAutomation(
   client: MediaServer,
@@ -646,6 +658,7 @@ export async function runSeasonalAutomation(
         trigger: "seasonal collections",
         report: opts.report,
       });
+      if (client.kind !== "plex") continue;
       const on = inSeason(today, season.start, season.end);
       for (const ratingKey of collections) {
         await client
@@ -683,18 +696,18 @@ export const presetAutomationsAnyEnabled = (): boolean => presetSwitches().some(
  */
 export async function runAutoRequest(client: MediaServer, log: FastifyBaseLogger): Promise<void> {
   const auto = getArrAutoRequest();
-  if (client.kind !== "plex" || !auto.enabled || !auto.acknowledged || !tmdbConfigured()) return;
+  if (!auto.enabled || !auto.acknowledged || !tmdbConfigured()) return;
   const cfg = getArrConfig("radarr");
   if (!cfg?.rootFolder || !cfg.qualityProfileId) return;
 
-  const last = getAppSetting("arr_auto_request_last");
+  const last = getAppSetting(serverKey("arr_auto_request_last"));
   if (last && Date.now() - Number(last) < DAILY) return;
 
   const CAP = 40;
   const today = new Date().toISOString().slice(0, 10);
-  // Read Plex first: while it's down, today's turn isn't used up.
+  // Read the libraries first: while it's down, today's turn isn't used up.
   const { index, collections } = await libraryContext(client);
-  setAppSetting("arr_auto_request_last", String(Date.now()));
+  setAppSetting(serverKey("arr_auto_request_last"), String(Date.now()));
   let requested = 0;
   const titles: string[] = [];
 
@@ -763,14 +776,13 @@ export async function runPresetAutomations(
   log: FastifyBaseLogger,
   opts: { ignoreGate?: boolean } = {},
 ): Promise<void> {
-  // They all make or fill collections, which MetaMagic can't do on Jellyfin yet.
-  if (client.kind !== "plex" || !presetAutomationsAnyEnabled()) return;
+  if (!presetAutomationsAnyEnabled()) return;
 
   const last = automationsLastRunAt();
   if (!opts.ignoreGate && last && Date.now() - last < DAILY) return;
-  // Read Plex first: while it's down, today's turn isn't used up.
+  // Read the libraries first: while it's down, today's turn isn't used up.
   const ctx = await libraryContext(client);
-  setAppSetting("automations_presets_last_run", String(Date.now()));
+  setAppSetting(serverKey("automations_presets_last_run"), String(Date.now()));
 
   const sweep = {
     "franchise auto-create": runFranchiseAutoCreate,

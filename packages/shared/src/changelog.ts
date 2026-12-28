@@ -13,6 +13,19 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.3.0",
+    title: "Collections on Jellyfin",
+    date: "2026-12-27",
+    added: [
+      "Collections work on Jellyfin: make them, fill them, put them in order, give them a poster and delete them. One collection can hold titles from all your libraries.",
+      "Smart collections on Jellyfin. Jellyfin doesn't have those itself, so MetaMagic keeps them filled: every hour, and when something new arrives.",
+      "Every automation works on Jellyfin too: film series, studios, actors, charts, holidays, lists and missing movies. Each server has its own, so nothing you set up for Plex runs on Jellyfin by itself.",
+      "Discord messages have their server's color: gold for Plex and blue for Jellyfin. Tests are white.",
+      "What Jellyfin has no place for stays Plex only, like showing a collection as a row on Home.",
+    ],
+    fixed: ["The new collection window no longer opens with the error from last time."],
+  },
+  {
     version: "1.2.0",
     title: "On the silver screen",
     date: "2026-12-27",

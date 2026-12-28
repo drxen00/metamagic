@@ -32,7 +32,7 @@ interface ItemDrawerProps {
 
 export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
   const qc = useQueryClient();
-  const { connection, kind, name: serverName, collections: hasCollections } = useServer();
+  const { connection, kind, name: serverName } = useServer();
   const [addOpen, setAddOpen] = React.useState(false);
   const [editing, setEditing] = React.useState(false);
   const [pickerKind, setPickerKind] = React.useState<ArtworkKind | null>(null);
@@ -56,7 +56,7 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
   const { data: collections } = useQuery({
     queryKey: ["collections", sectionId],
     queryFn: () => api<PlexCollection[]>(`/api/collections?sectionId=${sectionId}`),
-    enabled: !!ratingKey && hasCollections,
+    enabled: !!ratingKey,
   });
 
   const { data: seasons } = useQuery({
@@ -379,47 +379,45 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
               </div>
             )}
 
-            {hasCollections && (
-              <div className="space-y-2 pt-2">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-medium text-muted-foreground">
-                    Collections
-                  </h3>
-                  <Button variant="outline" size="sm" onClick={() => setAddOpen(true)}>
-                    <Plus className="h-3.5 w-3.5" /> Add
-                  </Button>
-                </div>
-                {item.collections && item.collections.length > 0 ? (
-                  <div className="flex flex-wrap gap-1.5">
-                    {item.collections.map((c) => {
-                      const collection = collectionByTitle.get(c.tag);
-                      return (
-                        <Badge key={c.tag} className="pr-1">
-                          {c.tag}
-                          {/* Plex fills smart collections itself, so there is nothing to remove from. */}
-                          {collection && !collection.smart && (
-                            <button
-                              aria-label={`Remove from ${c.tag}`}
-                              disabled={removeFromCollection.isPending}
-                              onClick={() => removeFromCollection.mutate(collection.ratingKey)}
-                              className={cn(
-                                "ml-0.5 rounded-full p-0.5 hover:bg-primary/25",
-                                removeFromCollection.isPending && "opacity-50",
-                              )}
-                            >
-                              <X className="h-3 w-3" />
-                            </button>
-                          )}
-                        </Badge>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <p className="text-sm text-muted-foreground">Not in any collection yet.</p>
-                )}
-                <ErrorNote error={removeFromCollection.error} />
+            <div className="space-y-2 pt-2">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-medium text-muted-foreground">
+                  Collections
+                </h3>
+                <Button variant="outline" size="sm" onClick={() => setAddOpen(true)}>
+                  <Plus className="h-3.5 w-3.5" /> Add
+                </Button>
               </div>
-            )}
+              {item.collections && item.collections.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {item.collections.map((c) => {
+                    const collection = collectionByTitle.get(c.tag);
+                    return (
+                      <Badge key={c.tag} className="pr-1">
+                        {c.tag}
+                        {/* Smart collections fill themselves, so there is nothing to remove from. */}
+                        {collection && !collection.smart && (
+                          <button
+                            aria-label={`Remove from ${c.tag}`}
+                            disabled={removeFromCollection.isPending}
+                            onClick={() => removeFromCollection.mutate(collection.ratingKey)}
+                            className={cn(
+                              "ml-0.5 rounded-full p-0.5 hover:bg-primary/25",
+                              removeFromCollection.isPending && "opacity-50",
+                            )}
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        )}
+                      </Badge>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">Not in any collection yet.</p>
+              )}
+              <ErrorNote error={removeFromCollection.error} />
+            </div>
           </div>
 
           {ratingKey && (

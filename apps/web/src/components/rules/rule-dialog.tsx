@@ -19,6 +19,7 @@ import type {
 } from "@metamagic/shared";
 import { api } from "@/lib/api";
 import { useDebounced } from "@/lib/use-debounced";
+import { useServer } from "@/lib/use-server";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -68,6 +69,7 @@ const titles = (n: number) => `${n.toLocaleString()} title${n === 1 ? "" : "s"}`
 
 export function RuleDialog({ open, onClose, rule, initial, onCreated }: RuleDialogProps) {
   const qc = useQueryClient();
+  const { kind, name: server } = useServer();
   const [name, setName] = React.useState("");
   const [collectionTitle, setCollectionTitle] = React.useState("");
   const [sectionId, setSectionId] = React.useState("");
@@ -152,7 +154,8 @@ export function RuleDialog({ open, onClose, rule, initial, onCreated }: RuleDial
   });
   const existing = collections?.find(
     (c) =>
-      c.sectionId === sectionId &&
+      // Jellyfin's collections belong to no library.
+      (kind === "jellyfin" || c.sectionId === sectionId) &&
       c.ratingKey !== rule?.collectionRatingKey &&
       c.title.trim().toLowerCase() === collectionTitle.trim().toLowerCase(),
   );
@@ -345,7 +348,7 @@ export function RuleDialog({ open, onClose, rule, initial, onCreated }: RuleDial
         {/* Target */}
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
-            <Label htmlFor="rule-collection">Collection in Plex</Label>
+            <Label htmlFor="rule-collection">Collection in {server}</Label>
             <Input
               id="rule-collection"
               value={collectionTitle}
@@ -375,8 +378,8 @@ export function RuleDialog({ open, onClose, rule, initial, onCreated }: RuleDial
               )}
             >
               {existing.smart
-                ? `“${existing.title}” is a smart collection, which Plex fills by itself. Use another name.`
-                : `“${existing.title}” is already in Plex with ${titles(existing.childCount)}. ${
+                ? `“${existing.title}” is a smart collection, which fills itself. Use another name.`
+                : `“${existing.title}” is already in ${server} with ${titles(existing.childCount)}. ${
                     removeStrays
                       ? "The ones that don’t match will be taken out of it."
                       : "New ones are added to it."

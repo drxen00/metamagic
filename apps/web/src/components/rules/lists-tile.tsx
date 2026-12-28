@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ListVideo, Pause, Pencil, Play, Plus, RotateCw, Trash2 } from "lucide-react";
 import type { Rule } from "@metamagic/shared";
 import { api } from "@/lib/api";
+import { useServer } from "@/lib/use-server";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -25,6 +26,7 @@ const SCHEDULE_LABEL: Record<string, string> = {
 /** Collections that follow a list. Each list has its own switch, in the panel. */
 export function ListsTile() {
   const qc = useQueryClient();
+  const { name: server } = useServer();
   const [open, setOpen] = React.useState(false);
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<Rule | undefined>();
@@ -83,7 +85,7 @@ export function ListsTile() {
         on={following.length > 0}
         failed={following.filter((r) => r.lastResult?.startsWith("Error")).length}
         words={["IMDb", "Trakt", "Letterboxd", ...rules.flatMap((r) => [r.collectionTitle, sourceName(r.source)])]}
-        about="Follow a list from MDBList or TMDb, a film series or a keyword. The collection changes along with it, and titles join when they arrive in Plex."
+        about={`Follow a list from MDBList or TMDb, a film series or a keyword. The collection changes along with it, and titles join when they arrive in ${server}.`}
         error={runNow.error ?? toggleEnabled.error}
         open={open}
         onOpenChange={setOpen}
@@ -149,7 +151,7 @@ export function ListsTile() {
         onConfirm={() => confirmDelete && remove.mutate(confirmDelete)}
       >
         <p>
-          The collection “{confirmDelete?.collectionTitle}” stays in Plex as it is now. It just
+          The collection “{confirmDelete?.collectionTitle}” stays in {server} as it is now. It just
           won’t change with the list anymore.
         </p>
       </ConfirmDialog>

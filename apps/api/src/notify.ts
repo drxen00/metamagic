@@ -66,21 +66,20 @@ function categoryFor(kind: ActivityEvent["kind"]): keyof DiscordEvents {
 interface DiscordEmbed {
   title: string;
   description?: string;
-  color: number;
   footer?: { text: string };
   timestamp?: string;
 }
 
-const GOLD = 0xf5c032;
-const GREEN = 0x22c55e;
-const AMBER = 0xf59e0b;
-const RED = 0xef4444;
+/** Each server's own color (Emby's will be green), and white for a message about no single one. */
+const COLORS: Record<ServerKind, number> = { plex: 0xe5a00d, jellyfin: 0x00a4dc };
+const WHITE = 0xffffff;
 
-/** Every message is headed by the one server it's about. The test message is about none. */
+/** Every message is headed by the one server it's about, in its color. The test message is about none. */
 async function post(webhookUrl: string, embed: DiscordEmbed, about: ServerKind | null | undefined = currentServer()): Promise<void> {
   // Discord refuses a message with longer texts than these.
   const fitting = {
     ...embed,
+    color: about ? COLORS[about] : WHITE,
     author: about ? { name: SERVER_NAMES[about] } : undefined,
     title: embed.title.slice(0, 256),
     description: embed.description?.slice(0, 4096),
@@ -102,7 +101,6 @@ export async function sendTestNotification(webhookUrl: string): Promise<void> {
       from.length > 1
         ? `This is a test. News from ${from.join(" and ")} will show up here, and each message says which of the two it’s about.`
         : `This is a test. News from ${from[0] ?? "MetaMagic"} will show up here.`,
-    color: GOLD,
     timestamp: new Date().toISOString(),
   };
   await post(webhookUrl, embed, null);
@@ -119,7 +117,6 @@ export async function notifyActivityEvent(event: ActivityEvent): Promise<void> {
       description: [event.trigger && `_${event.trigger}_`, event.detail, event.url]
         .filter(Boolean)
         .join("\n"),
-      color: event.status === "error" ? RED : GREEN,
       timestamp: new Date(event.ts).toISOString(),
     });
   } catch {
@@ -161,7 +158,6 @@ export async function notifyMediuxSweep(
     await post(webhookUrl, {
       title,
       description: [`_${trigger}_`, ...lines].join("\n"),
-      color: failed ? AMBER : GREEN,
       timestamp: new Date().toISOString(),
     });
   } catch {
@@ -183,17 +179,14 @@ export async function notifyRuleRun(run: RuleRun, rule: Rule): Promise<void> {
     applied: {
       title: `✅ ${rule.name}`,
       description: `${parts.join(" · ")} in “${rule.collectionTitle}”.`,
-      color: GREEN,
     },
     pending: {
       title: `⏳ ${rule.name} needs approval`,
       description: `${parts.join(" · ")} ready to apply to “${rule.collectionTitle}”. Open MetaMagic → Activity to review.`,
-      color: AMBER,
     },
     error: {
       title: `❌ ${rule.name} failed`,
       description: run.error ?? "Unknown error",
-      color: RED,
     },
   } as const;
 

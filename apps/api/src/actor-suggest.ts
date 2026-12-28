@@ -1,7 +1,7 @@
 import type { ActorSuggestion, ActorSuggestions, ScanFilm } from "@metamagic/shared";
 import type { MediaServer } from "./media-server.js";
 import { mapLimit } from "./map-limit.js";
-import { getAppSetting, setAppSetting } from "./db.js";
+import { getAppSetting, serverKey, setAppSetting } from "./db.js";
 import { getActorAutomation } from "./automations.js";
 import { movieTopCast, tmdbConfigured, tmdbThumbUrl, TmdbError, type CastMember } from "./tmdb.js";
 import { count } from "./count.js";
@@ -32,7 +32,7 @@ export function normTitle(s: string): string {
 /** The stored suggestions, with `configured` reflecting the current automation. */
 export function getActorSuggestions(): ActorSuggestions {
   let stored: ActorSuggestions = { suggestions: [] };
-  const raw = getAppSetting(SETTING_KEY);
+  const raw = getAppSetting(serverKey(SETTING_KEY));
   if (raw) {
     try {
       stored = JSON.parse(raw) as ActorSuggestions;
@@ -85,7 +85,7 @@ export function rankActors(
 /** Store a scan's actor suggestions and return them with `configured` filled in. */
 export function saveActorSuggestions(suggestions: ActorSuggestion[]): ActorSuggestions {
   const result: ActorSuggestions = { scannedAt: Date.now(), suggestions };
-  setAppSetting(SETTING_KEY, JSON.stringify(result));
+  setAppSetting(serverKey(SETTING_KEY), JSON.stringify(result));
   return getActorSuggestions();
 }
 
@@ -97,7 +97,7 @@ export async function ownedMovies(
   const movies = new Map<string, ScanFilm & { collections: string[] }>();
   for (const section of (await client.sections()).filter((s) => s.type === "movie")) {
     report?.setCurrent(`Reading ${section.title}…`);
-    for (const item of await client.allItems(section.id)) {
+    for (const item of await client.withCollections(await client.allItems(section.id))) {
       if (item.type !== "movie" || !item.tmdbId) continue;
       const memberships = (item.collections ?? []).map((c) => c.tag);
       const seen = movies.get(item.tmdbId);

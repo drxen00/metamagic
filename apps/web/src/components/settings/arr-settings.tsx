@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Clapperboard, DownloadCloud, Tv } from "lucide-react";
 import type { ArrOptions, ArrSettings } from "@metamagic/shared";
 import { api } from "@/lib/api";
+import { useServer } from "@/lib/use-server";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { ErrorNote } from "@/components/ui/error-note";
@@ -193,6 +194,7 @@ export function ArrTile({ kind, ...panel }: Panel & { kind: Kind }) {
 
 export function AutoRequestTile(panel: Panel) {
   const qc = useQueryClient();
+  const { name: server } = useServer();
   const [ackOpen, setAckOpen] = React.useState(false);
   const [ack, setAck] = React.useState(false);
 
@@ -231,7 +233,7 @@ export function AutoRequestTile(panel: Panel) {
         error={(ackOpen ? null : save.error) ?? error}
         about={
           <>
-            MetaMagic asks Radarr for the <B>released movies your collections are missing</B>, each one once
+            MetaMagic asks Radarr for the <B>released movies your {server} collections are missing</B>, each one once
             and a few dozen a day at most. Requesting one yourself always works.
           </>
         }
@@ -246,7 +248,7 @@ export function AutoRequestTile(panel: Panel) {
       <Dialog open={ackOpen} onClose={() => setAckOpen(false)} title="Request missing movies by itself?">
         <div className="space-y-4">
           <p className="text-sm text-muted-foreground">
-            MetaMagic will add every released movie your collections are missing to Radarr and search
+            MetaMagic will add every released movie your {server} collections are missing to Radarr and search
             for it. Depending on your Radarr settings that can be a lot of downloads.
           </p>
           <Check checked={ack} onChange={setAck}>

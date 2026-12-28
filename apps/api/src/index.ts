@@ -229,16 +229,12 @@ app.get("/api/dashboard", async (): Promise<DashboardData> => {
       sections.map((s) => s.id),
     ).catch(() => undefined),
   ]);
-  // Everything with a switch on the Automations page. The rest makes collections, so it's Plex only.
-  const onPlex = client.kind === "plex";
-  const automations = [
-    mediuxAutoSyncEnabled(),
-    ...(onPlex ? [...presetSwitches(), ...listRules().map((r) => r.enabled)] : []),
-  ];
+  // Everything with a switch on the Automations page.
+  const automations = [mediuxAutoSyncEnabled(), ...presetSwitches(), ...listRules().map((r) => r.enabled)];
   return {
     curatedCount: countCuratedPosters(),
     rules: { enabled: automations.filter(Boolean).length, total: automations.length },
-    recentRuns: (onPlex ? listRuns(24) : []).map((r) => ({ status: r.status, startedAt: r.startedAt })),
+    recentRuns: listRuns(24).map((r) => ({ status: r.status, startedAt: r.startedAt })),
     addedByWeek: added,
     connected: true,
     server: conn.serverName
@@ -263,9 +259,11 @@ app.get<{ Params: { id: string } }>("/api/library/sections/:id/items", async (re
   return requirePlex().sectionItems(req.params.id, q);
 });
 
-app.get<{ Params: { ratingKey: string } }>("/api/library/items/:ratingKey", async (req) =>
-  requirePlex().item(req.params.ratingKey),
-);
+app.get<{ Params: { ratingKey: string } }>("/api/library/items/:ratingKey", async (req) => {
+  const client = requirePlex();
+  const [item] = await client.withCollections([await client.item(req.params.ratingKey)]);
+  return item;
+});
 
 // ---------- Collections ----------
 

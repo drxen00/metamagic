@@ -4,7 +4,7 @@ A running backlog of features we've considered or want to build. Nothing here is
 committed to a timeline — it's the "what could come next" list. Roughly ordered
 by value-to-effort within each section.
 
-Up to date with version 1.2.0. What shipped in each version is in the
+Up to date with version 1.3.0. What shipped in each version is in the
 [changelog](packages/shared/src/changelog.ts).
 
 ## Where MetaMagic already stands out vs. Kometa
@@ -41,7 +41,7 @@ These are done and are our differentiators — keep them sharp:
 - [x] **Colors that follow the server** — black and gold on Plex, purple and blue on Jellyfin,
       with neutral themes that suit both.
 - [x] **First-time setup that asks which server you have**
-- [x] **Discord messages that name their server**, with a choice of Plex, Jellyfin or both
+- [x] **Discord messages that name their server**, in its color, with a choice of Plex, Jellyfin or both
 - [x] **A logo for every server** — a silver screen, whose light takes the server's colors.
 - [x] **Settings in groups** — a tile per service that shows whether it's set up, and opens its own panel.
 - [x] **Panels in the poster's colors** when you open a title or change its poster.
@@ -176,6 +176,9 @@ this space, and the biggest job.
 - [x] **Jellyfin, in beta** — browsing, details, posters, Mediux sets, title cards and badges.
 - [x] **Plex and Jellyfin connected together**, with a switch at the top of the page and
       separate automations for each.
-- [ ] **Collections on Jellyfin**, and the automations that make them.
+- [x] **Collections on Jellyfin**, and the automations that make them. Jellyfin has no smart
+      collections, so MetaMagic keeps those filled itself.
 - [ ] Pick whose watched state counts on Jellyfin (the first administrator's today).
-- [ ] **Emby**, after that.
+- [ ] **Emby**, after that, with green Discord messages.
+- Not possible on Jellyfin: collections as rows on Home, hiding a collection or its titles in
+  the library, and going back to earlier posters.

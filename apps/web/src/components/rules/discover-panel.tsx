@@ -25,6 +25,7 @@ import type {
 } from "@metamagic/shared";
 import { api } from "@/lib/api";
 import { useJob } from "@/lib/use-job";
+import { useServer } from "@/lib/use-server";
 import { imageUrl } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -113,6 +114,7 @@ async function addToAutomation(item: Actor | Studio): Promise<AutomationPresets>
  */
 export function DiscoverPanel() {
   const qc = useQueryClient();
+  const { kind } = useServer();
   const [jobId, setJobId] = React.useState<string | null>(null);
   const [ruleInitial, setRuleInitial] = React.useState<Partial<RuleInput> | undefined>();
   const [dialogOpen, setDialogOpen] = React.useState(false);
@@ -161,12 +163,12 @@ export function DiscoverPanel() {
     },
   });
 
-  /** Create a collection now from the films in one library. */
+  /** Create a collection now: on Plex from the films in one library, on Jellyfin from all of them. */
   const createFrom = (key: string, title: string, films: ScanFilm[], fallbackSection?: string) => {
     const sectionId = majoritySection(films, fallbackSection);
     if (!sectionId) return;
     const ratingKeys = films
-      .filter((f) => !f.sectionId || f.sectionId === sectionId)
+      .filter((f) => kind === "jellyfin" || !f.sectionId || f.sectionId === sectionId)
       .map((f) => f.ratingKey);
     create.mutate({ key, sectionId, title, ratingKeys });
   };
