@@ -388,6 +388,11 @@ export class PlexClient {
     return (data.MediaContainer.Metadata ?? []).map(toMediaItem);
   }
 
+  /** The items with the collections they're in. Plex's always say so. */
+  async withCollections(items: MediaItem[]): Promise<MediaItem[]> {
+    return items;
+  }
+
   /** Children of a show (seasons) or season (episodes). */
   async children(ratingKey: string): Promise<MediaItem[]> {
     const data = await this.request(`/library/metadata/${ratingKey}/children`, {
@@ -506,7 +511,7 @@ export class PlexClient {
   }
 
   /** Move a collection item to just after `afterRatingKey` (or to the front). Needs custom sort. */
-  async moveCollectionItem(
+  private async moveCollectionItem(
     collectionRatingKey: string,
     itemRatingKey: string,
     afterRatingKey?: string,

@@ -104,6 +104,19 @@ db.exec(`
 
   CREATE INDEX IF NOT EXISTS idx_rule_runs_started ON rule_runs(started_at DESC);
 
+  /* Jellyfin has no smart collections, so MetaMagic keeps their filters. */
+  CREATE TABLE IF NOT EXISTS jellyfin_smart_collections (
+    rating_key TEXT PRIMARY KEY,
+    section_id TEXT NOT NULL,
+    query TEXT NOT NULL
+  );
+
+  /* Titles taken out of a Jellyfin collection to go back in at another place. */
+  CREATE TABLE IF NOT EXISTS jellyfin_moves (
+    rating_key TEXT PRIMARY KEY,
+    item_keys TEXT NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS overlay_presets (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
@@ -532,8 +545,11 @@ function toRule(row: RuleRow): Rule {
   };
 }
 
+/** The rules for the current server's libraries. */
 export function listRules(): Rule[] {
-  return (db.prepare("SELECT * FROM rules ORDER BY id").all() as RuleRow[]).map(toRule);
+  return (
+    db.prepare(`SELECT * FROM rules WHERE ${RULE_FROM_THIS_SERVER} ORDER BY id`).all(isJellyfin()) as RuleRow[]
+  ).map(toRule);
 }
 
 export function getRule(id: number): Rule | undefined {
@@ -612,6 +628,39 @@ export function recordRuleOutcome(id: number, result: string): void {
   );
 }
 
+// ---------- Jellyfin collections ----------
+
+export function listSmartQueries(): Map<string, { sectionId: string; query: string }> {
+  const rows = db.prepare("SELECT * FROM jellyfin_smart_collections").all() as {
+    rating_key: string;
+    section_id: string;
+    query: string;
+  }[];
+  return new Map(rows.map((r) => [r.rating_key, { sectionId: r.section_id, query: r.query }]));
+}
+
+export function saveSmartQuery(ratingKey: string, sectionId: string, query: string): void {
+  db.prepare("INSERT OR REPLACE INTO jellyfin_smart_collections VALUES (?, ?, ?)").run(ratingKey, sectionId, query);
+}
+
+export function deleteSmartQuery(ratingKey: string): void {
+  db.prepare("DELETE FROM jellyfin_smart_collections WHERE rating_key = ?").run(ratingKey);
+}
+
+/** Moves that were started. One still listed later was cut off halfway. */
+export function listMoves(): { ratingKey: string; itemKeys: string[] }[] {
+  const rows = db.prepare("SELECT * FROM jellyfin_moves").all() as { rating_key: string; item_keys: string }[];
+  return rows.map((r) => ({ ratingKey: r.rating_key, itemKeys: r.item_keys.split(",") }));
+}
+
+export function saveMove(ratingKey: string, itemKeys: string[]): void {
+  db.prepare("INSERT OR REPLACE INTO jellyfin_moves VALUES (?, ?)").run(ratingKey, itemKeys.join(","));
+}
+
+export function deleteMove(ratingKey: string): void {
+  db.prepare("DELETE FROM jellyfin_moves WHERE rating_key = ?").run(ratingKey);
+}
+
 // ---------- Rule runs ----------
 
 interface RuleRunRow {
@@ -687,7 +736,12 @@ export function deleteRun(id: number): void {
 
 export function listRuns(limit = 60): RuleRun[] {
   return (
-    db.prepare("SELECT * FROM rule_runs ORDER BY started_at DESC LIMIT ?").all(limit) as RuleRunRow[]
+    db
+      .prepare(
+        `SELECT * FROM rule_runs WHERE rule_id IN (SELECT id FROM rules WHERE ${RULE_FROM_THIS_SERVER})
+         ORDER BY started_at DESC LIMIT ?`,
+      )
+      .all(isJellyfin(), limit) as RuleRunRow[]
   ).map(toRuleRun);
 }
 
@@ -801,6 +855,7 @@ export function deleteOriginalArtwork(ratingKey: string): void {
 
 /** Rows for the current server's items, see serverOf(). Takes isJellyfin() as its parameter. */
 const FROM_THIS_SERVER = "(length(rating_key) = 32) = ?";
+const RULE_FROM_THIS_SERVER = "(length(section_id) = 32) = ?";
 const isJellyfin = () => Number(currentServer() === "jellyfin");
 
 export function listOriginalArtwork(): OriginalArtworkRow[] {

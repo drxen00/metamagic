@@ -33,6 +33,7 @@ import type {
 import { api } from "@/lib/api";
 import { useDebounced } from "@/lib/use-debounced";
 import { useJob } from "@/lib/use-job";
+import { useServer } from "@/lib/use-server";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { ErrorNote } from "@/components/ui/error-note";
@@ -204,7 +205,7 @@ export function AutoAddCard({ value, lastRunAt }: PresetProps<AutoAddExisting>) 
       ...value,
       excludeRatingKeys: on ? [...excluded, key] : excluded.filter((k) => k !== key),
     });
-  // Plex fills smart collections itself, so there is nothing to leave out.
+  // Smart collections fill themselves, so there is nothing to leave out.
   const own = collections?.filter((c) => !c.smart);
 
   return (
@@ -709,6 +710,7 @@ const toggled = <T,>(list: T[], item: T): T[] =>
 /** Collections of owned titles on TMDb's trending / popular / top rated lists. */
 export function ChartsCard({ value, lastRunAt }: PresetProps<ChartAutomation>) {
   const save = useSavePreset("charts");
+  const onPlex = useServer().kind === "plex";
   const [open, setOpen] = React.useState(false);
   const charts = CHART_OPTIONS.filter((o) => value.charts.includes(o.id)).map((o) => o.label);
   return (
@@ -740,32 +742,39 @@ export function ChartsCard({ value, lastRunAt }: PresetProps<ChartAutomation>) {
           </Pill>
         ))}
       </div>
-      <Check
-        checked={value.showOnHome}
-        onChange={(showOnHome) => save.mutate({ ...value, showOnHome })}
-      >
-        Show new chart collections as rows on Home (needs Plex Pass)
-      </Check>
+      {onPlex && (
+        <Check
+          checked={value.showOnHome}
+          onChange={(showOnHome) => save.mutate({ ...value, showOnHome })}
+        >
+          Show new chart collections as rows on Home (needs Plex Pass)
+        </Check>
+      )}
     </PresetCard>
   );
 }
 
-/** Holiday collections that show on Home only during their dates. */
+/** Holiday collections that, on Plex, show on Home only during their dates. */
 export function SeasonalCard({ value, lastRunAt }: PresetProps<SeasonalAutomation>) {
   const save = useSavePreset("seasonal");
+  const onPlex = useServer().kind === "plex";
   const [open, setOpen] = React.useState(false);
   const seasons = SEASON_OPTIONS.filter((o) => value.seasons.includes(o.id)).map((o) => o.label);
   return (
     <PresetCard
       icon={CalendarHeart}
       title="Seasonal collections"
-      short="Holiday films, shown on Home when it’s time"
+      short={onPlex ? "Holiday films, shown on Home when it’s time" : "Holiday films, gathered for you"}
       status={listed(seasons)}
       todo={seasons.length ? undefined : "Pick a holiday to start"}
       open={open}
       onOpenChange={setOpen}
       words={SEASON_OPTIONS.map((o) => o.label)}
-      about="Collects your holiday films by their TMDb keywords. Each collection is a row on Home and Recommended during its dates, and leaves Home afterwards. Needs Plex Pass."
+      about={`Collects your holiday films by their TMDb keywords. ${
+        onPlex
+          ? "Each collection is a row on Home and Recommended during its dates, and leaves Home afterwards. Needs Plex Pass."
+          : "Jellyfin can’t show a collection on Home, so these stay with your other collections all year."
+      }`}
       path="seasonal"
       running="Updating seasonal collections"
       enabled={value.enabled}
@@ -780,7 +789,7 @@ export function SeasonalCard({ value, lastRunAt }: PresetProps<SeasonalAutomatio
             on={value.seasons.includes(o.id)}
             onClick={() => save.mutate({ ...value, seasons: toggled(value.seasons, o.id) })}
           >
-            {o.label} <span className="text-muted-foreground">{o.when}</span>
+            {o.label} {onPlex && <span className="text-muted-foreground">{o.when}</span>}
           </Pill>
         ))}
       </div>

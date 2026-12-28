@@ -1,4 +1,4 @@
-import { getAppSetting, setAppSetting } from "./db.js";
+import { getAppSetting, serverKey, setAppSetting } from "./db.js";
 
 export type ArrKind = "radarr" | "sonarr";
 
@@ -69,22 +69,22 @@ export function setArrConfig(
   if (patch.qualityProfileId !== undefined) setAppSetting(k.profile, String(patch.qualityProfileId));
 }
 
-/** Auto-request missing collection movies from Radarr — gated by an ack. */
+/** Auto-request missing collection movies from Radarr: gated by an ack, and each server has its own. */
 export function getArrAutoRequest(): { enabled: boolean; acknowledged: boolean } {
   return {
-    enabled: getAppSetting("arr_auto_request") === "true",
-    acknowledged: getAppSetting("arr_auto_request_ack") === "true",
+    enabled: getAppSetting(serverKey("arr_auto_request")) === "true",
+    acknowledged: getAppSetting(serverKey("arr_auto_request_ack")) === "true",
   };
 }
 
 export function setArrAutoRequest(patch: { enabled?: boolean; acknowledged?: boolean }): void {
   if (patch.acknowledged !== undefined) {
-    setAppSetting("arr_auto_request_ack", patch.acknowledged ? "true" : "");
+    setAppSetting(serverKey("arr_auto_request_ack"), patch.acknowledged ? "true" : "");
   }
   if (patch.enabled !== undefined) {
     // Can only enable once acknowledged.
-    const ack = getAppSetting("arr_auto_request_ack") === "true";
-    setAppSetting("arr_auto_request", patch.enabled && ack ? "true" : "");
+    const ack = getAppSetting(serverKey("arr_auto_request_ack")) === "true";
+    setAppSetting(serverKey("arr_auto_request"), patch.enabled && ack ? "true" : "");
   }
 }
 

@@ -92,7 +92,7 @@ export function ServerTile({ kind, open, onOpenChange }: Panel & { kind: ServerK
         onOpenChange={onOpenChange}
         icon={ICONS[kind]}
         title={saved ? `${saved.name} · ${SERVER_NAMES[kind]}` : SERVER_NAMES[kind]}
-        short={saved ? saved.url : kind === "jellyfin" ? "In beta, without collections for now" : "Everything MetaMagic does"}
+        short={saved ? saved.url : kind === "jellyfin" ? "In beta, with nearly everything Plex has" : "Everything MetaMagic does"}
         status={saved ? `${active ? "You’re on this one" : "Connected"} · v${saved.version}` : ""}
         todo={!connection ? "" : saved ? undefined : `Connect your ${SERVER_NAMES[kind]} server`}
         on={!!saved}
@@ -122,8 +122,8 @@ export function ServerTile({ kind, open, onOpenChange }: Panel & { kind: ServerK
         <div className="space-y-4">
           {kind === "jellyfin" && (
             <p className="text-sm text-muted-foreground">
-              <B>In beta:</B> posters, title cards, badges and details work. Collections, and the
-              automations that make them, are Plex only for now.
+              <B>In beta:</B> everything works here too, apart from what Jellyfin has no place for, like
+              collections as rows on Home. Smart collections stay filled while MetaMagic runs.
             </p>
           )}
           {other && !saved && (

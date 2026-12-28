@@ -70,7 +70,7 @@ export function AppBar() {
     };
   }, [open, setOpen]);
 
-  const { connection, name, collections } = useServer({
+  const { connection, name } = useServer({
     refetchInterval: 60_000,
     enabled: pathname !== "/login",
   });
@@ -88,8 +88,6 @@ export function AppBar() {
     if (kind) document.documentElement.dataset.server = kind;
     else delete document.documentElement.dataset.server;
   }, [connection, kind]);
-
-  const nav = NAV.filter((n) => collections || n.href !== "/collections");
 
   const logout = useMutation({
     mutationFn: () => api("/api/auth/logout", { method: "POST" }),
@@ -122,7 +120,7 @@ export function AppBar() {
           </Link>
 
           <div className="flex flex-1 justify-center">
-            <PillNav nav={nav} pathname={pathname} />
+            <PillNav nav={NAV} pathname={pathname} />
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
@@ -175,7 +173,7 @@ export function AppBar() {
           </button>
         </div>
         <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 pt-2">
-          {nav.map(({ href, label, icon: Icon }) => {
+          {NAV.map(({ href, label, icon: Icon }) => {
             const active = isActive(href, pathname);
             return (
               <Link

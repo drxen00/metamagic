@@ -48,24 +48,13 @@ import { DiscoverPanel } from "@/components/rules/discover-panel";
 /** Titles a collection shows before "Show all": a smart one can hold thousands. */
 const FIRST_TITLES = 60;
 
-export default function CollectionsPage() {
-  if (useServer().collections) return <Collections />;
-  return (
-    <main>
-      <Topbar title="Collections" />
-      <div className="p-4 md:p-8">
-        <EmptyState
-          icon={SquareStack}
-          title="Not on Jellyfin yet"
-          description="MetaMagic can only manage collections on Plex for now. The ones you have in Jellyfin stay as they are."
-        />
-      </div>
-    </main>
-  );
-}
+/** Plex fills smart collections itself. Jellyfin has none, so there MetaMagic does it. */
+const useFilledBy = () => (useServer().kind === "jellyfin" ? "MetaMagic" : "Plex");
 
-function Collections() {
+export default function CollectionsPage() {
   const qc = useQueryClient();
+  const { kind, name: serverName } = useServer();
+  const filledBy = useFilledBy();
   const [openKey, setOpenKey] = React.useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = React.useState(false);
   const [editing, setEditing] = React.useState(false);
@@ -169,11 +158,21 @@ function Collections() {
 
   const { data: addCandidates } = useQuery({
     queryKey: ["collection-add-search", open?.sectionId, debouncedAddSearch],
-    queryFn: () =>
-      api<PagedResult<MediaItem>>(
-        `/api/library/sections/${open!.sectionId}/items?search=${encodeURIComponent(debouncedAddSearch)}&limit=10`,
-      ),
-    enabled: !!open?.sectionId && debouncedAddSearch.length > 1,
+    queryFn: async () => {
+      // A Jellyfin collection has no library of its own: it can hold titles from all of them.
+      const ids = open!.sectionId
+        ? [open!.sectionId]
+        : (await api<LibrarySection[]>("/api/library/sections")).map((s) => s.id);
+      const pages = await Promise.all(
+        ids.map((id) =>
+          api<PagedResult<MediaItem>>(
+            `/api/library/sections/${id}/items?search=${encodeURIComponent(debouncedAddSearch)}&limit=10`,
+          ),
+        ),
+      );
+      return pages.flatMap((p) => p.items);
+    },
+    enabled: !!open && debouncedAddSearch.length > 1,
   });
 
   const invalidate = () => {
@@ -240,7 +239,7 @@ function Collections() {
 
   const childKeys = new Set(children?.map((c) => c.ratingKey) ?? []);
   const candidates =
-    addCandidates?.items.filter(
+    addCandidates?.filter(
       (i) => !childKeys.has(i.ratingKey) && i.type !== "collection" && i.ratingKey !== openKey,
     ) ?? [];
 
@@ -269,7 +268,7 @@ function Collections() {
           <EmptyState
             icon={SquareStack}
             title="No collections yet"
-            description="Pick the titles yourself, or set rules like a genre and a decade and let Plex keep it filled."
+            description={`Pick the titles yourself, or set rules like a genre and a decade and let ${filledBy} keep it filled.`}
             action={
               <Button variant="outline" className="mt-2" onClick={() => setCreateOpen(true)}>
                 <Plus className="h-4 w-4" /> New collection
@@ -499,7 +498,8 @@ function Collections() {
 
             {open.smart && (
               <p className="text-sm text-muted-foreground">
-                Plex keeps this one filled by its rules, so titles come and go by themselves.
+                {filledBy} keeps this one filled by its rules, so titles come and go by themselves.
+                {kind === "jellyfin" && " It looks every hour, and when something new arrives."}
               </p>
             )}
 
@@ -513,7 +513,7 @@ function Collections() {
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     aria-label="Search this library for titles to add"
-                    placeholder="Search this library"
+                    placeholder={open.sectionId ? "Search this library" : "Search your libraries"}
                     value={addSearch}
                     onChange={(e) => setAddSearch(e.target.value)}
                     className="pl-9"
@@ -818,8 +818,8 @@ function Collections() {
         onConfirm={() => massDelete.mutate()}
       >
         <p>
-          The selected collections will be deleted from Plex. The movies and shows inside them are
-          not touched.
+          The selected collections will be deleted from {serverName}. The movies and shows inside
+          them are not touched.
         </p>
       </ConfirmDialog>
 
@@ -833,7 +833,8 @@ function Collections() {
         onConfirm={() => deleteCollection.mutate()}
       >
         <p>
-          “{open?.title}” will be deleted from Plex. The movies and shows inside it are not touched.
+          “{open?.title}” will be deleted from {serverName}. The movies and shows inside it are not
+          touched.
         </p>
       </ConfirmDialog>
 
@@ -973,6 +974,7 @@ function NewCollectionDialog({
   onClose: () => void;
   onCreated: (ratingKey: string) => void;
 }) {
+  const filledBy = useFilledBy();
   const [name, setName] = React.useState("");
   const [sectionId, setSectionId] = React.useState<string>("");
   const [search, setSearch] = React.useState("");
@@ -1024,6 +1026,10 @@ function NewCollectionDialog({
       onCreated(created.ratingKey);
     },
   });
+  const { reset } = create;
+  React.useEffect(() => {
+    if (open) reset(); // last time's error
+  }, [open, reset]);
 
   return (
     <Dialog open={open} onClose={onClose} title="New collection" className="max-w-xl">
@@ -1034,12 +1040,12 @@ function NewCollectionDialog({
               I pick the titles
             </Pill>
             <Pill on={smart} onClick={() => setSmart(true)}>
-              Plex fills it by rules
+              {filledBy} fills it by rules
             </Pill>
           </div>
           {smart && (
             <p className="text-sm text-muted-foreground">
-              Plex adds titles that fit, and takes out the ones that stop fitting, by itself.
+              {filledBy} adds titles that fit, and takes out the ones that stop fitting, by itself.
             </p>
           )}
         </div>

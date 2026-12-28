@@ -8,6 +8,7 @@ import { runRule } from "./rules.js";
 import { runMediuxAutoSync } from "./mediux-sync.js";
 import { runAutoRequest, runPresetAutomations } from "./automations.js";
 import { runAutoOverlays } from "./overlays.js";
+import { refillSmartCollections } from "./smart.js";
 import { runWatcherTick } from "./watcher.js";
 import { restoreStampedCollectionLogos } from "./collection-logo.js";
 
@@ -40,8 +41,7 @@ export function startScheduler(log: FastifyBaseLogger): void {
     if (automationsPaused()) return;
     const now = Date.now();
     // One library scan serves every rule that's due.
-    // Rules fill collections, which MetaMagic can't do on Jellyfin yet.
-    const due = client.kind === "plex" ? listRules().filter((rule) => isDue(rule, now)) : [];
+    const due = listRules().filter((rule) => isDue(rule, now));
     const index = due.length > 1 ? await indexByIds(client).catch(() => undefined) : undefined;
     for (const rule of due) {
       log.info({ ruleId: rule.id, rule: rule.name }, "running scheduled rule");
@@ -58,6 +58,8 @@ export function startScheduler(log: FastifyBaseLogger): void {
 
     // Retry the one-time collection-logo cleanup if Plex was down at startup.
     await restoreStampedCollectionLogos(client, log).catch(() => undefined);
+
+    await refillSmartCollections(client, log);
 
     // MediUX auto-sync: re-style collections/shows whose content changed.
     try {

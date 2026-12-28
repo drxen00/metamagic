@@ -34,7 +34,7 @@ import {
 export default function AutomationsPage() {
   const [search, setSearch] = React.useState("");
   const { paused, change } = usePause();
-  const { collections, name } = useServer();
+  const { name } = useServer();
   const { data: presets, error, refetch } = usePresets();
   const lastRunAt = presets?.lastRunAt;
   const anyPreset =
@@ -104,43 +104,34 @@ export default function AutomationsPage() {
             <OverlaysTile />
           </AutomationGroup>
 
-          {collections && (
-            <>
-              <AutomationGroup title="From your library" about="Collections made from what you already own.">
-                {presets ? (
-                  <>
-                    <FranchiseCard value={presets.franchise} lastRunAt={lastRunAt} isFirst={!anyPreset} />
-                    <AutoAddCard value={presets.autoAdd} lastRunAt={lastRunAt} />
-                    <StudioCard value={presets.studio} lastRunAt={lastRunAt} />
-                    <ActorCard value={presets.actor} lastRunAt={lastRunAt} />
-                  </>
-                ) : (
-                  waiting(4)
-                )}
-              </AutomationGroup>
+          <AutomationGroup title="From your library" about="Collections made from what you already own.">
+            {presets ? (
+              <>
+                <FranchiseCard value={presets.franchise} lastRunAt={lastRunAt} isFirst={!anyPreset} />
+                <AutoAddCard value={presets.autoAdd} lastRunAt={lastRunAt} />
+                <StudioCard value={presets.studio} lastRunAt={lastRunAt} />
+                <ActorCard value={presets.actor} lastRunAt={lastRunAt} />
+              </>
+            ) : (
+              waiting(4)
+            )}
+          </AutomationGroup>
 
-              <AutomationGroup
-                title="Charts, seasons and lists"
-                about="Collections that change by themselves, limited to what you own."
-              >
-                {presets ? (
-                  <>
-                    <ChartsCard value={presets.charts} lastRunAt={lastRunAt} />
-                    <SeasonalCard value={presets.seasonal} lastRunAt={lastRunAt} />
-                  </>
-                ) : (
-                  !error && waiting(2)
-                )}
-                <ListsTile />
-              </AutomationGroup>
-            </>
-          )}
+          <AutomationGroup
+            title="Charts, seasons and lists"
+            about="Collections that change by themselves, limited to what you own."
+          >
+            {presets ? (
+              <>
+                <ChartsCard value={presets.charts} lastRunAt={lastRunAt} />
+                <SeasonalCard value={presets.seasonal} lastRunAt={lastRunAt} />
+              </>
+            ) : (
+              !error && waiting(2)
+            )}
+            <ListsTile />
+          </AutomationGroup>
         </AutomationBoard>
-        {!collections && (
-          <p className="text-sm text-muted-foreground">
-            The automations that make collections only work with Plex for now.
-          </p>
-        )}
       </div>
     </main>
   );

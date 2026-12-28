@@ -6,7 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight, Plug } from "lucide-react";
 import type { DashboardData, LibrarySection, MediaItem, PagedResult } from "@metamagic/shared";
 import { api } from "@/lib/api";
-import { SERVER_NAMES, useServer } from "@/lib/use-server";
+import { SERVER_NAMES } from "@/lib/use-server";
 import { cn, imageUrl } from "@/lib/utils";
 import { useCountUp } from "@/lib/use-count-up";
 import { buttonClass } from "@/components/ui/button";
@@ -364,7 +364,6 @@ const WAFFLE = 48;
 
 function CollectionsCard({ data }: { data: DashboardData }) {
   const n = data.collectionCount;
-  const { collections } = useServer();
   return (
     <StatCard
       href="/collections"
@@ -387,7 +386,7 @@ function CollectionsCard({ data }: { data: DashboardData }) {
         </div>
       }
       footLeft={n > WAFFLE ? `Each dot is one, ${WAFFLE} shown` : "Each dot is one collection"}
-      footRight={collections ? "Scan for more" : "In Jellyfin"}
+      footRight="Scan for more"
     />
   );
 }

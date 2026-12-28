@@ -1,8 +1,9 @@
 import type { FastifyBaseLogger } from "fastify";
 import type { MediaServer } from "./media-server.js";
-import { getAppSetting, serverKey, setAppSetting } from "./db.js";
+import { getAppSetting, listSmartQueries, serverKey, setAppSetting } from "./db.js";
 import { mediuxAutoSyncEnabled, runMediuxAutoSync } from "./mediux-sync.js";
 import { presetAutomationsAnyEnabled, runPresetAutomations } from "./automations.js";
+import { refillSmartCollections } from "./smart.js";
 import { autoOverlays, overlaysNeedALook, runAutoOverlays } from "./overlays.js";
 
 // "_2": it counts episodes since 0.44. The old one counted shows, so a new episode went unnoticed.
@@ -26,7 +27,8 @@ export async function librarySignature(client: MediaServer): Promise<string> {
  */
 export async function runWatcherTick(client: MediaServer, log: FastifyBaseLogger): Promise<void> {
   // Nothing to react with — skip the Plex calls entirely.
-  if (!mediuxAutoSyncEnabled() && !presetAutomationsAnyEnabled() && !autoOverlays().length) return;
+  const smart = client.kind === "jellyfin" && listSmartQueries().size > 0;
+  if (!mediuxAutoSyncEnabled() && !presetAutomationsAnyEnabled() && !autoOverlays().length && !smart) return;
 
   let sig: string;
   try {
@@ -50,6 +52,7 @@ export async function runWatcherTick(client: MediaServer, log: FastifyBaseLogger
 
   setAppSetting(key, sig);
   log.info("library change detected — running automations");
+  await refillSmartCollections(client, log, true);
   try {
     await runMediuxAutoSync(client, log);
   } catch (err) {

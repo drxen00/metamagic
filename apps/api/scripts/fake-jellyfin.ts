@@ -1,7 +1,8 @@
 /**
  * The parts of Jellyfin 12's API that MetaMagic uses, for check-jellyfin.ts.
  * Where the real one is dangerous this one is too: an edit empties whatever it
- * isn't sent, and images only arrive whole as base64.
+ * isn't sent, images only arrive whole as base64, a second collection with the
+ * same folder replaces the first, and deleting a folder deletes what's in it.
  */
 import http from "node:http";
 import crypto from "node:crypto";
@@ -29,6 +30,12 @@ export async function startFakeJellyfin(
   const items = new Map<string, Item>();
   const pictures = new Map<string, Picture[]>(); // "<id>/Primary"
   const requests: string[] = [];
+  const failing = { links: false };
+  const libraries = [
+    { ItemId: MOVIES, Name: "Movies", CollectionType: "movies" },
+    { ItemId: id("lib-music"), Name: "Music", CollectionType: "music" },
+    { ItemId: SHOWS, Name: "TV", CollectionType: "tvshows" },
+  ];
   const paint = (n: number, w = 1000, h = 1500) =>
     sharp({ create: { width: w, height: h, channels: 3, background: { r: (n * 37) % 255, g: (n * 91) % 255, b: 120 } } })
       .jpeg()
@@ -60,7 +67,14 @@ export async function startFakeJellyfin(
       Genres: [genres[n % 2].Name],
       Studios: [{ Name: "Studio One", Id: id("studio") }],
       ProviderIds: { Tmdb: String(1000 + n), Imdb: `tt${n}` },
-      People: [{ Name: "Somebody", Id: id("somebody"), Role: "Lead" }],
+      PremiereDate: `${1960 + (n % 60)}-05-01T00:00:00Z`,
+      ProductionLocations: n % 10 === 0 ? ["France", "Italy"] : ["Italy"],
+      People: [
+        { Name: "Somebody", Id: id("somebody"), Role: "Lead", Type: "Actor" },
+        { Name: `Director ${n % 5}`, Id: id(`director-${n % 5}`), Type: "Director" },
+        // Only acts in this one, which mustn't count as directing it.
+        ...(n === 1 ? [{ Name: "Director 0", Id: id("director-0"), Type: "Actor" }] : []),
+      ],
       UserData: { Played: n % 3 === 0, PlayCount: n % 3 === 0 ? 2 : 0 },
       MediaSources: [
         {
@@ -81,15 +95,25 @@ export async function startFakeJellyfin(
     const season = id(`season-${s}`);
     await add(s, { Id: season, parent: show, Type: "Season", Name: `Season ${s}`, IndexNumber: s, SeriesId: show, ChildCount: 2 });
     for (const e of [1, 2]) {
-      await add(e, { Id: id(`episode-${s}-${e}`), parent: season, Type: "Episode", Name: `Episode ${e}`, IndexNumber: e, SeriesId: show, SeasonId: season, DateCreated: new Date().toISOString() });
+      await add(e, { Id: id(`episode-${s}-${e}`), parent: season, Type: "Episode", Name: `Episode ${e}`, MediaSources: [{ MediaStreams: [{ Type: "Video", Width: 3840, Height: 2160, VideoRangeType: "HDR10" }] }], IndexNumber: e, SeriesId: show, SeasonId: season, DateCreated: new Date().toISOString() });
     }
   }
-  await add(5, { Id: id("set-0"), parent: "sets", Type: "BoxSet", Name: "Movie Collection", SortName: "movie collection", ChildCount: 2 });
+  const DATA = "/config/data/collections";
+  const newSet = (name: string, links: string[], Path = `${DATA}/${name.replace(/[<>:"|?*\\/]/g, " ")} [boxset]`) => {
+    const Id = id(`set-${Path.toLowerCase()}`);
+    items.set(Id, { Genres: [], Tags: [], LockedFields: [], Id, parent: "sets", Type: "BoxSet", Name: name, SortName: name.toLowerCase(), Path, links });
+    return Id;
+  };
+  const set0 = newSet("Movie Collection", [id("movie-0"), id("movie-1")]);
+  await add(5, items.get(set0)!);
 
   // Like Jellyfin's, the tag follows the file's date as well.
   const tagOf = (p: Picture) => crypto.createHash("md5").update(p.body).update(String(p.at)).digest("hex");
-  const dto = (i: Item, full: boolean) => {
-    const { parent: _parent, People, LockedFields, LockData, ...rest } = i;
+  const dto = (i: Item, full: boolean, fields = "") => {
+    const { parent: _parent, links, People, LockedFields, LockData, ...rest } = i;
+    if (links) rest.ChildCount = links.length;
+    // Only there when asked for.
+    if (!full) for (const f of ["Path", "MediaSources", "ProductionLocations"]) if (!fields.includes(f)) delete rest[f];
     const primary = pictures.get(`${i.Id}/Primary`)?.[0];
     return {
       ...rest,
@@ -104,22 +128,26 @@ export async function startFakeJellyfin(
   function query(q: URLSearchParams) {
     const get = (k: string) => q.get(k) ?? undefined;
     const ids = get("ids")?.split(",");
+    const set = items.get(get("parentId") ?? "")?.links && items.get(get("parentId")!);
     let found = [...items.values()].filter(
       (i) =>
         (!ids || ids.includes(i.Id)) &&
-        (!get("parentId") || (get("recursive") === "true" ? under(i, get("parentId")!) : i.parent === get("parentId"))) &&
+        (!set || set.links.includes(i.Id)) &&
+        (!get("personIds") || (i.People ?? []).some((p: Item) => get("personIds")!.split(",").includes(p.Id) && (!get("personTypes") || p.Type === get("personTypes")))) &&
+        (!get("parentId") || !!set || (get("recursive") === "true" ? under(i, get("parentId")!) : i.parent === get("parentId"))) &&
         (!get("includeItemTypes") || i.Type === get("includeItemTypes")) &&
         (!get("searchTerm") || i.Name.toLowerCase().includes(get("searchTerm")!.toLowerCase())) &&
         (!get("years") || i.ProductionYear === Number(get("years"))) &&
         (get("isPlayed") !== "false" || !i.UserData?.Played) &&
-        (!get("genreIds") || i.Genres.some((g: string) => id(`genre-${g}`) === get("genreIds"))),
+        (!get("genreIds") || i.Genres.some((g: string) => get("genreIds")!.split(",").includes(id(`genre-${g}`)))),
     );
-    const by = (get("sortBy") ?? "SortName").split(",")[0];
+    const by = set && !q.has("sortBy") ? (set.DisplayOrder ?? "PremiereDate") : (get("sortBy") ?? "SortName").split(",")[0];
+    if (by === "Default") found.sort((a, b) => set!.links.indexOf(a.Id) - set!.links.indexOf(b.Id));
     const flip = get("sortOrder") === "Descending" ? -1 : 1;
     found = found.sort((a, b) => ((a[by] ?? "") > (b[by] ?? "") ? 1 : (a[by] ?? "") < (b[by] ?? "") ? -1 : 0) * flip);
     const start = Number(get("startIndex") ?? 0);
     const limit = q.has("limit") ? Number(get("limit")) : Infinity;
-    return { Items: found.slice(start, start + limit).map((i) => dto(i, false)), TotalRecordCount: found.length };
+    return { Items: found.slice(start, start + limit).map((i) => dto(i, false, get("fields"))), TotalRecordCount: found.length };
   }
 
   const server = http.createServer(async (req, res) => {
@@ -146,18 +174,23 @@ export async function startFakeJellyfin(
     const item = items.get(key);
     const kinds = ["Primary", "Backdrop"];
     if (req.method === "GET") {
-      if (url.pathname === "/System/Info") return send(200, { ServerName: "Fake", Id: id("server"), Version: "12.4.0" });
+      if (url.pathname === "/System/Info") return send(200, { ServerName: "Fake", Id: id("server"), Version: "12.4.0", ProgramDataPath: "/config" });
       if (url.pathname === "/Users") return send(200, [{ Id: id("kid"), Policy: { IsAdministrator: false } }, { Id: ADMIN, Policy: { IsAdministrator: true } }]);
       if (url.pathname === "/Library/VirtualFolders")
-        return send(200, [
-          { ItemId: MOVIES, Name: "Movies", CollectionType: "movies" },
-          { ItemId: id("lib-music"), Name: "Music", CollectionType: "music" },
-          { ItemId: SHOWS, Name: "TV", CollectionType: "tvshows" },
-        ]);
+        return send(200, libraries);
       if (url.pathname === "/Genres") {
         const episodes = url.searchParams.has("includeItemTypes") ? [] : [{ Id: id("genre-Game"), Name: "Game" }];
         return send(200, { Items: [...genres, ...episodes] });
       }
+      if (url.pathname === "/Persons") {
+        const type = url.searchParams.get("personTypes");
+        const people = [...items.values()].flatMap((i) => i.People ?? []).filter((p: Item) => p.Type === type);
+        return send(200, { Items: [...new Map(people.map((p: Item) => [p.Id, { Id: p.Id, Name: p.Name }])).values()] });
+      }
+      if (url.pathname === "/Items/Filters")
+        return send(200, { OfficialRatings: [...new Set([...items.values()].flatMap((i) => i.OfficialRating ?? []))] });
+      if (part === "Collections" && item)
+        return send(200, { Items: [...items.values()].filter((i) => i.links?.includes(key)).map((i) => dto(i, false)) });
       if (url.pathname === "/Items") return req.url!.length > 8000 ? send(414) : send(200, query(url.searchParams));
       if (root === "Shows" && item) {
         const parent = part === "Episodes" ? url.searchParams.get("seasonId") : key;
@@ -176,10 +209,23 @@ export async function startFakeJellyfin(
         return send(200, await Promise.all(list));
       }
     }
+    const ids = url.searchParams.get("ids")?.split(",") ?? [];
+    if (root === "Collections" && ids.some((i) => !items.has(i))) return send(500);
+    if (req.method === "POST" && url.pathname === "/Collections") return send(200, { Id: newSet(url.searchParams.get("name")!, ids) });
+    if (root === "Collections" && item?.links && part === "Items") {
+      if (failing.links) return send(500);
+      if (req.method === "POST") item.links.push(...ids.filter((i) => !item.links.includes(i)));
+      if (req.method === "DELETE") item.links = item.links.filter((i: string) => !ids.includes(i));
+      return send(204);
+    }
+    if (req.method === "DELETE" && root === "Items" && item && !part) {
+      for (const i of [...items.values()]) if (i.Id === key || under(i, key)) items.delete(i.Id);
+      return send(204);
+    }
     if (req.method === "POST" && root === "Items" && item) {
       if (!part) {
         const { ImageTags: _i, BackdropImageTags: _b, ...sent } = JSON.parse(body);
-        items.set(key, { Genres: item.Genres, Tags: item.Tags, LockedFields: item.LockedFields, ...sent, Id: key, parent: item.parent, People: sent.People ?? item.People });
+        items.set(key, { Genres: item.Genres, Tags: item.Tags, LockedFields: item.LockedFields, ...sent, Id: key, parent: item.parent, ...(item.links && { links: item.links }), People: sent.People ?? item.People });
         return send(204);
       }
       const slot = `${key}/${type}`;
@@ -206,6 +252,9 @@ export async function startFakeJellyfin(
     items,
     pictures,
     requests,
+    failing,
+    libraries,
+    newSet,
     close: () => (server.closeAllConnections(), server.close()),
   };
 }

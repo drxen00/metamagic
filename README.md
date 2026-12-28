@@ -26,7 +26,7 @@ If you've used [Kometa](https://kometa.wiki), the idea will be familiar: keep a 
 
 It's free, open source and self-hosted, and runs as a single Docker container.
 
-> **Jellyfin (beta):** browsing, editing details, posters and backgrounds, Mediux sets, title cards and overlays work. Collections, and the automations that make them, are Plex only for now.
+> **Jellyfin (beta):** everything below works on Jellyfin too, apart from what Jellyfin has no place for: showing a collection as a row on Home, and choosing how it sits in the library. Holiday collections stay visible all year there. Smart collections are filled by MetaMagic itself, every hour and when something new arrives.
 
 ## What it does
 
@@ -55,12 +55,12 @@ You can also pick artwork from TMDb in the languages you prefer, use images from
 
 ### Collections
 
-**Scan my library** suggests collections from what you already own: franchises, actors and studios. Create them in a click, see which films you're missing, and choose where each collection appears in Plex. **Generate poster** designs a matching poster in six styles, from the collection's own artwork or drawn for one of 20 themes, like Horror or Best of.
+**Scan my library** suggests collections from what you already own: franchises, actors and studios. Create them in a click, see which films you're missing, and choose where each collection appears in Plex, or its order in Jellyfin. **Generate poster** designs a matching poster in six styles, from the collection's own artwork or drawn for one of 20 themes, like Horror or Best of.
 
 You can also build your own:
 
 - **From a list.** Paste a link to an MDBList or TMDb list, and the collection follows it. Lists from IMDb, Trakt and Letterboxd work through a free MDBList account.
-- **Smart.** Choose a genre, years, rating, quality or unwatched, and Plex keeps it filled.
+- **Smart.** Choose a genre, years, rating, quality or unwatched, and it keeps itself filled.
 - **By hand.** Pick the titles yourself.
 
 <p align="center">
@@ -76,7 +76,7 @@ Each one is a tile with a switch, sorted into groups you can search. Click it fo
 - **New movies in existing collections**, which puts new arrivals where they belong.
 - **List collections**, checked on the schedule you choose. They can ask before changing anything.
 - **Trending, popular and top rated**, limited to what you own and kept in chart order.
-- **Seasonal collections** for Christmas, Halloween, Thanksgiving and Valentine's Day, shown on Home only during their dates (Home rows need Plex Pass).
+- **Seasonal collections** for Christmas, Halloween, Thanksgiving and Valentine's Day, shown on Plex's Home only during their dates (Home rows need Plex Pass).
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/automations.webp" alt="Automations page with tiles in three groups: artwork, your library, and charts, seasons and lists" width="900" />
@@ -104,7 +104,7 @@ Search, sort and filter large libraries as a poster grid. Open a title to edit i
 
 - **Activity** lists what MetaMagic changed, when, and what triggered it.
 - **Radarr and Sonarr** can fetch missing collection movies and show seasons. You confirm each request, or opt in to automatic requests for new franchise films.
-- **Discord** notifications, with a switch for each kind of event. Each message says whether it's about Plex or Jellyfin, and you can choose to hear from one or both.
+- **Discord** notifications, with a switch for each kind of event. Each message says whether it's about Plex or Jellyfin and has that server's color, and you can choose to hear from one or both.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/activity.webp" alt="Activity page listing recent artwork changes" width="900" />

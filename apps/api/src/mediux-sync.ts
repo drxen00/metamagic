@@ -56,7 +56,7 @@ export function mediuxLastCheckedAt(): number | undefined {
  * A cheap fingerprint of "has anything changed that could need a re-sync".
  * - shows: each season with its episode count ("show2:1x10,2x8") — a new
  *   season *or* a new episode flips it, from the single seasons listing
- * - collections: the collection's size + its library's total (a new movie
+ * - collections: the collection's size + its library's total (on Jellyfin: every movie library's) (a new movie
  *   anywhere in the library flips it, which is when we re-check membership)
  */
 export async function computeSignature(
@@ -75,6 +75,9 @@ export async function computeSignature(
   if (item.librarySectionId) {
     const page = await client.sectionItems(item.librarySectionId, { offset: 0, limit: 1 });
     total = page.totalSize;
+  } else if (client.kind === "jellyfin") {
+    const movies = (await client.sections()).filter((s) => s.type === "movie");
+    for (const s of movies) total += await client.sectionCount(s.id);
   }
   return `coll:${children.length}:${total}`;
 }
@@ -293,9 +296,10 @@ export async function syncWatch(
   // whatever it added. Falls back to a plain re-apply if the TMDb link is
   // unknown (so "Run now" still restyles the existing members).
   const item = await client.item(watch.ratingKey).catch(() => undefined);
-  const sectionId = item?.librarySectionId;
+  // A Jellyfin collection belongs to no library.
+  const sectionId = item?.librarySectionId ?? (item && client.kind === "jellyfin" ? "" : undefined);
 
-  if (watch.tmdbId && sectionId) {
+  if (watch.tmdbId && sectionId !== undefined) {
     const rule = watchRule(watch, sectionId);
     // evaluateRule reports RuleChanges; surface each added film in the same
     // job feed as MediUX results so "Run now" shows what it added.

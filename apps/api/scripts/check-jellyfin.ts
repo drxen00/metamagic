@@ -197,7 +197,7 @@ assert.deepEqual([sent.length, sent[0].body.ids.length, sent[0].url.split("?")[0
 assert.deepEqual([(await audience()).applied, (await audience()).current], [1, 2], "a key added later brings the badge");
 await overlays.restoreAll(client, [film]);
 
-// Discord messages say which server they're about, and one of the two can be switched off
+// Discord messages say which server they're about, in its color, and one of the two can be switched off
 const { notifyActivityEvent, sendTestNotification } = await import("../src/notify.js");
 db.saveConnection({ kind: "plex", url: fake.url, token: KEY, serverName: "Fake", machineIdentifier: "x", serverVersion: "12" });
 db.setAppSetting("discord_webhook_url", "https://discord.com/api/webhooks/check");
@@ -207,11 +207,11 @@ const news = async () => {
     await db.onServer(kind, () => notifyActivityEvent({ id: 0, ts: Date.now(), kind: "download-request", title: "x", status: "ok" }));
   }
   await sendTestNotification("https://discord.com/api/webhooks/check");
-  return sent.map(({ body: { embeds: [e] } }) => e.author?.name ?? e.description.match(/News from (.+?) will/)[1]);
+  return sent.map(({ body: { embeds: [e] } }) => [e.author?.name ?? e.description.match(/News from (.+?) will/)[1], e.color.toString(16)].join());
 };
-assert.deepEqual(await news(), ["Plex", "Jellyfin", "Plex and Jellyfin"]);
+assert.deepEqual(await news(), ["Plex,e5a00d", "Jellyfin,a4dc", "Plex and Jellyfin,ffffff"]);
 db.setAppSetting("discord_servers", JSON.stringify({ plex: false }));
-assert.deepEqual(await news(), ["Jellyfin", "Jellyfin"]);
+assert.deepEqual(await news(), ["Jellyfin,a4dc", "Jellyfin,ffffff"]);
 db.setAppSetting("discord_webhook_url", "");
 db.deleteConnection("plex");
 db.deleteConnection("jellyfin");
@@ -260,11 +260,182 @@ db.deleteConnection("jellyfin");
 assert.equal(db.onServer("jellyfin", plexClient), null);
 assert.equal(plexClient()?.kind, "plex");
 
-// Collections can be read, not changed
-assert.equal((await client.collections()).length, 1);
-await assert.rejects(client.deleteCollection(), /can't change collections on Jellyfin yet/);
+// Collections: made, filled, ordered and deleted
+const movieIds = (...numbers: number[]) => numbers.map((n) => id(`movie-${n}`));
+const inside = async (key: string) => (await client.collectionChildren(key)).map((c) => c.ratingKey);
+const made = await client.createCollection(MOVIES, "movie", "Mine: all", movieIds(5, 3, 4));
+assert.deepEqual((await client.collections()).map((c) => [c.title, c.childCount, c.smart]), [["Mine: all", 3, undefined], ["Movie Collection", 2, undefined]]);
+assert.deepEqual(await inside(made.ratingKey), movieIds(3, 4, 5), "by release date, like Jellyfin does");
+await assert.rejects(client.createCollection(MOVIES, "movie", "mine? ALL", movieIds(1)), { status: 409 }, "the same folder");
+await client.editItem(await client.item(made.ratingKey), { title: "Renamed" });
+await assert.rejects(client.createCollection(MOVIES, "movie", "Mine: all", movieIds(1)), /Renamed” was called that before/);
+await client.addToCollection(made.ratingKey, movieIds(9, 8));
+await client.removeFromCollection(made.ratingKey, id("movie-4"));
+await client.setCollectionOrder(made.ratingKey, movieIds(9, 1, 5));
+assert.deepEqual(await inside(made.ratingKey), movieIds(9, 5, 3, 8), "the ones asked for first, the rest behind");
+assert.deepEqual((await client.collectionDisplay(made.ratingKey)).sort, "custom");
+const asked = fake.requests.length;
+await client.setCollectionOrder(made.ratingKey, movieIds(9, 5));
+assert.ok(!fake.requests.slice(asked).some((r) => /^(POST|DELETE)/.test(r)), "already in order: nothing moves");
+await client.setCollectionDisplay(made.ratingKey, { sort: "alpha" });
+assert.deepEqual(await inside(made.ratingKey), movieIds(3, 5, 8, 9));
+await assert.rejects(client.setCollectionDisplay(made.ratingKey, { home: true }), { status: 400 });
+assert.deepEqual((await client.withCollections([await client.item(id("movie-9"))]))[0].collections?.map((c) => c.tag), ["Renamed"]);
+assert.deepEqual((await client.withCollections(await client.items(movieIds(0, 2, 9)))).map((i) => i.collections?.length), [1, undefined, 1]);
+const big = await client.createCollection(MOVIES, "movie", "Big", all.slice(0, 250).map((i) => i.ratingKey));
+assert.equal((await inside(big.ratingKey)).length, 250);
 
-assert.ok(!fake.requests.some((r) => r.startsWith("DELETE")), "a DELETE would remove files");
+// Reordering that breaks off halfway loses nothing
+await client.setCollectionDisplay(made.ratingKey, { sort: "custom" });
+const post = (client as any).link.bind(client);
+(client as any).link = () => Promise.reject(new Error("down"));
+await assert.rejects(client.setCollectionOrder(made.ratingKey, movieIds(8, 3)));
+assert.equal(fake.items.get(made.ratingKey)!.links.length < 4, true, "it did break off");
+fake.failing.links = true;
+(client as any).link = post;
+await assert.rejects(client.setCollectionOrder(made.ratingKey, movieIds(8, 3)), { status: 409 });
+fake.failing.links = false;
+await client.collections();
+assert.deepEqual([...(await inside(made.ratingKey))].sort(), movieIds(3, 5, 8, 9).sort());
+assert.equal(db.listMoves().length, 0);
+
+// Smart ones, which MetaMagic fills itself
+const { smartQuery } = await import("../src/smart-query.js");
+const { refillSmartCollections } = await import("../src/smart.js");
+const [moviesLib, showsLib] = sections;
+const finds = async (section: typeof moviesLib, filter: object) =>
+  (await client.filteredItems(section.id, smartQuery(section.type, { sort: "title", ...filter }), 1000)).total;
+const pickId = async (field: "director" | "actor" | "country", name: string) =>
+  (await client.filterChoices(moviesLib, field)).find((c) => c.title === name)!.id;
+const [dramaId, comedyId] = choices.map((c) => c.id);
+const counts = {
+  all: await finds(moviesLib, {}),
+  bothGenres: await finds(moviesLib, { genre: [dramaId, comedyId] }),
+  allGenres: await finds(moviesLib, { genre: [dramaId, comedyId], allGenres: true }),
+  country: await finds(moviesLib, { country: [await pickId("country", "France")] }),
+  director: await finds(moviesLib, { director: [await pickId("director", "Director 0")] }),
+  directorAndGenre: await finds(moviesLib, { director: [await pickId("director", "Director 0")], genre: [dramaId] }),
+  actor: await finds(moviesLib, { actor: [await pickId("actor", "Somebody")] }),
+  rated: await finds(moviesLib, { contentRating: ["PG-13"] }),
+  otherRating: await finds(moviesLib, { contentRating: ["R"] }),
+  uhd: await finds(moviesLib, { resolution: ["4k"] }),
+  hdr: await finds(moviesLib, { hdr: true }),
+  years: await finds(moviesLib, { yearFrom: 1960, yearTo: 1961 }),
+  score: await finds(moviesLib, { minRating: 9.9 }),
+  recent: await finds(moviesLib, { addedDays: 30 }),
+  unwatched: await finds(moviesLib, { unwatched: true }),
+  limited: await finds(moviesLib, { limit: 7 }),
+  shows4k: await finds(showsLib, { resolution: ["4k"], hdr: true }),
+  shows720: await finds(showsLib, { resolution: ["720"] }),
+};
+// The first film lost its genre further up.
+assert.deepEqual(counts, {
+  all: 620, bothGenres: 619, allGenres: 0, country: 62, director: 124, directorAndGenre: 61, actor: 620, rated: 620, otherRating: 0,
+  uhd: 310, hdr: 310, years: 22, score: 12, recent: 30, unwatched: 413, limited: 7, shows4k: 1, shows720: 0,
+});
+const top = await client.createSmartCollection(moviesLib, "Newest", smartQuery("movie", { sort: "added", limit: 5 }));
+assert.deepEqual(await inside(top.ratingKey), movieIds(0, 1, 2, 3, 4));
+assert.deepEqual((await client.collections()).filter((c) => c.smart).map((c) => [c.title, c.sectionId]), [["Newest", MOVIES]]);
+await assert.rejects(client.addToCollection(top.ratingKey, movieIds(9)), /smart collection/);
+await assert.rejects(client.smartQueryOf(made.ratingKey), { status: 400 });
+// A film arrives, somebody adds another by hand: the next look puts both right
+fake.items.set(id("new"), { ...fake.items.get(film)!, Id: id("new"), Name: "New", DateCreated: new Date().toISOString() });
+fake.items.get(top.ratingKey)!.links.push(id("movie-50"));
+await refillSmartCollections(client, console as never, true);
+assert.deepEqual(await inside(top.ratingKey), [id("new"), ...movieIds(0, 1, 2, 3)]);
+fake.items.delete(id("new"));
+const mix = smartQuery("movie", { sort: "random", limit: 5 });
+assert.deepEqual((await client.filteredItems(MOVIES, mix, 5)).items, (await client.filteredItems(MOVIES, mix, 5)).items, "the same mix all day");
+
+// Deleting: only what Jellyfin made itself, and never a film
+const filmsBefore = [...fake.items.values()].filter((i) => i.Type === "Movie").length;
+const folder = fake.newSet("On disk", [], "/media/movies/On disk [boxset]");
+fake.items.set(id("inside"), { ...fake.items.get(film)!, Id: id("inside"), parent: folder });
+await assert.rejects(client.deleteCollection(folder), /could delete the titles in it/);
+await assert.rejects(client.deleteCollection(film), { status: 400 });
+for (const key of [made.ratingKey, top.ratingKey, big.ratingKey]) await client.deleteCollection(key);
+assert.deepEqual([(await client.collections()).map((c) => c.title), db.listSmartQueries().size], [["Movie Collection", "On disk"], 0]);
+assert.equal([...fake.items.values()].filter((i) => i.Type === "Movie").length, filmsBefore + 1);
+fake.items.delete(folder);
+fake.items.delete(id("inside"));
+
+// Each server has its own automations and rules
+const automations = await import("../src/automations.js");
+db.onServer("jellyfin", () => automations.setChartAutomation({ enabled: true, charts: [], showOnHome: true }));
+assert.deepEqual((["plex", "jellyfin"] as const).map((k) => db.onServer(k, automations.presetAutomationsAnyEnabled)), [false, true]);
+const rule = (sectionId: string) =>
+  db.createRule({ name: sectionId, enabled: true, requireApproval: false, sectionId, source: { kind: "tmdb-keyword", keywordId: 1, keywordName: "x" }, collectionTitle: "X", addMatching: true, removeStrays: false, keepOrder: false, schedule: "daily" });
+for (const section of ["1", MOVIES]) {
+  const { id: ruleId } = rule(section);
+  db.recordRun({ ruleId, ruleName: section, startedAt: 1, status: "applied", trigger: "manual", addedCount: 0, removedCount: 0, log: [] });
+}
+for (const [kind, section] of [["plex", "1"], ["jellyfin", MOVIES]] as const) {
+  assert.deepEqual(db.onServer(kind, () => [db.listRules().map((r) => r.sectionId), db.listRuns().map((r) => r.ruleName)]), [[section], [section]]);
+}
+
+// The automations themselves, with TMDb's answers made up. A second library holds another copy of film 1.
+const kids = id("lib-kids");
+fake.libraries.push({ ItemId: kids, Name: "Kids", CollectionType: "movies" });
+fake.items.set(id("copy"), { ...fake.items.get(id("movie-1"))!, Id: id("copy"), parent: kids });
+const page1 = (...ids: number[]) => ({ total_pages: 1, results: ids.map((i) => ({ id: i, title: `T${i}`, release_date: "2000-01-01" })) });
+let trending = page1(1005, 1001, 9, 1003);
+const tmdb: Record<string, () => unknown> = {
+  "/trending/movie/week": () => trending,
+  "/search/keyword": () => ({ results: [{ id: 5, name: "christmas" }] }),
+  "/discover/movie": () => page1(1001, 1010),
+  "/collection/77": () => ({ id: 77, name: "Saga Collection", parts: page1(1001, 1002, 1011).results }),
+  "/person/8/movie_credits": () => ({ cast: [1020, 1021].map((i) => ({ id: i, title: "x", order: 0 })) }),
+};
+globalThis.fetch = async (input, init) => {
+  const url = new URL(input instanceof Request ? input.url : input);
+  if (url.host !== "api.themoviedb.org") return realFetch(input, init);
+  const at = url.pathname.slice(2);
+  const film = Number(at.match(/^\/movie\/(\d+)$/)?.[1]);
+  if (film) return Response.json({ id: film, belongs_to_collection: [1001, 1002, 1011].includes(film) ? { id: 77, name: "Saga Collection" } : null });
+  return tmdb[at] ? Response.json(tmdb[at]()) : new Response("{}", { status: 404 });
+};
+db.setAppSetting("tmdb_api_key", "made up");
+const quiet = { info() {}, error: (e: unknown) => assert.fail(JSON.stringify(e, Object.getOwnPropertyNames((e as { err: object }).err))) } as never;
+const called = async (title: string) => (await client.collections()).filter((c) => c.title === title);
+const holds = async (title: string) => inside((await called(title))[0].ratingKey);
+await db.onServer("jellyfin", async () => {
+  automations.setChartAutomation({ enabled: true, charts: ["trending-movie"], showOnHome: true });
+  await automations.runChartAutomation(client, quiet);
+  assert.deepEqual(await holds("Trending movies"), [id("movie-5"), id("movie-1"), id("copy"), id("movie-3")], "one for both libraries, in chart order");
+  trending = page1(1003, 1005, 1006);
+  await automations.runChartAutomation(client, quiet);
+  assert.deepEqual(await holds("Trending movies"), movieIds(3, 5, 6));
+  assert.equal((await called("Trending movies")).length, 1);
+
+  automations.setSeasonalAutomation({ enabled: true, seasons: ["christmas"] });
+  for (let runs = 0; runs < 2; runs++) await automations.runSeasonalAutomation(client, quiet);
+  assert.deepEqual((await holds("Christmas")).sort(), [id("movie-1"), id("copy"), id("movie-10")].sort());
+
+  automations.setActorAutomation({ enabled: true, actors: [{ personId: 8, name: "Lead", minMovies: 2, maxBilling: 3 }] });
+  await automations.runActorAutomation(client, quiet);
+  assert.deepEqual((await holds("Lead")).sort(), movieIds(20, 21).sort());
+
+  automations.setFranchiseAutoCreate({ enabled: true, minMovies: 2 });
+  for (let runs = 0; runs < 2; runs++) await automations.runFranchiseAutoCreate(client, quiet);
+  assert.equal((await called("Saga Collection")).length, 1);
+  const saga = (await called("Saga Collection"))[0].ratingKey;
+  await client.removeFromCollection(saga, id("movie-11"));
+  automations.setAutoAddExisting({ enabled: true, excludeRatingKeys: [] });
+  await automations.runAutoAddExisting(client, quiet);
+  assert.ok((await inside(saga)).includes(id("movie-11")), "the film that arrived later joins");
+
+  // A rule only takes out titles from its own library
+  const { runRule } = await import("../src/rules.js");
+  const both = await client.createCollection(MOVIES, "movie", "Followed", [id("copy"), id("movie-30")]);
+  const { id: ruleId } = db.createRule({ ...db.listRules()[0], collectionTitle: "Followed", removeStrays: true, source: { kind: "tmdb-collection", tmdbCollectionId: 77, tmdbCollectionName: "Saga" } });
+  const run = await runRule(client, db.listRules().find((r) => r.id === ruleId)!, "manual");
+  assert.equal(run.status, "applied");
+  assert.deepEqual((await inside(both.ratingKey)).sort(), [id("copy"), ...movieIds(1, 2, 11)].sort());
+});
+globalThis.fetch = realFetch;
+
+const deleted = fake.requests.filter((r) => r.startsWith("DELETE /Items/"));
+assert.equal(deleted.length, 3, "only the three collections");
 assert.ok(!fake.requests.some((r) => /good|wrong/i.test(r)), "the key never goes into an address");
 fake.close();
 console.log(`Jellyfin client OK (${fake.requests.length} requests)`);

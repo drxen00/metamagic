@@ -33,7 +33,7 @@ export function AddToCollectionDialog({
     queryKey: ["collections", sectionId],
     queryFn: () => api<PlexCollection[]>(`/api/collections?sectionId=${sectionId}`),
     enabled: open,
-    // Plex fills smart ones by itself.
+    // Smart ones fill themselves.
     select: (all) => all.filter((c) => !c.smart),
   });
 
