@@ -7,7 +7,7 @@ import type {
   RuleRun,
   RuleSource,
 } from "@metamagic/shared";
-import type { PlexClient } from "./plex.js";
+import type { MediaServer } from "./media-server.js";
 import { PlexError } from "./plex.js";
 import {
   applyMediux,
@@ -64,7 +64,7 @@ const sameTitle = (a: string, b: string) => a.trim().toLowerCase() === b.trim().
  * has the rule's title. Undefined when it has yet to be made.
  */
 async function ruleCollection(
-  client: PlexClient,
+  client: MediaServer,
   rule: Rule,
 ): Promise<{ ratingKey: string; children: RuleChange[] } | undefined> {
   const known = rule.collectionRatingKey;
@@ -101,7 +101,7 @@ async function ruleCollection(
  * Preview and real runs share this single code path so they can't drift.
  */
 export async function evaluateRule(
-  client: PlexClient,
+  client: MediaServer,
   rule: Rule,
   { dryRun, report, index }: EvaluateOptions,
 ): Promise<RuleEvaluation & RuleDiff> {
@@ -190,7 +190,7 @@ export async function evaluateRule(
 
 /** Apply a previously computed diff (used by real runs and by approvals). */
 export async function applyChanges(
-  client: PlexClient,
+  client: MediaServer,
   rule: Rule,
   { toAdd, toRemove, order }: RuleDiff,
   report?: ProgressReporter<RuleChange>,
@@ -269,7 +269,7 @@ export function runRule(...args: Parameters<typeof runRuleOnce>): Promise<RuleRu
 }
 
 async function runRuleOnce(
-  client: PlexClient,
+  client: MediaServer,
   rule: Rule,
   trigger: "manual" | "schedule",
   report?: ProgressReporter<RuleChange>,

@@ -1,5 +1,6 @@
 import sharp from "sharp";
 import type {
+  EditItemInput,
   FilterOption,
   LibraryQuery,
   LibrarySection,
@@ -14,6 +15,7 @@ import type {
 import { COLLECTION_MODES, COLLECTION_SORTS } from "@metamagic/shared";
 import { CURRENT_VERSION } from "@metamagic/shared/changelog";
 import { mapLimit } from "./map-limit.js";
+import type { Artwork } from "./media-server.js";
 
 /** Plex's collectionMode numbers (collectionSort is just the COLLECTION_SORTS index). */
 const MODE_VALUES: Record<CollectionDisplay["mode"], number> = {
@@ -152,13 +154,19 @@ const KEYS_PER_REQUEST = 200;
 const SECTION_TYPE_IDS: Record<string, number> = { movie: 1, show: 2, artist: 8, photo: 13 };
 
 /** Plex metadata type ids used by the /library/sections/{id}/all edit endpoint. */
-export const EDIT_TYPE_IDS: Record<string, number> = {
+const EDIT_TYPE_IDS: Record<string, number> = {
   movie: 1,
   show: 2,
   season: 3,
   episode: 4,
   collection: 18,
 };
+
+function editTypeId(itemType: string): number {
+  const id = EDIT_TYPE_IDS[itemType];
+  if (!id) throw new PlexError(`Editing is not supported for type "${itemType}"`, 400);
+  return id;
+}
 
 export class PlexClient {
   constructor(
@@ -603,24 +611,46 @@ export class PlexClient {
   }
 
   /**
-   * Edit metadata fields via the section-level PUT endpoint (the same API the
-   * Plex web editor uses). Values set here are locked so agent refreshes
-   * don't overwrite them.
+   * Change an item's details; false when there was nothing to change. Values set
+   * here are locked so agent refreshes don't overwrite them.
    */
-  async editMetadata(
+  async editItem(item: MediaItem, edit: EditItemInput): Promise<boolean> {
+    if (!item.librarySectionId) {
+      throw new PlexError("Could not determine the item's library section.", 500);
+    }
+    const params = {
+      ...this.buildFieldParams({
+        title: edit.title,
+        titleSort: edit.titleSort,
+        summary: edit.summary,
+      }),
+      ...(edit.addLabels?.length || edit.removeLabels?.length
+        ? this.buildTagParams("label", item.labels, edit.addLabels, edit.removeLabels)
+        : {}),
+      ...(edit.addGenres?.length || edit.removeGenres?.length
+        ? this.buildTagParams("genre", item.genres, edit.addGenres, edit.removeGenres)
+        : {}),
+    };
+    if (Object.keys(params).length === 0) return false;
+    await this.editMetadata(item.librarySectionId, item.type, item.ratingKey, params);
+    return true;
+  }
+
+  /** The section-level PUT endpoint, the same API the Plex web editor uses. */
+  private async editMetadata(
     sectionId: string,
-    typeId: number,
+    itemType: string,
     ratingKey: string,
     params: Record<string, string | number>,
   ): Promise<void> {
     await this.request(
       `/library/sections/${sectionId}/all`,
-      { type: typeId, id: ratingKey, ...params },
+      { type: editTypeId(itemType), id: ratingKey, ...params },
       { method: "PUT" },
     );
   }
 
-  buildFieldParams(fields: {
+  private buildFieldParams(fields: {
     title?: string;
     titleSort?: string;
     summary?: string;
@@ -635,9 +665,9 @@ export class PlexClient {
     return params;
   }
 
-  buildTagParams(
+  private buildTagParams(
     tagType: "label" | "genre",
-    current: string[],
+    current: string[] = [],
     add: string[] = [],
     remove: string[] = [],
   ): Record<string, string | number> {
@@ -654,12 +684,17 @@ export class PlexClient {
     return params;
   }
 
-  async listArtwork(ratingKey: string, kind: "poster" | "art"): Promise<PlexMetadata[]> {
+  async listArtwork(ratingKey: string, kind: "poster" | "art"): Promise<Artwork[]> {
     const data = await this.request(`/library/metadata/${ratingKey}/${kind}s`);
-    return data.MediaContainer.Metadata ?? [];
+    return (data.MediaContainer.Metadata ?? []).map((m) => ({
+      key: m.ratingKey ?? m.key,
+      preview: m.thumb ?? m.key,
+      provider: m.provider,
+      selected: m.selected,
+    }));
   }
 
-  /** Apply artwork: `url` is either a Plex artwork ratingKey or a remote http(s) URL. */
+  /** Apply artwork: `url` is either a key from listArtwork or a remote http(s) URL. */
   async setArtwork(ratingKey: string, kind: "poster" | "art", url: string): Promise<void> {
     await this.request(`/library/metadata/${ratingKey}/${kind}`, { url }, { method: "PUT" });
   }
@@ -679,12 +714,12 @@ export class PlexClient {
   /** Lock the artwork field (thumb/art) so metadata refreshes keep the choice. */
   async lockArtwork(
     sectionId: string,
-    typeId: number,
+    itemType: string,
     ratingKey: string,
     kind: "poster" | "art",
   ): Promise<void> {
     const field = kind === "poster" ? "thumb" : "art";
-    await this.editMetadata(sectionId, typeId, ratingKey, { [`${field}.locked`]: 1 });
+    await this.editMetadata(sectionId, itemType, ratingKey, { [`${field}.locked`]: 1 });
   }
 
   imageUrl(imagePath: string, width: number, height: number): string {

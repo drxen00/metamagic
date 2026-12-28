@@ -160,4 +160,5 @@ above doesn't cover:
 6. Collections per streaming service (A), with the country setting (C2).
 
 **The big one:** Jellyfin and Emby. It's the most requested feature across every tool in
-this space, and the biggest job, because nearly every screen talks to Plex directly.
+this space, and the biggest job. The groundwork is in: the app now talks to a neutral media
+server, with Plex as the only one so far. Jellyfin comes first, then Emby.

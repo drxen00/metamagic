@@ -6,8 +6,7 @@ import {
   type MediuxMatch,
   type PlexCollection,
 } from "@metamagic/shared";
-import type { PlexClient } from "./plex.js";
-import { EDIT_TYPE_IDS } from "./plex.js";
+import type { MediaServer } from "./media-server.js";
 import { fetchRemoteImage } from "./remote-image.js";
 import { BACKGROUND_WAIT_MS } from "./mediux-api.js";
 import { getArtworkSources, recordArtworkSource } from "./db.js";
@@ -317,7 +316,7 @@ export type LibraryIndex = Map<string, IndexedItem>;
  * Index the movies and shows of every library, or of one, by TMDb id, TVDb id
  * and title. When libraries share a title, the plain keys give the first copy.
  */
-export async function indexByIds(client: PlexClient, sectionId?: string): Promise<LibraryIndex> {
+export async function indexByIds(client: MediaServer, sectionId?: string): Promise<LibraryIndex> {
   const index: LibraryIndex = new Map();
   const first = (key: string, item: IndexedItem) => {
     if (!index.has(key)) index.set(key, item);
@@ -370,7 +369,7 @@ const INDEX_TTL = 2 * 60 * 1000;
  * keystroke. Scheduled automations keep calling indexByIds directly so they
  * always see a fresh library.
  */
-export async function getLibraryIndexCached(client: PlexClient): Promise<LibraryIndex> {
+export async function getLibraryIndexCached(client: MediaServer): Promise<LibraryIndex> {
   if (indexCache && Date.now() - indexCache.at < INDEX_TTL) return indexCache.index;
   const index = await indexByIds(client);
   indexCache = { at: Date.now(), index };
@@ -424,22 +423,22 @@ function findCollection(all: PlexCollection[], name: string) {
 }
 
 async function applyImage(
-  client: PlexClient,
+  client: MediaServer,
   ratingKey: string,
   kind: "poster" | "art",
   url: string,
   sectionId: string | undefined,
-  typeId: number,
+  itemType: string,
 ): Promise<void> {
   const img = await fetchRemoteImage(url, BACKGROUND_WAIT_MS);
   await client.uploadArtwork(ratingKey, kind, img.buffer, img.contentType);
   // A new poster replaces whatever overlay backup we had for this item.
   if (kind === "poster") forgetOriginalPoster(ratingKey);
-  if (sectionId) await client.lockArtwork(sectionId, typeId, ratingKey, kind);
+  if (sectionId) await client.lockArtwork(sectionId, itemType, ratingKey, kind);
 }
 
 export async function previewMediux(
-  client: PlexClient,
+  client: MediaServer,
   yamlText: string,
   part: MediuxPart = "all",
 ): Promise<MediuxMatch[]> {
@@ -492,7 +491,7 @@ export interface ProgressReporter<T> {
 }
 
 export async function applyMediux(
-  client: PlexClient,
+  client: MediaServer,
   yamlText: string,
   report?: ProgressReporter<MediuxMatch>,
   part: MediuxPart = "all",
@@ -534,14 +533,13 @@ export async function applyMediux(
     };
     if (hit) {
       try {
-        const typeId = EDIT_TYPE_IDS.collection;
         if (c.urlPoster) {
-          await applyImage(client, hit.ratingKey, "poster", c.urlPoster, hit.sectionId, typeId);
+          await applyImage(client, hit.ratingKey, "poster", c.urlPoster, hit.sectionId, "collection");
           recordArtworkSource(hit.ratingKey, "poster", "mediux", origin.label, origin.url);
           result.applied = true;
         }
         if (c.urlBackground) {
-          await applyImage(client, hit.ratingKey, "art", c.urlBackground, hit.sectionId, typeId);
+          await applyImage(client, hit.ratingKey, "art", c.urlBackground, hit.sectionId, "collection");
           recordArtworkSource(hit.ratingKey, "art", "mediux", origin.label, origin.url);
         }
         result.applied = true;
@@ -585,17 +583,16 @@ export async function applyMediux(
       continue;
     }
 
-    const typeId = EDIT_TYPE_IDS[hit.type] ?? 1;
     const failures: string[] = [];
     try {
       if (e.urlPoster) {
-        await applyImage(client, hit.ratingKey, "poster", e.urlPoster, hit.sectionId, typeId);
+        await applyImage(client, hit.ratingKey, "poster", e.urlPoster, hit.sectionId, hit.type);
         recordArtworkSource(hit.ratingKey, "poster", "mediux", origin.label, origin.url);
         result.applied = true;
         report?.log(`✓ ${hit.title} — poster applied`);
       }
       if (e.urlBackground) {
-        await applyImage(client, hit.ratingKey, "art", e.urlBackground, hit.sectionId, typeId);
+        await applyImage(client, hit.ratingKey, "art", e.urlBackground, hit.sectionId, hit.type);
         recordArtworkSource(hit.ratingKey, "art", "mediux", origin.label, origin.url);
         report?.log(`✓ ${hit.title} — background applied`);
       }
@@ -624,7 +621,7 @@ export async function applyMediux(
                 "poster",
                 sd.urlPoster,
                 hit.sectionId,
-                EDIT_TYPE_IDS.season,
+                "season",
               );
               recordArtworkSource(season.ratingKey, "poster", "mediux", origin.label, origin.url);
               result.appliedSeasons = (result.appliedSeasons ?? 0) + 1;
@@ -658,7 +655,7 @@ export async function applyMediux(
                   "poster",
                   url,
                   hit.sectionId,
-                  EDIT_TYPE_IDS.episode,
+                  "episode",
                 );
                 recordArtworkSource(episode.ratingKey, "poster", "mediux", origin.label, origin.url);
                 result.appliedEpisodes = (result.appliedEpisodes ?? 0) + 1;

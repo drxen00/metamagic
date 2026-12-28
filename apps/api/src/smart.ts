@@ -15,7 +15,8 @@ import {
 } from "@metamagic/shared";
 import { recordActivity } from "./activity.js";
 import { requirePlex } from "./client-store.js";
-import { PlexError, type PlexClient } from "./plex.js";
+import type { MediaServer } from "./media-server.js";
+import { PlexError } from "./plex.js";
 
 /** Smart collections: Plex keeps them filled by itself, from a filter. */
 
@@ -86,18 +87,18 @@ export function parseSmartQuery(type: LibraryType, query: string): SmartFilter |
     : undefined;
 }
 
-async function sectionOf(client: PlexClient, id: string | undefined): Promise<LibrarySection> {
+async function sectionOf(client: MediaServer, id: string | undefined): Promise<LibrarySection> {
   const section = (await client.sections()).find((s) => s.id === id);
   if (!section) throw new PlexError(`Library section ${id} not found`, 404);
   return section;
 }
 
 const CHOICES_TTL = 5 * 60_000;
-let kept: { client: PlexClient; at: number; lists: Map<string, Promise<FilterOption[]>> } | undefined;
+let kept: { client: MediaServer; at: number; lists: Map<string, Promise<FilterOption[]>> } | undefined;
 
 /** What a library offers for a filter. Kept for a while: a big library has 100,000 actors. */
 function choicesOf(
-  client: PlexClient,
+  client: MediaServer,
   section: LibrarySection,
   tag: SmartTag,
 ): Promise<FilterOption[]> {

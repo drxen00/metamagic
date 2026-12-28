@@ -1,6 +1,7 @@
 import type { FastifyBaseLogger } from "fastify";
 import type { Rule } from "@metamagic/shared";
-import { PlexError, type PlexClient } from "./plex.js";
+import type { MediaServer } from "./media-server.js";
+import { PlexError } from "./plex.js";
 import { mapLimit } from "./map-limit.js";
 import {
   clearMediuxWatchSlot,
@@ -58,7 +59,7 @@ export function mediuxLastCheckedAt(): number | undefined {
  *   anywhere in the library flips it, which is when we re-check membership)
  */
 export async function computeSignature(
-  client: PlexClient,
+  client: MediaServer,
   watch: { ratingKey: string; type: "collection" | "show" },
 ): Promise<string> {
   if (watch.type === "show") {
@@ -95,7 +96,7 @@ export interface WatchTarget {
  * else) have no franchise-level target, so they resolve to undefined.
  */
 export async function resolveWatchTarget(
-  client: PlexClient,
+  client: MediaServer,
   scopeRatingKey: string,
   scopeType: "collection" | "show" | "season" | "movie" | undefined,
 ): Promise<WatchTarget | undefined> {
@@ -158,7 +159,7 @@ export function changedSeasons(before: string | undefined, after: string): strin
  * taken from the set; earlier sets are kept for the kinds this one didn't bring.
  */
 export async function rememberMediuxSet(
-  client: PlexClient,
+  client: MediaServer,
   scopeRatingKey: string,
   scopeType: "collection" | "show" | "season" | "movie" | undefined,
   yaml: string,
@@ -203,7 +204,7 @@ export function partForSlot(slot: MediuxSetSlot, targetRatingKey: string | undef
  * always wins for episode cards.
  */
 async function applyShowSets(
-  client: PlexClient,
+  client: MediaServer,
   watch: MediuxWatchFull,
   report?: ProgressReporter<MediuxMatch>,
   onlySeasons?: string[],
@@ -262,7 +263,7 @@ export interface SyncOutcome {
  * collection gained no new members (used by "Run now").
  */
 export async function syncWatch(
-  client: PlexClient,
+  client: MediaServer,
   watch: MediuxWatchFull,
   opts: {
     force: boolean;
@@ -343,7 +344,7 @@ export async function syncWatch(
  * timeline entry, no Discord ping. Everything that did change is logged to the
  * timeline individually and reported to Discord as a single batched message.
  */
-export async function runMediuxAutoSync(client: PlexClient, log: FastifyBaseLogger): Promise<void> {
+export async function runMediuxAutoSync(client: MediaServer, log: FastifyBaseLogger): Promise<void> {
   // The scheduler and the watcher both call this; overlapping sweeps would
   // download the same images twice. Whatever this one misses, the next tick gets.
   if (sweeping || !mediuxAutoSyncEnabled()) return;
@@ -357,7 +358,7 @@ export async function runMediuxAutoSync(client: PlexClient, log: FastifyBaseLogg
 
 let sweeping = false;
 
-async function sweep(client: PlexClient, log: FastifyBaseLogger): Promise<void> {
+async function sweep(client: MediaServer, log: FastifyBaseLogger): Promise<void> {
   const mode = mediuxSyncMode();
   const now = Date.now();
   setAppSetting("mediux_last_check", String(now));
