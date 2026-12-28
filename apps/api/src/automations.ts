@@ -16,7 +16,7 @@ import { mapLimit } from "./map-limit.js";
 import { getAppSetting, listRules, recordArtworkSource, serverKey, setAppSetting } from "./db.js";
 import { discoverCollections } from "./discover.js";
 import { copyIn, indexByIds, type IndexedItem, type LibraryIndex } from "./mediux.js";
-import { normTitle } from "./actor-suggest.js";
+import { normTitle, storedSuggestions } from "./actor-suggest.js";
 import { resolveTmdbCollection } from "./collection-match.js";
 import {
   chartTmdbIds,
@@ -113,9 +113,12 @@ export function setSeasonalAutomation(cfg: SeasonalAutomation): void {
 /**
  * Titles of the collections MetaMagic fills by itself. Whatever they hold, they
  * aren't a franchise: holiday films under "Halloween" aren't the Michael Myers series.
+ * The same goes for the actors and studios the scan found, automated or not.
  */
 export function managedCollectionTitles(): Set<string> {
+  const scanned = storedSuggestions();
   const names = [
+    ...[...scanned.actors, ...(scanned.studios ?? [])].map((s) => s.name),
     ...getStudioAutomation().studios.map((s) => s.name),
     ...getActorAutomation().actors.map((a) => a.name),
     ...getChartAutomation().charts.map((id) => CHARTS[id].name),
@@ -176,6 +179,7 @@ export async function runFranchiseAutoCreate(
       });
       log.info({ name: s.name }, "franchise auto-create");
     } catch (err) {
+      opts.report?.log(`✗ ${s.name} — ${err instanceof Error ? err.message : "failed"}`);
       log.error({ err, name: s.name }, "franchise auto-create failed");
     }
   }
@@ -233,6 +237,7 @@ export async function runAutoAddExisting(
       });
       log.info({ collection: coll.title, added: toAdd.length }, "auto-add to existing");
     } catch (err) {
+      opts.report?.log(`✗ ${coll.title} — ${err instanceof Error ? err.message : "failed"}`);
       log.error({ err, collection: coll.title }, "auto-add to existing failed");
     }
   });
@@ -273,6 +278,7 @@ export async function runStudioAutomation(
       });
       log.info({ studio: studio.name }, "studio automation");
     } catch (err) {
+      opts.report?.log(`✗ ${studio.name} — ${err instanceof Error ? err.message : "failed"}`);
       log.error({ err, studio: studio.name }, "studio automation failed");
     }
   }
@@ -766,15 +772,30 @@ export async function runAutoRequest(client: MediaServer, log: FastifyBaseLogger
   }
 }
 
+let turn: Promise<unknown> = Promise.resolve();
+
+/** One run after the other: two at once would each make the collection that's missing. */
+export function inTurn(run: () => Promise<void>): Promise<void> {
+  const mine = turn.then(run);
+  turn = mine.catch(() => {});
+  return mine;
+}
+
 /**
  * Scheduler entry point — the preset automations. Gated to once per day on the
  * time-based tick; `ignoreGate` lets the change-watcher fire them the moment new
  * content appears.
  */
-export async function runPresetAutomations(
+export const runPresetAutomations = (
   client: MediaServer,
   log: FastifyBaseLogger,
   opts: { ignoreGate?: boolean } = {},
+): Promise<void> => inTurn(() => presetSweep(client, log, opts));
+
+async function presetSweep(
+  client: MediaServer,
+  log: FastifyBaseLogger,
+  opts: { ignoreGate?: boolean },
 ): Promise<void> {
   if (!presetAutomationsAnyEnabled()) return;
 

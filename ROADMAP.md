@@ -4,7 +4,7 @@ A running backlog of features we've considered or want to build. Nothing here is
 committed to a timeline — it's the "what could come next" list. Roughly ordered
 by value-to-effort within each section.
 
-Up to date with version 1.3.0. What shipped in each version is in the
+Up to date with version 1.3.1. What shipped in each version is in the
 [changelog](packages/shared/src/changelog.ts).
 
 ## Where MetaMagic already stands out vs. Kometa

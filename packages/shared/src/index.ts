@@ -164,6 +164,11 @@ export const createCollectionSchema = z.object({
 });
 export type CreateCollectionInput = z.infer<typeof createCollectionSchema>;
 
+/** Creating one of the collections the library scan found. */
+export const createScannedSchema = createCollectionSchema.extend({
+  kind: z.enum(["franchise", "actor", "studio"]),
+});
+
 // ---------- Smart collections ----------
 
 /** Filters that pick from what a library has, like its genres. */
@@ -768,6 +773,10 @@ export interface AutomationPresets {
   lastRunAt?: number;
 }
 
+/** The most each of these automations can hold. */
+export const MAX_STUDIOS = 50;
+export const MAX_ACTORS = 100;
+
 export const studioAutomationSchema = z.object({
   enabled: z.boolean(),
   studios: z
@@ -778,7 +787,7 @@ export const studioAutomationSchema = z.object({
         minMovies: z.number().int().min(1).max(50),
       }),
     )
-    .max(50),
+    .max(MAX_STUDIOS),
 });
 export type StudioAutomationInput = z.infer<typeof studioAutomationSchema>;
 
@@ -794,7 +803,7 @@ export const actorAutomationSchema = z.object({
         profilePath: z.string().optional(),
       }),
     )
-    .max(100),
+    .max(MAX_ACTORS),
 });
 export type ActorAutomationInput = z.infer<typeof actorAutomationSchema>;
 
@@ -934,6 +943,8 @@ export interface CompanyOption {
   ownedCount?: number;
   /** Total films TMDb lists for this company. */
   movieCount?: number;
+  /** The collection you already have with this name. */
+  existingCollection?: string;
 }
 
 /** An owned film listed in a library-scan suggestion. */
@@ -956,16 +967,17 @@ export interface ActorSuggestion {
   leadCount: number;
   /** Those films, most recent first. */
   films: ScanFilm[];
-  /** Already in the actor automation (filled in live, not stored). */
-  configured?: boolean;
-  /** A Plex collection with their name already exists (but isn't auto-synced). */
+  /** The collection you already have with this name. */
   existingCollection?: string;
 }
 
-export interface ActorSuggestions {
+/** What the last library scan found for the actor and studio automations. */
+export interface CollectionSuggestions {
   /** When the library was last scanned; undefined = never. */
   scannedAt?: number;
-  suggestions: ActorSuggestion[];
+  actors: ActorSuggestion[];
+  /** Undefined when the last scan was before studios were kept. */
+  studios?: StudioSuggestion[];
 }
 
 /** A TMDb person candidate for the actor-automation picker. */
@@ -982,6 +994,8 @@ export interface PersonOption {
   ownedLeadCount?: number;
   /** Owned films they appear in at all. */
   ownedCount?: number;
+  /** The collection you already have with this name. */
+  existingCollection?: string;
 }
 
 // ---------- MediUX auto-sync ----------
@@ -1297,9 +1311,7 @@ export interface StudioSuggestion {
   logoUrl?: string;
   /** Owned films (unique by TMDb id) TMDb credits to this company, most recent first. */
   films: ScanFilm[];
-  /** Already in the studio automation. */
-  configured?: boolean;
-  /** A Plex collection with this name already exists. */
+  /** The collection you already have with this name. */
   existingCollection?: string;
 }
 
