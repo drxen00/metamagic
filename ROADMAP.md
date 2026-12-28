@@ -4,7 +4,7 @@ A running backlog of features we've considered or want to build. Nothing here is
 committed to a timeline — it's the "what could come next" list. Roughly ordered
 by value-to-effort within each section.
 
-Up to date with version 1.0.0. What shipped in each version is in the
+Up to date with version 1.1.0. What shipped in each version is in the
 [changelog](packages/shared/src/changelog.ts).
 
 ## Where MetaMagic already stands out vs. Kometa
@@ -19,8 +19,8 @@ These are done and are our differentiators — keep them sharp:
   title, pick title cards per episode, and auto-sync when content changes
 - Sub-minute **change watcher** (automations feel instant)
 - Built-in **Radarr/Sonarr** request UI with collection/season completeness detection
-- Encrypted Plex token, backend-proxied images
-- **Jellyfin** as well as Plex (in beta)
+- **Plex and Jellyfin side by side** (Jellyfin in beta), each with its own automations
+- Encrypted Plex token and Jellyfin key, backend-proxied images
 
 ## Previously considered (from earlier sessions)
 
@@ -37,6 +37,9 @@ These are done and are our differentiators — keep them sharp:
 - [x] **Parts of a set** — show poster, season posters, backgrounds, title cards, or any mix.
 - [x] **Title cards per episode** — see which episodes have none, and pick one by one.
 - [x] **Automations page you can find things in** — grouped, searchable, with switches.
+- [x] **Colors that follow the server** — black and gold on Plex, purple and blue on Jellyfin,
+      with neutral themes that suit both.
+- [x] **Panels in the poster's colors** when you open a title or change its poster.
 
 ## Feature parity gaps vs. Kometa (tabled for future expansion)
 
@@ -164,7 +167,8 @@ above doesn't cover:
 this space, and the biggest job.
 
 - [x] **Jellyfin, in beta** — browsing, details, posters, Mediux sets, title cards and badges.
-- [x] **Plex and Jellyfin connected together**, with a switch at the top of the page.
+- [x] **Plex and Jellyfin connected together**, with a switch at the top of the page and
+      separate automations for each.
 - [ ] **Collections on Jellyfin**, and the automations that make them.
 - [ ] Pick whose watched state counts on Jellyfin (the first administrator's today).
 - [ ] **Emby**, after that.
