@@ -13,6 +13,14 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.1.1",
+    title: "Artwork, made of artwork",
+    date: "2026-12-27",
+    added: [
+      "On the dashboard, the word Artwork is filled with your newest posters, each fading into the next. It changes as titles arrive, and when you switch servers.",
+    ],
+  },
+  {
     version: "1.1.0",
     title: "Plex and Jellyfin, side by side",
     date: "2026-12-27",

@@ -56,7 +56,7 @@ function Overview({ data }: { data: DashboardData }) {
   return (
     <div className="overflow-hidden rounded-[28px] border border-border">
       <section className="relative grid grid-cols-1 gap-3 bg-card p-3 sm:grid-cols-2 md:p-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.45fr)_minmax(0,1fr)] lg:grid-rows-2">
-        <Gauge data={data} titles={titles} />
+        <Gauge data={data} titles={titles} section={movies} />
         <NewCard section={movies} />
         <LibraryCard data={data} titles={titles} />
         <CollectionsCard data={data} />
@@ -73,7 +73,8 @@ const SWEEP = 120; // degrees each side of straight up
 const TICKS = 61;
 
 /** The one bright element: how much of the library has artwork chosen through MetaMagic. */
-function Gauge({ data, titles }: { data: DashboardData; titles: number }) {
+function Gauge({ data, titles, section }: { data: DashboardData; titles: number; section?: LibrarySection }) {
+  const latest = useLatest(section);
   const curated = data.curatedCount ?? 0;
   const pct = titles ? Math.min(100, Math.round((curated / titles) * 100)) : 0;
   const shown = useCountUp(pct, 1300);
@@ -87,7 +88,9 @@ function Gauge({ data, titles }: { data: DashboardData; titles: number }) {
         className="signal-glow animate-signal-on absolute left-1/2 top-[38%] -z-10 aspect-square w-[min(560px,120%)] -translate-x-1/2 -translate-y-1/2 rounded-full"
       />
       <div className="stagger text-center">
-        <h2 className="text-[26px] font-medium tracking-[-0.02em] md:text-[30px]">Artwork curated.</h2>
+        <h2 className="text-[28px] font-medium leading-tight tracking-[-0.02em] md:text-[42px]">
+          <PosterWord posters={latest}>Artwork</PosterWord> curated.
+        </h2>
         <p className="mt-1 text-xs text-muted-foreground">
           {data.server?.name ?? "Your server"} · {titles.toLocaleString()} titles ·{" "}
           <span className="text-foreground">live</span>
@@ -166,6 +169,43 @@ function Gauge({ data, titles }: { data: DashboardData; titles: number }) {
         <Stat label={SERVER_NAMES[data.server?.kind ?? "plex"]} value={data.server?.version?.split("-")[0] ?? "–"} />
       </dl>
     </div>
+  );
+}
+
+/** The newest titles with a poster. */
+function useLatest(section?: LibrarySection): MediaItem[] {
+  const { data } = useQuery({
+    queryKey: ["dashboard-latest", section?.id],
+    enabled: !!section,
+    queryFn: () => api<PagedResult<MediaItem>>(`/api/library/sections/${section!.id}/items?limit=6&sort=addedAt:desc`),
+  });
+  return (data?.items ?? []).filter((i) => i.thumb);
+}
+
+/** A word filled with posters, each fading into the next. Plain text until there are any. */
+function PosterWord({ posters, children }: { posters: MediaItem[]; children: string }) {
+  const shown = posters.slice(0, 5);
+  const n = shown.length;
+  if (!n) return <span className="font-bold">{children}</span>;
+  // The word is stacked once per poster. Each copy starts further right and covers the rest of the one below.
+  const copy = (i: number): React.CSSProperties => ({
+    backgroundImage: `url("${imageUrl(shown[i].thumb, 120, 180)}")`,
+    backgroundSize: `${150 / n}% auto`,
+    backgroundPosition: `${(100 * i) / (n - 1.5)}% 30%`,
+    maskImage: i ? `linear-gradient(to right, transparent ${(100 * i) / n}%, black ${(100 * (i + 0.5)) / n}%)` : undefined,
+  });
+  return (
+    <span className="poster-text relative inline-block font-bold">
+      <span style={copy(0)}>{children}</span>
+      {shown.slice(1).map((p, i) => (
+        <span key={p.ratingKey} aria-hidden className="absolute inset-0 select-none" style={copy(i + 1)}>
+          {children}
+        </span>
+      ))}
+      <span aria-hidden className="poster-text-floor absolute inset-0 select-none">
+        {children}
+      </span>
+    </span>
   );
 }
 
@@ -252,17 +292,12 @@ function StatCard({
 
 function NewCard({ section }: { section?: LibrarySection }) {
   const base = section ? `/api/library/sections/${section.id}/items` : "";
-  const { data: latest } = useQuery({
-    queryKey: ["dashboard-latest", section?.id],
-    enabled: !!section,
-    queryFn: () => api<PagedResult<MediaItem>>(`${base}?limit=6&sort=addedAt:desc`),
-  });
   const { data: recent } = useQuery({
     queryKey: ["dashboard-recent-count", section?.id],
     enabled: !!section,
     queryFn: () => api<PagedResult<MediaItem>>(`${base}?limit=1&addedWithinDays=${RECENT_DAYS}`),
   });
-  const posters = (latest?.items ?? []).filter((i) => i.thumb);
+  const posters = useLatest(section);
 
   return (
     <StatCard
