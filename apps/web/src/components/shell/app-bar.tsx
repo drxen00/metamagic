@@ -19,10 +19,11 @@ import {
 } from "lucide-react";
 import * as React from "react";
 import { api } from "@/lib/api";
-import { useServer } from "@/lib/use-server";
+import { useServer, useSwitchServer } from "@/lib/use-server";
 import { cn } from "@/lib/utils";
 import { GoldDollar } from "./gold-dollar";
 import { useIsDesktop, useMobileNav } from "./mobile-nav";
+import { ServerSwitch } from "./server-switch";
 
 const NAV = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
@@ -73,6 +74,21 @@ export function AppBar() {
     refetchInterval: 60_000,
     enabled: pathname !== "/login",
   });
+  // The one this tab was on is disconnected: go on with the one that's left.
+  const switchServer = useSwitchServer();
+  const left = connection && !connection.server ? connection.servers[0]?.kind : undefined;
+  React.useEffect(() => {
+    if (left) switchServer(left);
+  }, [left, switchServer]);
+
+  // Colors the background, see globals.css.
+  const kind = connection?.server?.kind;
+  React.useEffect(() => {
+    if (!connection) return; // still loading: the layout script set last time's
+    if (kind) document.documentElement.dataset.server = kind;
+    else delete document.documentElement.dataset.server;
+  }, [connection, kind]);
+
   const nav = NAV.filter((n) => collections || n.href !== "/collections");
 
   const logout = useMutation({
@@ -109,19 +125,7 @@ export function AppBar() {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            <Link
-              href="/settings"
-              title={serverName}
-              className="hidden h-9 max-w-[180px] items-center gap-2 rounded-full border border-border px-3 text-xs transition-colors hover:bg-secondary md:max-lg:flex xl:flex"
-            >
-              <span
-                className={cn(
-                  "h-2 w-2 shrink-0 rounded-full",
-                  connection?.connected ? "bg-success" : "bg-muted-foreground/50",
-                )}
-              />
-              <span className="truncate font-mono text-muted-foreground">{serverName}</span>
-            </Link>
+            {connection && <ServerSwitch connection={connection} />}
             <a
               href={DONATE_URL}
               target="_blank"
@@ -268,12 +272,13 @@ function PillNav({ nav: items, pathname }: { nav: typeof NAV; pathname: string }
   );
 }
 
-// Swatches are fixed hex so each shows its own color whatever theme is active.
+// Neutral tones: the accent colors come from the server you're on. Ids are from when these were
+// accents, so a saved pick still works. Swatches are fixed hex, to look the same in every theme.
 const THEMES = [
-  { id: "amber", label: "Gotham", hint: "Default", swatch: "#f5c032" },
-  { id: "blue", label: "Cobalt", hint: "Dark", swatch: "#5b93ea" },
-  { id: "green", label: "Sage", hint: "Dark", swatch: "#6fb393" },
-  { id: "rose", label: "Rose", hint: "Dark", swatch: "#ea8796" },
+  { id: "amber", label: "Gotham", hint: "Default", swatch: "#000000" },
+  { id: "blue", label: "Midnight", hint: "Dark", swatch: "#1c2433" },
+  { id: "green", label: "Graphite", hint: "Dark", swatch: "#3a3a3a" },
+  { id: "rose", label: "Espresso", hint: "Dark", swatch: "#3b2f28" },
   { id: "light", label: "Daylight", hint: "Light", swatch: "#f3ede2" },
 ] as const;
 
@@ -338,7 +343,7 @@ function ThemeMenu({ className }: { className: string }) {
                 )}
               >
                 <span
-                  className="h-3.5 w-3.5 shrink-0 rounded-full ring-1 ring-inset ring-black/20"
+                  className="h-3.5 w-3.5 shrink-0 rounded-full ring-1 ring-inset ring-foreground/30"
                   style={{ backgroundColor: t.swatch }}
                 />
                 <span className="flex-1 text-left">{t.label}</span>

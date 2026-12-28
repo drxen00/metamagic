@@ -7,14 +7,35 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import Database from "better-sqlite3";
 import sharp from "sharp";
 import { startFakeJellyfin, id, KEY, MOVIES, SHOWS } from "./fake-jellyfin.js";
 
 process.env.CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "metamagic-check-"));
+const { encrypt } = await import("../src/crypto.js");
+
+// 1.0 had one connection. It has to survive the update to two.
+const old = new Database(path.join(process.env.CONFIG_DIR, "metamagic.db"));
+old.exec(`CREATE TABLE plex_connection (id INTEGER PRIMARY KEY CHECK (id = 1), url TEXT NOT NULL, token_enc TEXT NOT NULL,
+    server_name TEXT, machine_identifier TEXT, server_version TEXT, updated_at INTEGER NOT NULL, kind TEXT NOT NULL DEFAULT 'plex');
+  INSERT INTO plex_connection VALUES (1, 'http://old', '${encrypt("old token")}', 'Old', 'm', '1', 1, 'jellyfin');
+  CREATE TABLE app_settings (key TEXT PRIMARY KEY, value_enc TEXT NOT NULL);
+  INSERT INTO app_settings VALUES ('mediux_autosync', '${encrypt("true")}')`);
+old.close();
+
 const { JellyfinClient } = await import("../src/jellyfin.js");
 const { PlexClient } = await import("../src/plex.js");
 const db = await import("../src/db.js");
 const overlays = await import("../src/overlays.js");
+const { eachServer, plexClient } = await import("../src/client-store.js");
+const { mediuxAutoSyncEnabled } = await import("../src/mediux-sync.js");
+
+const kept = db.getConnection();
+assert.deepEqual([kept?.kind, kept?.url, kept?.token], ["jellyfin", "http://old", "old token"]);
+// Each server has its own switches, and 1.0's belonged to the server it had
+assert.deepEqual((["jellyfin", "plex"] as const).map((k) => db.onServer(k, mediuxAutoSyncEnabled)), [true, false]);
+db.deleteConnection("jellyfin");
+assert.equal(db.getConnection(), null);
 
 const fake = await startFakeJellyfin(0);
 const client = new JellyfinClient(fake.url, KEY);
@@ -110,11 +131,37 @@ await assert.rejects(new PlexClient(fake.url, "t").item(film), { status: 400 });
 const connected = { url: fake.url, token: KEY, serverName: "Fake", machineIdentifier: "x", serverVersion: "12" };
 overlays.setAutoOverlay("1", preset.id);
 overlays.setAutoOverlay(MOVIES, preset.id);
-for (const [kind, section, originals] of [["jellyfin", MOVIES, 0], ["plex", "1", 1]] as const) {
-  db.saveConnection({ kind, ...connected });
-  assert.deepEqual(overlays.autoOverlays().map((a) => a.sectionId), [section]);
-  assert.equal(db.countOriginalArtwork(), originals);
-}
+db.saveConnection({ kind: "jellyfin", ...connected });
+db.saveConnection({ kind: "plex", ...connected, url: "http://127.0.0.1:9" });
+assert.deepEqual([db.connectedServers(), db.currentServer()], [["plex", "jellyfin"], "plex"]);
+
+// Both at once: each only sees its own, also after something else ran in between
+const pause = () => new Promise((r) => setTimeout(r, 5));
+await Promise.all(
+  ([["jellyfin", MOVIES, 0], ["plex", "1", 1]] as const).map(([kind, section, originals]) =>
+    db.onServer(kind, async () => {
+      for (let i = 0; i < 3; i++, await pause()) {
+        assert.equal(plexClient()?.kind, kind);
+        assert.deepEqual(overlays.autoOverlays().map((a) => a.sectionId), [section]);
+        assert.equal(db.countOriginalArtwork(), originals);
+      }
+    }),
+  ),
+);
+// Background work gets to both, even when the first one fails
+const visited: string[] = [];
+const errors: unknown[] = [];
+await eachServer({ error: (e: unknown) => errors.push(e) } as never, async (c) => {
+  visited.push(c.kind);
+  await c.sections();
+});
+assert.deepEqual([visited, errors.length], [["plex", "jellyfin"], 1]);
+// A removed preset is dropped for both, and a disconnected server never turns into the other one
+overlays.overlayPresetChanged(preset.id, true);
+for (const kind of ["plex", "jellyfin"] as const) assert.equal(db.onServer(kind, overlays.autoOverlays).length, 0);
+db.deleteConnection("jellyfin");
+assert.equal(db.onServer("jellyfin", plexClient), null);
+assert.equal(plexClient()?.kind, "plex");
 
 // Collections can be read, not changed
 assert.equal((await client.collections()).length, 1);

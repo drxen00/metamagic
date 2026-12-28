@@ -21,10 +21,10 @@ import type {
   MediuxTrackedSets,
   TpdbSetResult,
 } from "@metamagic/shared";
-import { api } from "@/lib/api";
+import { api, apiFetch } from "@/lib/api";
 import { useServer } from "@/lib/use-server";
 import { useJob } from "@/lib/use-job";
-import { cn } from "@/lib/utils";
+import { cn, imageUrl } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { ErrorNote } from "@/components/ui/error-note";
@@ -40,6 +40,8 @@ interface PosterPickerProps {
   onClose: () => void;
   ratingKey: string;
   itemTitle: string;
+  /** The poster it has now, for the panel's colors. */
+  thumb?: string;
   kind: ArtworkKind;
   /** Plex item type ("movie" | "show" | "season" | "episode" | "collection"…) */
   itemType?: string;
@@ -59,6 +61,7 @@ export function PosterPicker({
   onClose,
   ratingKey,
   itemTitle,
+  thumb,
   kind,
   itemType,
   initialTab = "plex",
@@ -145,7 +148,7 @@ export function PosterPicker({
 
   const upload = useMutation({
     mutationFn: async (file: File) => {
-      const res = await fetch(`/api/items/${ratingKey}/artwork/upload?kind=${kind}`, {
+      const res = await apiFetch(`/api/items/${ratingKey}/artwork/upload?kind=${kind}`, {
         method: "POST",
         headers: { "Content-Type": file.type || "image/jpeg" },
         body: file,
@@ -182,6 +185,7 @@ export function PosterPicker({
         onClose={() => setEpisode(null)}
         ratingKey={episode.ratingKey}
         itemTitle={`${itemTitle} · ${episode.index}. ${episode.title}`}
+        thumb={thumb}
         kind="poster"
         itemType="episode"
         initialTab="mediux"
@@ -194,6 +198,7 @@ export function PosterPicker({
       open={open}
       onClose={onClose}
       title={tab === "cards" ? `Title cards: ${itemTitle}` : `Change ${label}: ${itemTitle}`}
+      glow={imageUrl(thumb, 200, 300)}
       className="w-[96vw] max-w-[1500px]"
     >
       <div className="space-y-4">

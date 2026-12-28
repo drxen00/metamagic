@@ -1,10 +1,12 @@
 "use client";
 
 import * as React from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Server, Unplug } from "lucide-react";
 import { GoldDollar } from "@/components/shell/gold-dollar";
 import { DONATE_URL } from "@/components/shell/app-bar";
+import { SERVER_KINDS } from "@metamagic/shared";
 import type {
   ConnectionStatus,
   IntegrationsStatus,
@@ -13,7 +15,8 @@ import type {
   ServerKind,
 } from "@metamagic/shared";
 import { api } from "@/lib/api";
-import { SERVER_NAMES } from "@/lib/use-server";
+import { SERVER_NAMES, useServer, useSwitchServer } from "@/lib/use-server";
+import { cn } from "@/lib/utils";
 import { Topbar } from "@/components/shell/topbar";
 import { MediuxImportPanel } from "@/components/library/mediux-import-panel";
 import { ArrSettingsCards } from "@/components/settings/arr-settings";
@@ -45,28 +48,43 @@ interface TestResult {
 }
 
 export default function SettingsPage() {
-  const qc = useQueryClient();
-  const { data: connection } = useQuery({
-    queryKey: ["connection"],
-    queryFn: () => api<ConnectionStatus>("/api/settings/connection"),
-  });
+  return (
+    <React.Suspense>
+      <SettingsPageInner />
+    </React.Suspense>
+  );
+}
+
+function SettingsPageInner() {
+  const router = useRouter();
+  const asked = useSearchParams().get("connect");
+  const { connection } = useServer();
+  const switchServer = useSwitchServer();
+  const current = connection?.server;
+  const servers = connection?.servers ?? [];
 
   const [kind, setKind] = React.useState<ServerKind>("plex");
   const [url, setUrl] = React.useState("");
   const [token, setToken] = React.useState("");
   const [testResult, setTestResult] = React.useState<TestResult | null>(null);
-  const [confirmDisconnect, setConfirmDisconnect] = React.useState(false);
+  const [disconnecting, setDisconnecting] = React.useState<ServerKind | null>(null);
 
   React.useEffect(() => {
-    if (connection?.url) setUrl(connection.url);
-    if (connection?.server) setKind(connection.server.kind);
-  }, [connection?.url, connection?.server?.kind]);
+    if (current) pickKind(current.kind);
+  }, [current?.url, current?.kind]);
+  // Sent here by the switch in the top bar, to set this one up.
+  React.useEffect(() => {
+    const kind = SERVER_KINDS.find((k) => k === asked);
+    if (!kind) return;
+    pickKind(kind);
+    document.getElementById("server-url")?.focus();
+    router.replace("/settings");
+  }, [asked]);
 
-  const connected = connection?.server?.kind;
   const server = SERVERS[kind];
   const pickKind = (next: ServerKind) => {
     setKind(next);
-    setUrl(next === connected ? (connection?.url ?? "") : "");
+    setUrl(servers.find((s) => s.kind === next)?.url ?? "");
     setToken("");
     setTestResult(null);
     test.reset();
@@ -89,18 +107,17 @@ export default function SettingsPage() {
         method: "PUT",
         body: JSON.stringify({ kind, url, token }),
       }),
-    onSuccess: () => {
-      setToken("");
-      setTestResult(null);
-      qc.invalidateQueries();
+    // Go on with the server that was just connected.
+    onSuccess: (status) => {
+      switchServer(kind, status);
     },
   });
 
   const disconnect = useMutation({
-    mutationFn: () => api<ConnectionStatus>("/api/settings/connection", { method: "DELETE" }),
-    onSuccess: () => {
-      setConfirmDisconnect(false);
-      qc.invalidateQueries();
+    mutationFn: (gone: ServerKind) =>
+      api<ConnectionStatus>(`/api/settings/connection/${gone}`, { method: "DELETE" }),
+    onSuccess: (status, gone) => {
+      switchServer(status.server?.kind ?? gone, status);
     },
   });
 
@@ -108,43 +125,51 @@ export default function SettingsPage() {
     <main>
       <Topbar title="Settings" />
       <div className="max-w-2xl space-y-6 p-4 md:p-8 xl:max-w-none">
-        {connection?.connected && (
-          <Card className="ember-fill border-transparent text-white">
+        {servers.map((s) => (
+          <Card
+            key={s.kind}
+            className={cn(s.kind === current?.kind && "ember-fill border-transparent text-white")}
+          >
             <CardContent className="flex items-center justify-between gap-4 p-5">
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white/15">
-                  <Server className="h-5 w-5 text-white" />
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-current/15">
+                  <Server className="h-5 w-5" />
                 </div>
-                <div>
-                  <p className="font-medium">{connection.server?.name ?? "Media server"}</p>
-                  <p className="text-xs text-white/75">
-                    {connection.url} · v{connection.server?.version}
+                <div className="min-w-0">
+                  <p className="font-medium">
+                    {s.name} <span className="font-normal opacity-75">· {SERVER_NAMES[s.kind]}</span>
+                  </p>
+                  <p className="break-words text-xs opacity-75">
+                    {s.url} · v{s.version}
                   </p>
                 </div>
               </div>
               <Button
                 variant="outline"
                 size="sm"
-                className="border-white/30 text-white hover:bg-white/15"
-                onClick={() => setConfirmDisconnect(true)}
+                className={cn(
+                  "shrink-0",
+                  s.kind === current?.kind && "border-white/30 text-white hover:bg-white/15",
+                )}
+                onClick={() => setDisconnecting(s.kind)}
               >
                 <Unplug className="h-3.5 w-3.5" /> Disconnect
               </Button>
             </CardContent>
           </Card>
-        )}
+        ))}
         <ConfirmDialog
-          open={confirmDisconnect}
-          onClose={() => setConfirmDisconnect(false)}
-          title={`Disconnect from ${SERVER_NAMES[connected ?? "plex"]}?`}
+          open={!!disconnecting}
+          onClose={() => setDisconnecting(null)}
+          title={`Disconnect from ${SERVER_NAMES[disconnecting ?? "plex"]}?`}
           action="Disconnect"
           loading={disconnect.isPending}
           error={disconnect.error}
-          onConfirm={() => disconnect.mutate()}
+          onConfirm={() => disconnecting && disconnect.mutate(disconnecting)}
         >
           <p>
-            MetaMagic forgets the server’s address and key, and nothing runs until you connect
-            again. Your library, collections and settings stay as they are.
+            MetaMagic forgets the server’s address and key, and nothing runs on it until you connect
+            it again. Your library, collections and settings stay as they are.
           </p>
         </ConfirmDialog>
 
@@ -185,11 +210,10 @@ export default function SettingsPage() {
                     automations that make them, are Plex only for now.
                   </p>
                 )}
-                {connected && connected !== kind && (
-                  <p className="text-sm text-warning">
-                    MetaMagic works with one server at a time, so this replaces{" "}
-                    {SERVER_NAMES[connected]}. Restore your posters under Overlays first if you don’t
-                    want badges to stay on them there.
+                {current && !servers.some((s) => s.kind === kind) && (
+                  <p className="text-sm text-muted-foreground">
+                    {SERVER_NAMES[current.kind]} stays connected. You can switch between the two at the
+                    top of the page.
                   </p>
                 )}
                 <div className="space-y-1.5">
@@ -207,7 +231,7 @@ export default function SettingsPage() {
                     id="server-token"
                     type="password"
                     placeholder={
-                      connected === kind ? "Saved. Enter it again to change it" : `Your ${server.secret}`
+                      servers.some((s) => s.kind === kind) ? "Saved. Enter it again to change it" : `Your ${server.secret}`
                     }
                     value={token}
                     onChange={(e) => setToken(e.target.value)}
@@ -229,11 +253,6 @@ export default function SettingsPage() {
                       ))}
                     </div>
                   </div>
-                )}
-                {save.isSuccess && !testResult && (
-                  <p className="flex items-center gap-2 text-sm text-success">
-                    <CheckCircle2 className="h-4 w-4" /> Connection saved
-                  </p>
                 )}
 
                 <div className="flex gap-2 pt-1">

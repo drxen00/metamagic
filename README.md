@@ -26,7 +26,7 @@ If you've used [Kometa](https://kometa.wiki), the idea will be familiar: keep a 
 
 It's free, open source and self-hosted, and runs as a single Docker container.
 
-> **Jellyfin (beta):** browsing, editing details, posters and backgrounds, Mediux sets, title cards and overlays work. Collections, and the automations that make them, are Plex only for now. MetaMagic connects to one server at a time.
+> **Jellyfin (beta):** browsing, editing details, posters and backgrounds, Mediux sets, title cards and overlays work. Collections, and the automations that make them, are Plex only for now. You can connect Plex and Jellyfin at the same time, and switch between them at the top of the page.
 
 ## What it does
 

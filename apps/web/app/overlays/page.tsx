@@ -28,7 +28,7 @@ import {
   type OverlayStatus,
   type OverlayStyle,
 } from "@metamagic/shared";
-import { api } from "@/lib/api";
+import { api, apiFetch } from "@/lib/api";
 import { useServer } from "@/lib/use-server";
 import { useDebounced } from "@/lib/use-debounced";
 import { cn, imageUrl } from "@/lib/utils";
@@ -448,7 +448,7 @@ export default function OverlaysPage() {
     try {
       const drawn = (JSON.parse(design) as { badges: EditorBadge[] }).badges;
       const [res, placed] = await Promise.all([
-        fetch(`/api/overlays/preview?ratingKey=${previewItem.ratingKey}`, {
+        apiFetch(`/api/overlays/preview?ratingKey=${previewItem.ratingKey}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: design,

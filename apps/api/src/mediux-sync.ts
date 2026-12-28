@@ -9,6 +9,7 @@ import {
   getMediuxWatch,
   listMediuxWatches,
   recordMediuxWatchSync,
+  serverKey,
   setAppSetting,
   setMediuxWatchResult,
   setMediuxWatchSignature,
@@ -37,17 +38,17 @@ const SCHEDULE_INTERVALS: Record<Exclude<MediuxSyncMode, "detect">, number> = {
 };
 
 export function mediuxAutoSyncEnabled(): boolean {
-  return getAppSetting("mediux_autosync") === "true";
+  return getAppSetting(serverKey("mediux_autosync")) === "true";
 }
 
 export function mediuxSyncMode(): MediuxSyncMode {
-  const v = getAppSetting("mediux_sync_mode");
+  const v = getAppSetting(serverKey("mediux_sync_mode"));
   return v === "hourly" || v === "daily" || v === "weekly" ? v : "detect";
 }
 
 /** When the scheduler last ran an auto-sync sweep (any mode). */
 export function mediuxLastCheckedAt(): number | undefined {
-  const v = getAppSetting("mediux_last_check");
+  const v = getAppSetting(serverKey("mediux_last_check"));
   return v ? Number(v) : undefined;
 }
 
@@ -361,7 +362,7 @@ let sweeping = false;
 async function sweep(client: MediaServer, log: FastifyBaseLogger): Promise<void> {
   const mode = mediuxSyncMode();
   const now = Date.now();
-  setAppSetting("mediux_last_check", String(now));
+  setAppSetting(serverKey("mediux_last_check"), String(now));
 
   const triggerLabel = mode === "detect" ? "detected a change" : `${mode} schedule`;
   const changes: MediuxSweepChange[] = [];

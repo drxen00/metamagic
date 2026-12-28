@@ -4,7 +4,7 @@ import path from "node:path";
 import sharp from "sharp";
 import type { OverlayOptions } from "sharp";
 import type { FastifyBaseLogger } from "fastify";
-import type { Badge, BadgeBox, BadgePosition, MediaItem, OverlayPreset } from "@metamagic/shared";
+import type { Badge, BadgeBox, BadgePosition, MediaItem, OverlayPreset, ServerKind } from "@metamagic/shared";
 import { recordActivity } from "./activity.js";
 import {
   BADGE_DEFS,
@@ -22,15 +22,16 @@ import { mapLimit } from "./map-limit.js";
 import { PlexError } from "./plex.js";
 import type { MediaServer } from "./media-server.js";
 import {
+  currentServer,
   deleteOriginalArtwork,
   deleteOverlayState,
   getAppSetting,
-  getConnection,
   getOriginalArtwork,
   getOverlayPreset,
   getOverlayState,
   recordOriginalArtwork,
   saveOverlayState,
+  serverOf,
   setAppSetting,
 } from "./db.js";
 import type { ProgressReporter } from "./mediux.js";
@@ -662,7 +663,7 @@ async function dropIfReplaced(client: MediaServer, item: MediaItem): Promise<voi
  * new poster as the original.
  */
 export function forgetOriginalPoster(ratingKey: string): void {
-  if (dropOriginal(ratingKey)) lookAgain = true;
+  if (dropOriginal(ratingKey)) lookAgain.add(serverOf(ratingKey));
 }
 
 /** Restore the stored original poster and forget the backup. */
@@ -802,7 +803,7 @@ export function applyOverlays(
     const due: { item: MediaItem; hash: string; ctx: OverlayContext }[] = [];
     await mapLimit(items, 8, async (item) => {
       if (automatic && settling(item)) {
-        lookAgain = true;
+        lookAgain.add(client.kind);
         return;
       }
       if (automatic && !item.thumb) return;
@@ -897,12 +898,12 @@ export function restoreAll(
 
 // ---------- Keeping libraries up to date ----------
 
-/** Set when a poster changed or a title was still settling: look again soon. */
-let lookAgain = false;
-let lastRun = 0;
+/** Servers where a poster changed or a title was still settling: look again soon. */
+const lookAgain = new Set<ServerKind>();
+const lastRun = new Map<ServerKind, number>();
 const HOUR = 60 * 60 * 1000;
 
-/** Which preset each library is kept up to date with, those of a server used before included. */
+/** Which preset each library is kept up to date with, on every server. */
 function savedAutoOverlays(): { sectionId: string; presetId: number }[] {
   try {
     const saved = JSON.parse(getAppSetting("overlay_auto") ?? "{}") as Record<string, number>;
@@ -912,10 +913,10 @@ function savedAutoOverlays(): { sectionId: string; presetId: number }[] {
   }
 }
 
-/** The ones on the connected server. Jellyfin's ids are 32 characters, Plex's are short numbers. */
+/** The ones on the current server. */
 export function autoOverlays(): { sectionId: string; presetId: number }[] {
-  const jellyfin = getConnection()?.kind === "jellyfin";
-  return savedAutoOverlays().filter((a) => (a.sectionId.length === 32) === jellyfin);
+  const kind = currentServer();
+  return savedAutoOverlays().filter((a) => serverOf(a.sectionId) === kind);
 }
 
 /** Keep a library up to date with a preset, or stop (no preset). */
@@ -930,15 +931,15 @@ export function setAutoOverlay(sectionId: string, presetId?: number): void {
 
 /** A preset was saved or removed: redraw, or stop keeping libraries up to date with it. */
 export function overlayPresetChanged(presetId: number, removed = false): void {
-  for (const a of autoOverlays().filter((o) => o.presetId === presetId)) {
+  for (const a of savedAutoOverlays().filter((o) => o.presetId === presetId)) {
     if (removed) setAutoOverlay(a.sectionId);
-    else lookAgain = true;
+    else lookAgain.add(serverOf(a.sectionId));
   }
 }
 
 /** True when there's something to check before the hourly look. */
-export function overlaysNeedALook(): boolean {
-  return lookAgain && autoOverlays().length > 0;
+export function overlaysNeedALook(kind: ServerKind): boolean {
+  return lookAgain.has(kind) && autoOverlays().length > 0;
 }
 
 /**
@@ -950,9 +951,9 @@ export async function runAutoOverlays(
   log: FastifyBaseLogger,
   { now = false } = {},
 ): Promise<void> {
-  if (!now && Date.now() - lastRun < HOUR) return;
-  lastRun = Date.now();
-  lookAgain = false;
+  if (!now && Date.now() - (lastRun.get(client.kind) ?? 0) < HOUR) return;
+  lastRun.set(client.kind, Date.now());
+  lookAgain.delete(client.kind);
   for (const { sectionId, presetId } of autoOverlays()) {
     const preset = getOverlayPreset(presetId);
     if (!preset) continue;

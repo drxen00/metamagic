@@ -1,7 +1,8 @@
 import type { FastifyBaseLogger } from "fastify";
 import type { Rule } from "@metamagic/shared";
-import { getAppSetting, listRules } from "./db.js";
-import { plexClient } from "./client-store.js";
+import type { MediaServer } from "./media-server.js";
+import { getAppSetting, listRules, serverKey } from "./db.js";
+import { eachServer } from "./client-store.js";
 import { indexByIds } from "./mediux.js";
 import { runRule } from "./rules.js";
 import { runMediuxAutoSync } from "./mediux-sync.js";
@@ -20,8 +21,9 @@ const INTERVALS: Record<string, number> = {
   weekly: 7 * 24 * 60 * 60 * 1000,
 };
 
+/** On the current server: each has its own pause. */
 export function automationsPaused(): boolean {
-  return getAppSetting("automations_paused") === "true";
+  return getAppSetting(serverKey("automations_paused")) === "true";
 }
 
 function isDue(rule: Rule, now: number): boolean {
@@ -34,11 +36,8 @@ function isDue(rule: Rule, now: number): boolean {
 
 /** Ticks every 15 minutes and runs whatever is due. */
 export function startScheduler(log: FastifyBaseLogger): void {
-  const tick = async () => {
+  const tick = async (client: MediaServer) => {
     if (automationsPaused()) return;
-    const client = plexClient();
-    if (!client) return;
-
     const now = Date.now();
     // One library scan serves every rule that's due.
     // Rules fill collections, which MetaMagic can't do on Jellyfin yet.
@@ -101,7 +100,7 @@ export function startScheduler(log: FastifyBaseLogger): void {
     }
     ticking = true;
     while (working) await working;
-    await work("scheduler tick", tick);
+    await work("scheduler tick", () => eachServer(log, tick));
     ticking = false;
   };
 
@@ -109,9 +108,12 @@ export function startScheduler(log: FastifyBaseLogger): void {
   // feel instant, instead of waiting for the 15-min/daily tick. If the other
   // loop is busy, the change is still there to see a minute later.
   const watchTick = async () => {
-    if (automationsPaused() || working) return;
-    const client = plexClient();
-    if (client) await work("watcher tick", () => runWatcherTick(client, log));
+    if (working) return;
+    await work("watcher tick", () =>
+      eachServer(log, async (client) => {
+        if (!automationsPaused()) await runWatcherTick(client, log);
+      }),
+    );
   };
 
   // A short delay so the first tick doesn't race container startup, plus up to
@@ -129,12 +131,7 @@ export function startScheduler(log: FastifyBaseLogger): void {
   // One-time cleanup: restore collection posters that still carry a streaming
   // logo from the retired per-collection logo feature (no-op once done).
   setTimeout(() => {
-    const client = plexClient();
-    if (client) {
-      void restoreStampedCollectionLogos(client, log).catch((err) =>
-        log.error({ err }, "collection logo cleanup threw"),
-      );
-    }
+    void eachServer(log, (client) => restoreStampedCollectionLogos(client, log));
   }, 25_000).unref?.();
 
   log.info("automation scheduler started (15 min tick + 60s change-watcher)");

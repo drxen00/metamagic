@@ -360,7 +360,7 @@ export function copyIn(
   return byTmdb ?? (tvdbId ? index.get(`${sectionId}/tvdb:${tvdbId}`) : undefined);
 }
 
-let indexCache: { at: number; index: LibraryIndex } | null = null;
+let indexCache: { client: MediaServer; at: number; index: LibraryIndex } | null = null;
 const INDEX_TTL = 2 * 60 * 1000;
 
 /**
@@ -370,9 +370,9 @@ const INDEX_TTL = 2 * 60 * 1000;
  * always see a fresh library.
  */
 export async function getLibraryIndexCached(client: MediaServer): Promise<LibraryIndex> {
-  if (indexCache && Date.now() - indexCache.at < INDEX_TTL) return indexCache.index;
+  if (indexCache?.client === client && Date.now() - indexCache.at < INDEX_TTL) return indexCache.index;
   const index = await indexByIds(client);
-  indexCache = { at: Date.now(), index };
+  indexCache = { client, at: Date.now(), index };
   return index;
 }
 
