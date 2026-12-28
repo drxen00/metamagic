@@ -41,7 +41,8 @@ export function startScheduler(log: FastifyBaseLogger): void {
 
     const now = Date.now();
     // One library scan serves every rule that's due.
-    const due = listRules().filter((rule) => isDue(rule, now));
+    // Rules fill collections, which MetaMagic can't do on Jellyfin yet.
+    const due = client.kind === "plex" ? listRules().filter((rule) => isDue(rule, now)) : [];
     const index = due.length > 1 ? await indexByIds(client).catch(() => undefined) : undefined;
     for (const rule of due) {
       log.info({ ruleId: rule.id, rule: rule.name }, "running scheduled rule");

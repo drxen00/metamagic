@@ -17,6 +17,7 @@ import type {
   TmdbCollectionOption,
 } from "@metamagic/shared";
 import { api } from "@/lib/api";
+import { useServer } from "@/lib/use-server";
 import { useDebounced } from "@/lib/use-debounced";
 import { cn, imageUrl } from "@/lib/utils";
 import { Topbar } from "@/components/shell/topbar";
@@ -48,6 +49,22 @@ import { DiscoverPanel } from "@/components/rules/discover-panel";
 const FIRST_TITLES = 60;
 
 export default function CollectionsPage() {
+  if (useServer().collections) return <Collections />;
+  return (
+    <main>
+      <Topbar title="Collections" />
+      <div className="p-4 md:p-8">
+        <EmptyState
+          icon={SquareStack}
+          title="Not on Jellyfin yet"
+          description="MetaMagic can only manage collections on Plex for now. The ones you have in Jellyfin stay as they are."
+        />
+      </div>
+    </main>
+  );
+}
+
+function Collections() {
   const qc = useQueryClient();
   const [openKey, setOpenKey] = React.useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = React.useState(false);

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import {
   Activity,
   Check,
@@ -18,8 +18,8 @@ import {
   X,
 } from "lucide-react";
 import * as React from "react";
-import type { ConnectionStatus } from "@metamagic/shared";
 import { api } from "@/lib/api";
+import { useServer } from "@/lib/use-server";
 import { cn } from "@/lib/utils";
 import { GoldDollar } from "./gold-dollar";
 import { useIsDesktop, useMobileNav } from "./mobile-nav";
@@ -69,12 +69,11 @@ export function AppBar() {
     };
   }, [open, setOpen]);
 
-  const { data: connection } = useQuery({
-    queryKey: ["connection"],
-    queryFn: () => api<ConnectionStatus>("/api/settings/connection"),
+  const { connection, name, collections } = useServer({
     refetchInterval: 60_000,
     enabled: pathname !== "/login",
   });
+  const nav = NAV.filter((n) => collections || n.href !== "/collections");
 
   const logout = useMutation({
     mutationFn: () => api("/api/auth/logout", { method: "POST" }),
@@ -86,7 +85,7 @@ export function AppBar() {
   if (pathname === "/login") return null;
 
   const serverName = connection?.connected
-    ? (connection.server?.name ?? "Connected to Plex")
+    ? (connection.server?.name ?? `Connected to ${name}`)
     : "Not connected";
 
   return (
@@ -106,7 +105,7 @@ export function AppBar() {
           </Link>
 
           <div className="flex flex-1 justify-center">
-            <PillNav pathname={pathname} />
+            <PillNav nav={nav} pathname={pathname} />
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
@@ -171,7 +170,7 @@ export function AppBar() {
           </button>
         </div>
         <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 pt-2">
-          {NAV.map(({ href, label, icon: Icon }) => {
+          {nav.map(({ href, label, icon: Icon }) => {
             const active = isActive(href, pathname);
             return (
               <Link
@@ -211,12 +210,12 @@ export function AppBar() {
 }
 
 /** Section pills; one light pill slides to whichever is active. */
-function PillNav({ pathname }: { pathname: string }) {
+function PillNav({ nav: items, pathname }: { nav: typeof NAV; pathname: string }) {
   const navRef = React.useRef<HTMLElement>(null);
   const [pill, setPill] = React.useState<{ x: number; w: number } | null>(null);
   // Only slide once the first position is painted, so a load doesn't show it travelling.
   const [slide, setSlide] = React.useState(false);
-  const activeIndex = NAV.findIndex(({ href }) => isActive(href, pathname));
+  const activeIndex = items.findIndex(({ href }) => isActive(href, pathname));
 
   React.useLayoutEffect(() => {
     const nav = navRef.current;
@@ -252,7 +251,7 @@ function PillNav({ pathname }: { pathname: string }) {
           style={{ width: pill.w, transform: `translateX(${pill.x}px)` }}
         />
       )}
-      {NAV.map(({ href, label }, i) => (
+      {items.map(({ href, label }, i) => (
         <Link
           key={href}
           href={href}

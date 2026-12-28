@@ -22,6 +22,7 @@ import type {
   TpdbSetResult,
 } from "@metamagic/shared";
 import { api } from "@/lib/api";
+import { useServer } from "@/lib/use-server";
 import { useJob } from "@/lib/use-job";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -63,6 +64,7 @@ export function PosterPicker({
   initialTab = "plex",
 }: PosterPickerProps) {
   const qc = useQueryClient();
+  const { name: serverName } = useServer();
   const [tab, setTab] = React.useState<PosterPickerTab>(initialTab);
   const [episode, setEpisode] = React.useState<EpisodeCard | null>(null);
   const [url, setUrl] = React.useState("");
@@ -198,7 +200,7 @@ export function PosterPicker({
         <div className="flex flex-wrap items-center gap-2">
           {(
             [
-              { id: "plex", label: "Plex" },
+              { id: "plex", label: serverName },
               { id: "tmdb", label: "TMDb" },
               ...(hasMediuxSets(itemType) || isEpisode ? [{ id: "mediux", label: "MediUX" }] : []),
               { id: "url", label: "URL / Upload" },

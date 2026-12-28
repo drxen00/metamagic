@@ -683,7 +683,7 @@ export const presetAutomationsAnyEnabled = (): boolean => presetSwitches().some(
  */
 export async function runAutoRequest(client: MediaServer, log: FastifyBaseLogger): Promise<void> {
   const auto = getArrAutoRequest();
-  if (!auto.enabled || !auto.acknowledged || !tmdbConfigured()) return;
+  if (client.kind !== "plex" || !auto.enabled || !auto.acknowledged || !tmdbConfigured()) return;
   const cfg = getArrConfig("radarr");
   if (!cfg?.rootFolder || !cfg.qualityProfileId) return;
 
@@ -763,7 +763,8 @@ export async function runPresetAutomations(
   log: FastifyBaseLogger,
   opts: { ignoreGate?: boolean } = {},
 ): Promise<void> {
-  if (!presetAutomationsAnyEnabled()) return;
+  // They all make or fill collections, which MetaMagic can't do on Jellyfin yet.
+  if (client.kind !== "plex" || !presetAutomationsAnyEnabled()) return;
 
   const last = automationsLastRunAt();
   if (!opts.ignoreGate && last && Date.now() - last < DAILY) return;

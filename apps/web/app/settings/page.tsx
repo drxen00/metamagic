@@ -10,8 +10,10 @@ import type {
   IntegrationsStatus,
   LibrarySection,
   PlexServerInfo,
+  ServerKind,
 } from "@metamagic/shared";
 import { api } from "@/lib/api";
+import { SERVER_NAMES } from "@/lib/use-server";
 import { Topbar } from "@/components/shell/topbar";
 import { MediuxImportPanel } from "@/components/library/mediux-import-panel";
 import { ArrSettingsCards } from "@/components/settings/arr-settings";
@@ -21,6 +23,21 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { ErrorNote } from "@/components/ui/error-note";
 import { Check, Input, Label } from "@/components/ui/input";
+import { Pill } from "@/components/ui/pill";
+
+const SERVERS: Record<ServerKind, { url: string; secret: string; help: string; helpUrl?: string }> = {
+  plex: {
+    url: "http://192.168.1.10:32400",
+    secret: "Plex token",
+    help: "How to find your token",
+    helpUrl: "https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/",
+  },
+  jellyfin: {
+    url: "http://192.168.1.10:8096",
+    secret: "Jellyfin API key",
+    help: "Make one in Jellyfin under Dashboard, API Keys.",
+  },
+};
 
 interface TestResult {
   server: PlexServerInfo;
@@ -34,6 +51,7 @@ export default function SettingsPage() {
     queryFn: () => api<ConnectionStatus>("/api/settings/connection"),
   });
 
+  const [kind, setKind] = React.useState<ServerKind>("plex");
   const [url, setUrl] = React.useState("");
   const [token, setToken] = React.useState("");
   const [testResult, setTestResult] = React.useState<TestResult | null>(null);
@@ -41,13 +59,25 @@ export default function SettingsPage() {
 
   React.useEffect(() => {
     if (connection?.url) setUrl(connection.url);
-  }, [connection?.url]);
+    if (connection?.server) setKind(connection.server.kind);
+  }, [connection?.url, connection?.server?.kind]);
+
+  const connected = connection?.server?.kind;
+  const server = SERVERS[kind];
+  const pickKind = (next: ServerKind) => {
+    setKind(next);
+    setUrl(next === connected ? (connection?.url ?? "") : "");
+    setToken("");
+    setTestResult(null);
+    test.reset();
+    save.reset();
+  };
 
   const test = useMutation({
     mutationFn: () =>
       api<TestResult>("/api/settings/connection/test", {
         method: "POST",
-        body: JSON.stringify({ url, token }),
+        body: JSON.stringify({ kind, url, token }),
       }),
     onSuccess: setTestResult,
     onMutate: () => setTestResult(null),
@@ -57,7 +87,7 @@ export default function SettingsPage() {
     mutationFn: () =>
       api<ConnectionStatus>("/api/settings/connection", {
         method: "PUT",
-        body: JSON.stringify({ url, token }),
+        body: JSON.stringify({ kind, url, token }),
       }),
     onSuccess: () => {
       setToken("");
@@ -86,7 +116,7 @@ export default function SettingsPage() {
                   <Server className="h-5 w-5 text-white" />
                 </div>
                 <div>
-                  <p className="font-medium">{connection.server?.name ?? "Plex Server"}</p>
+                  <p className="font-medium">{connection.server?.name ?? "Media server"}</p>
                   <p className="text-xs text-white/75">
                     {connection.url} · v{connection.server?.version}
                   </p>
@@ -106,14 +136,14 @@ export default function SettingsPage() {
         <ConfirmDialog
           open={confirmDisconnect}
           onClose={() => setConfirmDisconnect(false)}
-          title="Disconnect from Plex?"
+          title={`Disconnect from ${SERVER_NAMES[connected ?? "plex"]}?`}
           action="Disconnect"
           loading={disconnect.isPending}
           error={disconnect.error}
           onConfirm={() => disconnect.mutate()}
         >
           <p>
-            MetaMagic forgets the server’s address and token, and nothing runs until you connect
+            MetaMagic forgets the server’s address and key, and nothing runs until you connect
             again. Your library, collections and settings stay as they are.
           </p>
         </ConfirmDialog>
@@ -122,36 +152,62 @@ export default function SettingsPage() {
           <div className="space-y-6">
             <Card>
               <CardHeader>
-                <CardTitle>Plex connection</CardTitle>
+                <CardTitle>Media server</CardTitle>
                 <CardDescription>
-                  Your token is encrypted at rest with AES-256-GCM and never sent to the browser.{" "}
-                  <a
-                    className="text-primary underline-offset-2 hover:underline"
-                    href="https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/"
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    How to find your token
-                  </a>
+                  Your {server.secret} is encrypted at rest with AES-256-GCM and never sent to the
+                  browser.{" "}
+                  {server.helpUrl ? (
+                    <a
+                      className="text-primary underline-offset-2 hover:underline"
+                      href={server.helpUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {server.help}
+                    </a>
+                  ) : (
+                    server.help
+                  )}
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
+                <div className="flex gap-2" role="group" aria-label="Media server">
+                  {(Object.keys(SERVERS) as ServerKind[]).map((k) => (
+                    <Pill key={k} on={kind === k} onClick={() => pickKind(k)}>
+                      {SERVER_NAMES[k]}
+                      {k === "jellyfin" && " (beta)"}
+                    </Pill>
+                  ))}
+                </div>
+                {kind === "jellyfin" && (
+                  <p className="text-sm text-muted-foreground">
+                    In beta: posters, title cards, badges and details work. Collections, and the
+                    automations that make them, are Plex only for now.
+                  </p>
+                )}
+                {connected && connected !== kind && (
+                  <p className="text-sm text-warning">
+                    MetaMagic works with one server at a time, so this replaces{" "}
+                    {SERVER_NAMES[connected]}. Restore your posters under Overlays first if you don’t
+                    want badges to stay on them there.
+                  </p>
+                )}
                 <div className="space-y-1.5">
-                  <Label htmlFor="plex-url">Server URL</Label>
+                  <Label htmlFor="server-url">Server URL</Label>
                   <Input
-                    id="plex-url"
-                    placeholder="http://192.168.1.10:32400"
+                    id="server-url"
+                    placeholder={server.url}
                     value={url}
                     onChange={(e) => setUrl(e.target.value)}
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="plex-token">Plex token</Label>
+                  <Label htmlFor="server-token">{server.secret}</Label>
                   <Input
-                    id="plex-token"
+                    id="server-token"
                     type="password"
                     placeholder={
-                      connection?.connected ? "Saved. Enter it again to change it" : "Your Plex token"
+                      connected === kind ? "Saved. Enter it again to change it" : `Your ${server.secret}`
                     }
                     value={token}
                     onChange={(e) => setToken(e.target.value)}
@@ -222,7 +278,7 @@ function SupportCard() {
           <GoldDollar className="h-5 w-5" /> Support MetaMagic
         </CardTitle>
         <CardDescription>
-          MetaMagic is built and maintained by one person, and it’s free. If it’s made your Plex
+          MetaMagic is built and maintained by one person, and it’s free. If it’s made your
           library nicer to live with, you can chip in to keep it going.
         </CardDescription>
       </CardHeader>

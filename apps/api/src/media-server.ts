@@ -2,7 +2,7 @@ import type { PlexClient } from "./plex.js";
 
 /**
  * What the app may ask of a media server. Everything outside plex.ts and
- * client-store.ts uses this, so another server only has to answer the same calls.
+ * client-store.ts uses this, so each server only has to answer the same calls.
  */
 export type MediaServer = { [K in keyof PlexClient]: PlexClient[K] };
 

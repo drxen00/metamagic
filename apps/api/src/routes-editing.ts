@@ -84,7 +84,7 @@ async function episodeNumbers(client: MediaServer, item: MediaItem) {
   if (item.type !== "episode" || item.index === undefined || season?.index === undefined || !show) {
     throw new PlexError("Could not resolve this episode's show and season.", 404);
   }
-  if (!show.tmdbId) throw new PlexError("The show has no TMDb id in Plex.", 404);
+  if (!show.tmdbId) throw new PlexError("The show has no TMDb id in your media server.", 404);
   return { showTmdbId: show.tmdbId, season: season.index, episode: item.index };
 }
 
@@ -205,7 +205,7 @@ export function registerEditingRoutes(app: FastifyInstance): void {
           previewUrl: /^https?:\/\//i.test(o.preview)
             ? o.preview
             : `/api/image?path=${encodeURIComponent(o.preview)}&w=300&h=450`,
-          provider: o.provider ?? "plex",
+          provider: o.provider ?? client.kind,
           selected: o.selected,
         }));
       }
@@ -223,7 +223,7 @@ export function registerEditingRoutes(app: FastifyInstance): void {
           }
           const show = await client.item(item.parentRatingKey);
           if (!show.tmdbId) {
-            throw new PlexError("The parent show has no TMDb id in Plex.", 404);
+            throw new PlexError("The parent show has no TMDb id in your media server.", 404);
           }
           return tmdbSeasonArtwork(show.tmdbId, item.index, kind);
         }
@@ -239,7 +239,7 @@ export function registerEditingRoutes(app: FastifyInstance): void {
           return tmdbArtwork(String(match.id), "collection", kind);
         }
         if (!item.tmdbId) {
-          throw new PlexError("This item has no TMDb id in Plex (is it matched to an agent?).", 404);
+          throw new PlexError("This item has no TMDb id in your media server (is it matched?).", 404);
         }
         return tmdbArtwork(item.tmdbId, item.type === "show" ? "tv" : "movie", kind);
       }
@@ -265,12 +265,17 @@ export function registerEditingRoutes(app: FastifyInstance): void {
     async (req): Promise<EpisodeCard[]> => {
       const client = requirePlex();
       const episodes = await client.children(req.params.ratingKey);
-      const full = await client.items(episodes.map((e) => e.ratingKey));
       // Plex locks a poster once someone picks one, so this also sees cards set
-      // before MetaMagic recorded sources, or by another tool.
-      const locked = new Set(full.filter((e) => e.thumbLocked).map((e) => e.ratingKey));
+      // before MetaMagic recorded sources, or by another tool. Jellyfin doesn't.
+      const locked =
+        client.kind === "plex" &&
+        new Set(
+          (await client.items(episodes.map((e) => e.ratingKey)))
+            .filter((e) => e.thumbLocked)
+            .map((e) => e.ratingKey),
+        );
       return episodes.map((e) => {
-        const hasCard = locked.has(e.ratingKey);
+        const hasCard = locked ? locked.has(e.ratingKey) : !!getArtworkSources(e.ratingKey).poster;
         return { ...e, hasCard, source: hasCard ? getArtworkSources(e.ratingKey).poster : undefined };
       });
     },
@@ -321,9 +326,10 @@ export function registerEditingRoutes(app: FastifyInstance): void {
         : classifyArtworkUrl(input.url, item);
       recordArtworkSource(req.params.ratingKey, input.kind, origin.source, origin.label, origin.url);
     } else {
+      const label = client.kind === "jellyfin" ? "Jellyfin artwork" : "Plex artwork";
       await client.setArtwork(req.params.ratingKey, input.kind, input.url);
-      recordArtworkSource(req.params.ratingKey, input.kind, "plex", "Plex artwork");
-      origin = { source: "plex", label: "Plex artwork" };
+      recordArtworkSource(req.params.ratingKey, input.kind, "plex", label);
+      origin = { source: "plex", label };
     }
     recordActivity({
       kind: input.kind === "poster" ? "poster-set" : "art-set",
@@ -438,7 +444,7 @@ export function registerEditingRoutes(app: FastifyInstance): void {
         throw new PlexError(
           type === "collection"
             ? "MetaMagic couldn't match this collection to a franchise on TMDb, so it can't look up MediUX sets for it."
-            : "This item has no TMDb id in Plex, so MetaMagic can't look up MediUX sets for it.",
+            : "This item has no TMDb id in your media server, so MetaMagic can't look up MediUX sets for it.",
           404,
         );
       }

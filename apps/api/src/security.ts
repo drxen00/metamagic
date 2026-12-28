@@ -11,8 +11,8 @@ export function upstreamStatus(status: number | undefined): number {
   return status;
 }
 
-/** Plex identifiers in route params (ratingKey, section id) are always numeric. */
-const NUMERIC_ID = /^\d+$/;
+/** Ids in route params (ratingKey, section id): a number in Plex, 32 hex digits in Jellyfin. */
+const SERVER_ID = /^(\d+|[0-9a-f]{32})$/i;
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 /**
@@ -23,8 +23,8 @@ const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
  *   grants. So a mutation must carry one of those, or the `X-MetaMagic` header
  *   the web app adds. A plain form or `text/plain` POST from another page on
  *   the same host (another self-hosted app, say) is refused.
- * - Plex ids in the path must be numeric, so a crafted id can't add path
- *   segments or a query string to the request MetaMagic makes to Plex.
+ * - Ids in the path must look like one, so a crafted id can't add path
+ *   segments or a query string to the request MetaMagic makes to the server.
  */
 export function registerRequestGuards(app: FastifyInstance): void {
   app.addHook("onRequest", async (req, reply) => {
@@ -42,10 +42,10 @@ export function registerRequestGuards(app: FastifyInstance): void {
   app.addHook("preValidation", async (req, reply) => {
     const params = (req.params ?? {}) as Record<string, unknown>;
     for (const [key, value] of Object.entries(params)) {
-      const isPlexId =
+      const isServerId =
         /ratingkey$/i.test(key) ||
         (key === "id" && req.url.startsWith("/api/library/sections/"));
-      if (isPlexId && !NUMERIC_ID.test(String(value))) {
+      if (isServerId && !SERVER_ID.test(String(value))) {
         return reply.status(400).send({ error: `Invalid ${key}.` });
       }
     }

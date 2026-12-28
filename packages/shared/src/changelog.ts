@@ -13,6 +13,16 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.0.0",
+    title: "Hello, Jellyfin",
+    date: "2026-12-27",
+    added: [
+      "Jellyfin, in beta. Pick it in Settings, under Media server, and connect with an API key. You can browse your library, edit details, change posters and backgrounds, apply Mediux sets and title cards, and put badges on your posters.",
+      "Collections, and the automations that make them, are Plex only for now. MetaMagic works with one server at a time.",
+      "For Plex this is 1.0, and it works just as it did.",
+    ],
+  },
+  {
     version: "0.48.1",
     title: "Pick it up, put it down",
     date: "2026-12-27",

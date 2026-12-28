@@ -1,6 +1,15 @@
 import { getConnection } from "./db.js";
 import type { MediaServer } from "./media-server.js";
+import type { PlexConnectionInput } from "@metamagic/shared";
+import { JellyfinClient } from "./jellyfin.js";
 import { PlexClient, PlexError } from "./plex.js";
+
+export function connect(
+  { kind, url, token }: PlexConnectionInput,
+  machineIdentifier?: string,
+): MediaServer {
+  return kind === "jellyfin" ? new JellyfinClient(url, token) : new PlexClient(url, token, machineIdentifier);
+}
 
 let cached: { client: MediaServer; url: string; token: string } | null = null;
 
@@ -11,9 +20,9 @@ export function plexClient(): MediaServer | null {
     cached = null;
     return null;
   }
-  if (!cached || cached.url !== conn.url || cached.token !== conn.token) {
+  if (!cached || cached.client.kind !== conn.kind || cached.url !== conn.url || cached.token !== conn.token) {
     cached = {
-      client: new PlexClient(conn.url, conn.token, conn.machineIdentifier),
+      client: connect(conn, conn.machineIdentifier),
       url: conn.url,
       token: conn.token,
     };
@@ -24,7 +33,7 @@ export function plexClient(): MediaServer | null {
 export function requirePlex(): MediaServer {
   const client = plexClient();
   if (!client) {
-    throw new PlexError("Not connected to Plex. Add your server in Settings.", 428);
+    throw new PlexError("No media server is connected. Add yours in Settings.", 428);
   }
   return client;
 }

@@ -17,11 +17,11 @@ import {
   saveConnection,
 } from "./db.js";
 import type { MediaServer } from "./media-server.js";
-import { PlexClient, PlexError } from "./plex.js";
+import { PlexError } from "./plex.js";
 import { mapLimit } from "./map-limit.js";
 import { presetSwitches } from "./automations.js";
 import { mediuxAutoSyncEnabled } from "./mediux-sync.js";
-import { plexClient, requirePlex } from "./client-store.js";
+import { connect, plexClient, requirePlex } from "./client-store.js";
 import { registerAuth } from "./auth.js";
 import { registerEditingRoutes } from "./routes-editing.js";
 import { registerRuleRoutes } from "./routes-rules.js";
@@ -117,6 +117,7 @@ app.get("/api/settings/connection", async (): Promise<ConnectionStatus> => {
     url: conn.url,
     server: conn.serverName
       ? {
+          kind: conn.kind,
           name: conn.serverName,
           machineIdentifier: conn.machineIdentifier ?? "",
           version: conn.serverVersion ?? "",
@@ -127,7 +128,7 @@ app.get("/api/settings/connection", async (): Promise<ConnectionStatus> => {
 
 app.post("/api/settings/connection/test", async (req) => {
   const input = plexConnectionInputSchema.parse(req.body);
-  const client = new PlexClient(input.url, input.token);
+  const client = connect(input);
   const server = await client.identity();
   const sections = await client.sections();
   return { server, sections };
@@ -135,9 +136,10 @@ app.post("/api/settings/connection/test", async (req) => {
 
 app.put("/api/settings/connection", async (req) => {
   const input = plexConnectionInputSchema.parse(req.body);
-  const client = new PlexClient(input.url, input.token);
+  const client = connect(input);
   const server = await client.identity();
   saveConnection({
+    kind: input.kind,
     url: input.url,
     token: input.token,
     serverName: server.name,
@@ -219,11 +221,10 @@ app.get("/api/dashboard", async (): Promise<DashboardData> => {
       sections.map((s) => s.id),
     ).catch(() => undefined),
   ]);
-  // Everything with a switch on the Automations page.
+  // Everything with a switch on the Automations page. The rest makes collections, so it's Plex only.
   const automations = [
     mediuxAutoSyncEnabled(),
-    ...presetSwitches(),
-    ...listRules().map((r) => r.enabled),
+    ...(client.kind === "plex" ? [...presetSwitches(), ...listRules().map((r) => r.enabled)] : []),
   ];
   return {
     curatedCount: countCuratedPosters(),
@@ -233,6 +234,7 @@ app.get("/api/dashboard", async (): Promise<DashboardData> => {
     connected: true,
     server: conn.serverName
       ? {
+          kind: conn.kind,
           name: conn.serverName,
           machineIdentifier: conn.machineIdentifier ?? "",
           version: conn.serverVersion ?? "",
@@ -339,7 +341,7 @@ app.get<{ Querystring: { path?: string; w?: string; h?: string } }>(
   "/api/image",
   async (req, reply) => {
     const { path: imagePath, w, h } = req.query;
-    // Must be a Plex-relative path. Reject protocol-relative ("//host") and any
+    // Must be a path on the media server. Reject protocol-relative ("//host") and any
     // absolute URL so the proxy can't be pointed at another host.
     // Backslashes are rejected too: URL parsers treat "/\host" like "//host".
     if (
@@ -364,7 +366,7 @@ app.get<{ Querystring: { path?: string; w?: string; h?: string } }>(
     }
     const type = res.headers.get("content-type") ?? "image/jpeg";
     if (!type.startsWith("image/")) {
-      return reply.status(502).send({ error: "Plex did not return an image" });
+      return reply.status(502).send({ error: "Your media server did not return an image" });
     }
     reply.header("Content-Type", type);
     reply.header("X-Content-Type-Options", "nosniff");
