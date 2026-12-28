@@ -130,7 +130,7 @@ export async function scanActorSuggestions(
   report?: ProgressReporter<ActorSuggestion>,
 ): Promise<ActorSuggestions> {
   if (!tmdbConfigured()) {
-    throw new TmdbError("Add a TMDb API key in Settings → Integrations to scan for actors.", 428);
+    throw new TmdbError("Add a TMDb API key in Settings to scan for actors.", 428);
   }
 
   const owned = await ownedMovies(client, report);

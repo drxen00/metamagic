@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ChevronRight, type LucideIcon } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Card } from "@/components/ui/card";
 import { ErrorNote } from "@/components/ui/error-note";
@@ -46,7 +46,7 @@ export function AutomationGroup({
 }
 
 interface TileProps {
-  icon: LucideIcon;
+  icon: React.ComponentType<{ className?: string }>;
   title: string;
   /** One line that says what you get */
   short: string;
@@ -61,6 +61,8 @@ interface TileProps {
   /** More words the search finds it by */
   words?: string[];
   tag?: string;
+  /** For the tile itself */
+  className?: string;
   error?: Error | null;
 }
 
@@ -75,6 +77,7 @@ export function AutomationTile({
   todo,
   words = [],
   tag,
+  className,
   error,
   about,
   href,
@@ -86,7 +89,7 @@ export function AutomationTile({
   children,
 }: TileProps & {
   /** The whole explanation, at the top of the panel */
-  about?: string;
+  about?: React.ReactNode;
   /** Goes to another page instead of opening a panel */
   href?: string;
   enabled?: boolean;
@@ -99,7 +102,7 @@ export function AutomationTile({
   children?: React.ReactNode;
 }) {
   const search = React.useContext(SearchText);
-  const found = [title, short, about ?? "", ...words].join(" ").toLowerCase().includes(search);
+  const found = [title, short, typeof about === "string" ? about : "", ...words].join(" ").toLowerCase().includes(search);
   const toggle = () => {
     onToggle?.();
     // Turned on with nothing picked yet: show where to pick.
@@ -116,6 +119,7 @@ export function AutomationTile({
           className={cn(
             "relative flex items-start gap-4 p-5 transition-colors max-sm:p-4",
             "hover:border-foreground/25 has-[[data-cover]:focus-visible]:border-ring",
+            className,
           )}
         >
           <span

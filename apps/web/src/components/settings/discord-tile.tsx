@@ -9,10 +9,11 @@ import { SERVER_NAMES, useServer } from "@/lib/use-server";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ErrorNote } from "@/components/ui/error-note";
 import { Input, Label } from "@/components/ui/input";
 import { Pill } from "@/components/ui/pill";
+import { AutomationTile } from "@/components/rules/automation-tile";
+import { B, type Panel } from "./text";
 
 const EVENT_ROWS: { key: keyof DiscordEvents; label: string; hint: string }[] = [
   { key: "rules", label: "List changes", hint: "A list you follow that changed its collection, or needs your approval" },
@@ -25,7 +26,7 @@ const EVENT_ROWS: { key: keyof DiscordEvents; label: string; hint: string }[] = 
 ];
 
 /** Discord webhook plus a dropdown of which notification types ping it. Lives in Settings. */
-export function DiscordCard() {
+export function DiscordTile(panel: Panel) {
   const qc = useQueryClient();
   const [webhook, setWebhook] = React.useState("");
 
@@ -57,19 +58,37 @@ export function DiscordCard() {
   const events = data?.events;
   const both = (useServer().connection?.servers.length ?? 0) > 1;
 
+  const chosen = EVENT_ROWS.filter((r) => events?.[r.key]).length;
+  const from = both ? SERVER_KINDS.filter((k) => data?.servers[k]).map((k) => SERVER_NAMES[k]) : [];
+
   return (
-    <Card id="discord" className="scroll-mt-24">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <MessageSquare className="h-4 w-4 text-muted-foreground" /> Discord
-          {configured && <Badge variant="success">configured</Badge>}
-        </CardTitle>
-        <CardDescription>
-          Paste a channel’s webhook URL and MetaMagic posts updates there. In Discord it’s under
-          Server settings, Integrations, Webhooks. Everything also appears on the Activity page.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <AutomationTile
+      {...panel}
+      icon={MessageSquare}
+      title="Discord"
+      short="Posts to your channel when something changes"
+      status={configured ? `${chosen} of ${EVENT_ROWS.length} kinds of message${from.length ? `, from ${from.join(" and ")}` : ""}` : ""}
+      todo={
+        !data
+          ? ""
+          : !configured
+            ? "Paste a webhook to start"
+            : !chosen
+              ? "Pick what to hear about"
+              : both && !from.length
+                ? "Pick a server to hear from"
+                : undefined
+      }
+      on={configured && chosen > 0 && (!both || from.length > 0)}
+      error={error}
+      about={
+        <>
+          Paste a channel’s webhook URL and MetaMagic posts updates there. In Discord it’s under{" "}
+          <B>Server settings, Integrations, Webhooks</B>. Everything also appears on the Activity page.
+        </>
+      }
+    >
+      <div className="space-y-4">
         <div className="space-y-1.5">
           <Label htmlFor="discord-webhook">Webhook URL</Label>
           <Input
@@ -113,7 +132,7 @@ export function DiscordCard() {
           </div>
         )}
 
-        <ErrorNote error={save.error ?? test.error ?? error} />
+        <ErrorNote error={save.error ?? test.error} />
         {test.isSuccess && (
           <p className="flex items-center gap-2 text-sm text-success">
             <CheckCircle2 className="h-4 w-4" /> Test message sent
@@ -137,8 +156,8 @@ export function DiscordCard() {
             </Button>
           )}
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </AutomationTile>
   );
 }
 

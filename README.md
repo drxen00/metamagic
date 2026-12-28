@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/header.webp" alt="MetaMagic" width="520" />
+  <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/header.webp" alt="MetaMagic on a cinema's silver screen, its light falling on the seats in gold, green, blue and purple" width="900" />
 </p>
 
 <p align="center">
@@ -8,9 +8,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/drxen00/metamagic/pkgs/container/metamagic"><img alt="Version" src="https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdrxen00%2Fmetamagic%2Fmain%2Fpackages%2Fshared%2Fsrc%2Fchangelog.ts&search=version%3A%20%22(%5B%5E%22%5D%2B)%22&replace=%241&label=version&color=f5a623" /></a>
+  <a href="https://github.com/drxen00/metamagic/pkgs/container/metamagic"><img alt="Version" src="https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdrxen00%2Fmetamagic%2Fmain%2Fpackages%2Fshared%2Fsrc%2Fchangelog.ts&search=version%3A%20%22(%5B%5E%22%5D%2B)%22&replace=%241&label=version&color=aeb5bf" /></a>
   <a href="https://github.com/drxen00/metamagic/actions/workflows/docker.yml"><img alt="Docker build" src="https://img.shields.io/github/actions/workflow/status/drxen00/metamagic/docker.yml?branch=main&label=docker&logo=docker&logoColor=white" /></a>
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/drxen00/metamagic?color=f5a623" /></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/drxen00/metamagic?color=aeb5bf" /></a>
   <a href="https://buymeacoffee.com/drxen00"><img alt="Buy me a beer" src="https://img.shields.io/badge/buy_me_a_beer-FFDD00?logo=buymeacoffee&logoColor=black" /></a>
 </p>
 
@@ -32,7 +32,7 @@ It's free, open source and self-hosted, and runs as a single Docker container.
 
 ### Plex and Jellyfin, side by side
 
-Connect one or both, and switch between them at the top of the page. Each server has its own automations, so what you switch on or pause for one never touches the other. The colors tell you where you are: black and gold for Plex, purple and blue for Jellyfin.
+Connect one or both, and switch between them at the top of the page. Each server has its own automations, so what you switch on or pause for one never touches the other. The colors tell you where you are: black and gold for Plex, purple and blue for Jellyfin. Even the light under the logo changes.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/switch.gif" alt="Switching MetaMagic from Plex to Jellyfin and back: the colors change from black and gold to purple and blue, and the dashboard shows the other library" width="900" />
@@ -169,13 +169,17 @@ Everything else (internal API port, config dir) is preset inside the image and d
 ## First-run setup
 
 1. **Create your admin account.** The first time you open the UI it asks you to set a username and password. This is the only account; there's no public sign-up.
-2. **Connect your media server.** MetaMagic asks which one you have, Plex or Jellyfin. Fill in its address and key, then choose **Save & connect**. To use both, add the other one later under **Settings → Media server**.
+2. **Connect your media server.** MetaMagic asks which one you have, Plex or Jellyfin. Fill in its address and key, then choose **Save & connect**. To use both, add the other one later in **Settings**, under **Media servers**.
    - **Plex:** your server URL (e.g. `http://192.168.1.10:32400`) and an [X-Plex-Token](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/).
    - **Jellyfin (beta):** your server URL (e.g. `http://192.168.1.10:8096`) and an API key, made in Jellyfin under **Dashboard → API Keys**.
-3. **Add a TMDb API key** (**Settings → Integrations**). It powers artwork, collection matching (including Mediux sets for collections) and the library scan. A free key from [themoviedb.org](https://www.themoviedb.org/settings/api) is all you need.
-4. *(Optional)* **Add an MDBList key** (**Settings → Integrations**) to search lists, to use the IMDb, Trakt or Letterboxd lists you added to your MDBList account, and for IMDb and Rotten Tomatoes audience scores on Jellyfin badges. It's free, and links to public MDBList lists work without it.
-5. *(Optional)* **Radarr / Sonarr** (**Settings → Integrations**) to request missing movies and seasons.
+3. **Add a TMDb API key** (**Settings → TMDb**). It powers artwork, collection matching (including Mediux sets for collections) and the library scan. A free key from [themoviedb.org](https://www.themoviedb.org/settings/api) is all you need.
+4. *(Optional)* **Add an MDBList key** (**Settings → MDBList**) to search lists, to use the IMDb, Trakt or Letterboxd lists you added to your MDBList account, and for IMDb and Rotten Tomatoes audience scores on Jellyfin badges. It's free, and links to public MDBList lists work without it.
+5. *(Optional)* **Radarr / Sonarr** (under **Settings → Downloads**) to request missing movies and seasons.
 6. *(Optional)* **Discord** (**Settings → Discord**) for notifications. Paste a webhook and pick the events you want.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/settings.webp" alt="Settings page with tiles in groups for media servers, artwork and lists, and downloads, each showing whether it is set up" width="900" />
+</p>
 
 ## How it works
 

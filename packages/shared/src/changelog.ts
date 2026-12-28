@@ -13,6 +13,15 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.2.0",
+    title: "On the silver screen",
+    date: "2026-12-27",
+    added: [
+      "A new logo: a cinema's silver screen. The light under it takes the colors of the server you're on, gold for Plex, purple and blue for Jellyfin.",
+      "Settings is sorted into groups, like Automations: media servers, artwork and lists, downloads, messages and sign-in. Each tile shows whether it's set up, and opens its own panel.",
+    ],
+  },
+  {
     version: "1.1.1",
     title: "Badges that stay",
     date: "2026-12-27",

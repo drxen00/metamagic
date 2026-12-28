@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <CommunityApplications>
   <Profile>MetaMagic is a library manager for Plex, with Jellyfin in beta. Connect one or both, and switch between them at the top of the page. No YAML required. Browse huge libraries, edit details and artwork, keep it all matching with MediUX auto-sync, add poster badges, build automatic collections on Plex, and request missing movies and seasons from Radarr/Sonarr. This repository holds the official Community Applications template and the public support tracker.</Profile>
-  <Icon>https://raw.githubusercontent.com/drxen00/metamagic/main/docker/icon.png?v=3</Icon>
+  <Icon>https://raw.githubusercontent.com/drxen00/metamagic/main/docker/icon.png?v=4</Icon>
   <WebPage>https://github.com/drxen00/metamagic</WebPage>
   <Forum>https://github.com/drxen00/metamagic/issues</Forum>
 </CommunityApplications>

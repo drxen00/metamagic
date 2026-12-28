@@ -117,7 +117,7 @@ export function AppBar() {
             <Menu className="h-4.5 w-4.5" />
           </button>
           <Link href="/" className="flex shrink-0 items-center gap-2.5" aria-label="MetaMagic">
-            <span aria-hidden className="logo-mark h-6 w-7" />
+            <span aria-hidden className="logo-mark h-7" />
             <span className="text-base font-medium max-sm:hidden lg:max-xl:hidden">MetaMagic</span>
           </Link>
 
@@ -168,7 +168,7 @@ export function AppBar() {
         )}
       >
         <div className="flex h-16 shrink-0 items-center gap-2.5 px-5">
-          <span aria-hidden className="logo-mark h-6 w-7 shrink-0" />
+          <span aria-hidden className="logo-mark h-7 shrink-0" />
           <span className="flex-1 truncate text-base font-medium">MetaMagic</span>
           <button onClick={() => setOpen(false)} aria-label="Close menu" className={roundBtn}>
             <X className="h-4.5 w-4.5" />

@@ -295,8 +295,8 @@ export function PosterPicker({
                 {tab === "tmdb" && !integrations?.tmdbConfigured && (
                   <p className="mt-2">
                     Add a free TMDb API key in{" "}
-                    <a href="/settings" className="text-primary hover:underline">
-                      Settings → Integrations
+                    <a href="/settings?open=tmdb" className="text-primary hover:underline">
+                      Settings
                     </a>
                     .
                   </p>

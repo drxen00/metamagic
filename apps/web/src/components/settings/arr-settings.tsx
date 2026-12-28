@@ -2,25 +2,30 @@
 
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Clapperboard, Tv } from "lucide-react";
+import { CheckCircle2, Clapperboard, DownloadCloud, Tv } from "lucide-react";
 import type { ArrOptions, ArrSettings } from "@metamagic/shared";
 import { api } from "@/lib/api";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { ErrorNote } from "@/components/ui/error-note";
 import { Check, Input, Label, NativeSelect } from "@/components/ui/input";
-import { DiscordCard } from "./discord-card";
+import { AutomationTile } from "@/components/rules/automation-tile";
+import { B, type Panel } from "./text";
 
 type Kind = "radarr" | "sonarr";
 
-function ArrKindCard({ kind, label, icon: Icon }: { kind: Kind; label: string; icon: typeof Tv }) {
+const KINDS = {
+  radarr: { label: "Radarr", icon: Clapperboard, short: "Requests the movies a collection is missing", what: "movies a collection" },
+  sonarr: { label: "Sonarr", icon: Tv, short: "Requests the seasons a show is missing", what: "seasons a show" },
+} as const;
+
+export function ArrTile({ kind, ...panel }: Panel & { kind: Kind }) {
+  const { label, icon, short, what } = KINDS[kind];
   const qc = useQueryClient();
   const [url, setUrl] = React.useState("");
   const [apiKey, setApiKey] = React.useState("");
 
-  const { data: settings } = useQuery({
+  const { data: settings, error: settingsError } = useQuery({
     queryKey: ["arr-settings"],
     queryFn: () => api<ArrSettings>("/api/settings/arr"),
   });
@@ -34,7 +39,7 @@ function ArrKindCard({ kind, label, icon: Icon }: { kind: Kind; label: string; i
   const { data: options, error: optionsError } = useQuery({
     queryKey: ["arr-options", kind],
     queryFn: () => api<ArrOptions>(`/api/settings/arr/options?kind=${kind}`),
-    enabled: configured,
+    enabled: configured && panel.open,
     retry: false,
   });
 
@@ -62,20 +67,25 @@ function ArrKindCard({ kind, label, icon: Icon }: { kind: Kind; label: string; i
     },
   });
 
+  const ready = !!cfg?.rootFolder && !!cfg?.qualityProfileId;
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <Icon className="h-4 w-4 text-muted-foreground" /> {label}
-          {configured && <Badge variant="success">connected</Badge>}
-        </CardTitle>
-        <CardDescription>
-          {kind === "radarr"
-            ? "Request the movies a collection is missing, straight from MetaMagic"
-            : "Request the seasons a show is missing, straight from MetaMagic"}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <AutomationTile
+      {...panel}
+      icon={icon}
+      title={label}
+      short={short}
+      status={configured ? `Connected, saves to ${cfg?.rootFolder}` : ""}
+      todo={!settings ? "" : !configured ? "Not connected" : ready ? undefined : "Pick a folder and a quality profile"}
+      on={configured && ready}
+      error={settingsError}
+      about={
+        <>
+          <B>Request the {what} is missing</B>, straight from MetaMagic. You find the API key in {label}{" "}
+          under <B>Settings, General</B>.
+        </>
+      }
+    >
+      <div className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label htmlFor={`${kind}-url`}>Server URL</Label>
@@ -176,17 +186,17 @@ function ArrKindCard({ kind, label, icon: Icon }: { kind: Kind; label: string; i
             </Button>
           )}
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </AutomationTile>
   );
 }
 
-function AutoRequestCard() {
+export function AutoRequestTile(panel: Panel) {
   const qc = useQueryClient();
   const [ackOpen, setAckOpen] = React.useState(false);
   const [ack, setAck] = React.useState(false);
 
-  const { data } = useQuery({
+  const { data, error } = useQuery({
     queryKey: ["arr-settings"],
     queryFn: () => api<ArrSettings>("/api/settings/arr"),
   });
@@ -205,35 +215,33 @@ function AutoRequestCard() {
   });
 
   return (
-    <Card>
-      <CardHeader>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <CardTitle>Request missing movies by itself</CardTitle>
-            <CardDescription className="mt-1 max-w-2xl">
-              MetaMagic asks Radarr for the released movies your collections are missing, each one
-              once and a few dozen a day at most. Requesting one yourself always works.
-            </CardDescription>
-          </div>
-          <Button
-            size="sm"
-            variant={auto.enabled ? "default" : "outline"}
-            aria-pressed={auto.enabled}
-            aria-label="Request missing movies by itself"
-            loading={save.isPending && save.variables?.enabled === false}
-            disabled={!radarrReady}
-            onClick={() => (auto.enabled ? save.mutate({ enabled: false }) : setAckOpen(true))}
-          >
-            {auto.enabled ? "On" : "Off"}
-          </Button>
-        </div>
+    <>
+      <AutomationTile
+        {...panel}
+        icon={DownloadCloud}
+        title="Request missing movies by itself"
+        short="New gaps in your collections go to Radarr on their own"
+        status={auto.enabled ? "A few dozen a day at most" : "Off"}
+        todo={data && !radarrReady ? "Connect Radarr first, with a folder and a quality profile" : undefined}
+        on={auto.enabled && radarrReady}
+        enabled={auto.enabled}
+        onToggle={() =>
+          auto.enabled ? save.mutate({ enabled: false }) : radarrReady ? setAckOpen(true) : undefined
+        }
+        error={(ackOpen ? null : save.error) ?? error}
+        about={
+          <>
+            MetaMagic asks Radarr for the <B>released movies your collections are missing</B>, each one once
+            and a few dozen a day at most. Requesting one yourself always works.
+          </>
+        }
+      >
         {data && !radarrReady && (
-          <p className="pt-1 text-xs text-warning">
-            Connect Radarr above and pick its root folder and quality profile first.
+          <p className="text-sm text-warning">
+            Connect Radarr first, and pick its root folder and quality profile.
           </p>
         )}
-        {!ackOpen && <ErrorNote error={save.error} className="pt-1" />}
-      </CardHeader>
+      </AutomationTile>
 
       <Dialog open={ackOpen} onClose={() => setAckOpen(false)} title="Request missing movies by itself?">
         <div className="space-y-4">
@@ -259,17 +267,6 @@ function AutoRequestCard() {
           </div>
         </div>
       </Dialog>
-    </Card>
-  );
-}
-
-export function ArrSettingsCards() {
-  return (
-    <>
-      <ArrKindCard kind="radarr" label="Radarr" icon={Clapperboard} />
-      <ArrKindCard kind="sonarr" label="Sonarr" icon={Tv} />
-      <DiscordCard />
-      <AutoRequestCard />
     </>
   );
 }

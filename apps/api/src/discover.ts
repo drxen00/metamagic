@@ -88,7 +88,7 @@ export async function scanLibrary(
   kinds: ReadonlySet<LibraryScanResult["kind"]> = new Set(["franchise", "actor", "studio"]),
 ): Promise<LibraryScanResult[]> {
   if (!tmdbConfigured()) {
-    throw new TmdbError("Add a TMDb API key in Settings → Integrations to scan for collections.", 428);
+    throw new TmdbError("Add a TMDb API key in Settings to scan for collections.", 428);
   }
 
   const existing = await client.collections();
