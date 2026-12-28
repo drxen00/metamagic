@@ -16,6 +16,7 @@ import {
   listRuns,
   saveConnection,
 } from "./db.js";
+import type { MediaServer } from "./media-server.js";
 import { PlexClient, PlexError } from "./plex.js";
 import { mapLimit } from "./map-limit.js";
 import { presetSwitches } from "./automations.js";
@@ -173,7 +174,7 @@ const ADDED_TTL_MS = 10 * 60_000;
 const ADDED_MAX_PER_SECTION = 5000;
 
 async function addedByWeek(
-  client: PlexClient,
+  client: MediaServer,
   key: string,
   sectionIds: string[],
 ): Promise<number[]> {

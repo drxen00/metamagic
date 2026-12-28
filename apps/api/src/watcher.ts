@@ -1,5 +1,5 @@
 import type { FastifyBaseLogger } from "fastify";
-import type { PlexClient } from "./plex.js";
+import type { MediaServer } from "./media-server.js";
 import { getAppSetting, setAppSetting } from "./db.js";
 import { mediuxAutoSyncEnabled, runMediuxAutoSync } from "./mediux-sync.js";
 import { presetAutomationsAnyEnabled, runPresetAutomations } from "./automations.js";
@@ -13,7 +13,7 @@ const SIG_KEY = "watcher_signature_2";
  * episodes it has and when the newest arrived. One light query per section, so
  * it's fine to run every minute.
  */
-export async function librarySignature(client: PlexClient): Promise<string> {
+export async function librarySignature(client: MediaServer): Promise<string> {
   const sections = await client.sections();
   const markers = await Promise.all(sections.map((s) => client.contentMarker(s)));
   return sections.map((s, i) => `${s.id}:${markers[i]}`).join("|");
@@ -24,7 +24,7 @@ export async function librarySignature(client: PlexClient): Promise<string> {
  * right away — re-sync tracked MediUX items and run the enabled preset
  * automations — rather than waiting for the daily/scheduled tick.
  */
-export async function runWatcherTick(client: PlexClient, log: FastifyBaseLogger): Promise<void> {
+export async function runWatcherTick(client: MediaServer, log: FastifyBaseLogger): Promise<void> {
   // Nothing to react with — skip the Plex calls entirely.
   if (!mediuxAutoSyncEnabled() && !presetAutomationsAnyEnabled() && !autoOverlays().length) return;
 

@@ -4,7 +4,7 @@ import type {
   ScanFilm,
   StudioSuggestion,
 } from "@metamagic/shared";
-import type { PlexClient } from "./plex.js";
+import type { MediaServer } from "./media-server.js";
 import {
   collectionPosterUrl,
   movieDetails,
@@ -82,7 +82,7 @@ function majoritySection(films: ScanFilm[], fallback: string): string {
  * both places always agree.
  */
 export async function scanLibrary(
-  client: PlexClient,
+  client: MediaServer,
   report?: ProgressReporter<LibraryScanResult>,
   /** Which kinds to look for; the franchise automation only needs franchises. */
   kinds: ReadonlySet<LibraryScanResult["kind"]> = new Set(["franchise", "actor", "studio"]),
@@ -242,7 +242,7 @@ export async function scanLibrary(
 }
 
 /** Franchise-only scan, for the franchise auto-create automation. */
-export async function discoverCollections(client: PlexClient): Promise<DiscoveredCollection[]> {
+export async function discoverCollections(client: MediaServer): Promise<DiscoveredCollection[]> {
   const results = await scanLibrary(client, undefined, new Set(["franchise"]));
   return results.flatMap((r) => {
     if (r.kind !== "franchise") return [];

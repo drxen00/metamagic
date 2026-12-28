@@ -1,8 +1,8 @@
 import type { TpdbSetResult } from "@metamagic/shared";
 import { CURRENT_VERSION } from "@metamagic/shared/changelog";
-import type { PlexClient } from "./plex.js";
+import type { MediaServer } from "./media-server.js";
 import type { ProgressReporter } from "./mediux.js";
-import { EDIT_TYPE_IDS, PlexError } from "./plex.js";
+import { PlexError } from "./plex.js";
 import { fetchRemoteImage } from "./remote-image.js";
 import { recordArtworkSource } from "./db.js";
 import { forgetOriginalPoster } from "./overlays.js";
@@ -83,7 +83,7 @@ function normalize(title: string): string {
  * collection's children by title (+year when present).
  */
 export async function applyTpdbSetToCollection(
-  client: PlexClient,
+  client: MediaServer,
   collectionRatingKey: string,
   setUrl: string,
   report?: ProgressReporter<TpdbSetResult>,
@@ -102,11 +102,11 @@ export async function applyTpdbSetToCollection(
     report?.push(r);
   };
 
-  const applyPoster = async (ratingKey: string, posterId: string, typeId: number, sectionId?: string) => {
+  const applyPoster = async (ratingKey: string, posterId: string, itemType: string, sectionId?: string) => {
     const img = await fetchRemoteImage(`https://theposterdb.com/api/assets/${posterId}`);
     await client.uploadArtwork(ratingKey, "poster", img.buffer, img.contentType);
     forgetOriginalPoster(ratingKey);
-    if (sectionId) await client.lockArtwork(sectionId, typeId, ratingKey, "poster");
+    if (sectionId) await client.lockArtwork(sectionId, itemType, ratingKey, "poster");
     recordArtworkSource(ratingKey, "poster", "tpdb", `ThePosterDB set ${setId}`, pageUrl);
   };
 
@@ -121,7 +121,7 @@ export async function applyTpdbSetToCollection(
       await applyPoster(
         collectionRatingKey,
         collectionEntry.posterId,
-        EDIT_TYPE_IDS.collection,
+        "collection",
         collection.librarySectionId,
       );
       emit({ title: `${collectionEntry.title} (collection poster)`, status: "applied" });
@@ -150,7 +150,7 @@ export async function applyTpdbSetToCollection(
       await applyPoster(
         child.ratingKey,
         entry.posterId,
-        EDIT_TYPE_IDS[child.type] ?? 1,
+        child.type,
         child.librarySectionId ?? collection.librarySectionId,
       );
       emit({ title: label, status: "applied" });

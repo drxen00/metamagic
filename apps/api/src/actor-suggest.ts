@@ -1,5 +1,5 @@
 import type { ActorSuggestion, ActorSuggestions, ScanFilm } from "@metamagic/shared";
-import type { PlexClient } from "./plex.js";
+import type { MediaServer } from "./media-server.js";
 import { mapLimit } from "./map-limit.js";
 import { getAppSetting, setAppSetting } from "./db.js";
 import { getActorAutomation } from "./automations.js";
@@ -91,7 +91,7 @@ export function saveActorSuggestions(suggestions: ActorSuggestion[]): ActorSugge
 
 /** Every owned movie once (first copy wins), even if it's in more than one library. */
 export async function ownedMovies(
-  client: PlexClient,
+  client: MediaServer,
   report?: { setCurrent(s: string): void },
 ): Promise<Map<string, ScanFilm & { collections: string[] }>> {
   const movies = new Map<string, ScanFilm & { collections: string[] }>();
@@ -126,7 +126,7 @@ export function toScanFilm(f: ScanFilm): ScanFilm {
 }
 
 export async function scanActorSuggestions(
-  client: PlexClient,
+  client: MediaServer,
   report?: ProgressReporter<ActorSuggestion>,
 ): Promise<ActorSuggestions> {
   if (!tmdbConfigured()) {

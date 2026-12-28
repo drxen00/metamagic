@@ -11,7 +11,7 @@ import type {
   SeasonId,
   StudioAutomation,
 } from "@metamagic/shared";
-import { EDIT_TYPE_IDS, type PlexClient } from "./plex.js";
+import type { MediaServer } from "./media-server.js";
 import { mapLimit } from "./map-limit.js";
 import { getAppSetting, listRules, recordArtworkSource, setAppSetting } from "./db.js";
 import { discoverCollections } from "./discover.js";
@@ -134,7 +134,7 @@ export function automationsLastRunAt(): number | undefined {
 
 /** Create collections for owned TMDb franchises that don't have one yet. */
 export async function runFranchiseAutoCreate(
-  client: PlexClient,
+  client: MediaServer,
   log: FastifyBaseLogger,
   opts: RunOpts = {},
 ): Promise<void> {
@@ -182,7 +182,7 @@ export async function runFranchiseAutoCreate(
 
 /** Add newly-owned franchise films to the collections that already exist. */
 export async function runAutoAddExisting(
-  client: PlexClient,
+  client: MediaServer,
   log: FastifyBaseLogger,
   opts: RunOpts = {},
 ): Promise<void> {
@@ -239,7 +239,7 @@ export async function runAutoAddExisting(
 
 /** Create/maintain a collection of owned movies for each configured studio. */
 export async function runStudioAutomation(
-  client: PlexClient,
+  client: MediaServer,
   log: FastifyBaseLogger,
   opts: RunOpts = {},
 ): Promise<void> {
@@ -291,7 +291,7 @@ export function qualifyingCredits(
  * collections get the actor's TMDb portrait as their poster.
  */
 export async function runActorAutomation(
-  client: PlexClient,
+  client: MediaServer,
   log: FastifyBaseLogger,
   opts: RunOpts = {},
 ): Promise<void> {
@@ -338,7 +338,7 @@ export async function runActorAutomation(
 
 /** Use a TMDb portrait as a freshly created collection's poster (best effort). */
 async function setPortraitPoster(
-  client: PlexClient,
+  client: MediaServer,
   ratingKey: string,
   sectionId: string,
   profilePath: string,
@@ -347,7 +347,7 @@ async function setPortraitPoster(
     const url = tmdbImageUrl(profilePath);
     const image = await fetchRemoteImage(url);
     await client.uploadArtwork(ratingKey, "poster", image.buffer, image.contentType);
-    await client.lockArtwork(sectionId, EDIT_TYPE_IDS.collection, ratingKey, "poster");
+    await client.lockArtwork(sectionId, "collection", ratingKey, "poster");
     recordArtworkSource(ratingKey, "poster", "tmdb", "TMDb portrait", url);
   } catch {
     // A missing poster isn't worth failing the collection over.
@@ -364,7 +364,7 @@ interface LibraryContext {
   byName: Map<string, { ratingKey: string; smart?: boolean }>;
 }
 
-async function libraryContext(client: PlexClient): Promise<LibraryContext> {
+async function libraryContext(client: MediaServer): Promise<LibraryContext> {
   const [index, collections, sections] = await Promise.all([
     indexByIds(client),
     client.collections(),
@@ -394,7 +394,7 @@ function ownedCopies(ctx: LibraryContext, tmdbIds: string[]) {
  * removes what the user put there.
  */
 async function syncNamedCollection(
-  client: PlexClient,
+  client: MediaServer,
   ctx: LibraryContext,
   name: string,
   owned: { ratingKey: string; sectionId: string }[],
@@ -476,7 +476,7 @@ const CHARTS: Record<ChartId, { name: string; path: string; type: "movie" | "sho
  * MetaMagic owns these: titles that fall off the chart are removed.
  */
 export async function runChartAutomation(
-  client: PlexClient,
+  client: MediaServer,
   log: FastifyBaseLogger,
   opts: RunOpts = {},
 ): Promise<void> {
@@ -525,7 +525,7 @@ export async function runChartAutomation(
 
 /** Make a collection hold exactly `keys`, in that order. */
 async function syncChartCollection(
-  client: PlexClient,
+  client: MediaServer,
   ctx: LibraryContext,
   name: string,
   sectionId: string,
@@ -604,7 +604,7 @@ export function inSeason(today: string, start: string, end: string): boolean {
  * on Home only during its dates. Adds only, like the studio collections.
  */
 export async function runSeasonalAutomation(
-  client: PlexClient,
+  client: MediaServer,
   log: FastifyBaseLogger,
   opts: RunOpts = {},
 ): Promise<void> {
@@ -681,7 +681,7 @@ export const presetAutomationsAnyEnabled = (): boolean => presetSwitches().some(
  * Opt-in + acknowledged only; deduped so a movie is requested at most once, and
  * capped per sweep so it never dumps a giant search all at once. Daily-gated.
  */
-export async function runAutoRequest(client: PlexClient, log: FastifyBaseLogger): Promise<void> {
+export async function runAutoRequest(client: MediaServer, log: FastifyBaseLogger): Promise<void> {
   const auto = getArrAutoRequest();
   if (!auto.enabled || !auto.acknowledged || !tmdbConfigured()) return;
   const cfg = getArrConfig("radarr");
@@ -759,7 +759,7 @@ export async function runAutoRequest(client: PlexClient, log: FastifyBaseLogger)
  * content appears.
  */
 export async function runPresetAutomations(
-  client: PlexClient,
+  client: MediaServer,
   log: FastifyBaseLogger,
   opts: { ignoreGate?: boolean } = {},
 ): Promise<void> {

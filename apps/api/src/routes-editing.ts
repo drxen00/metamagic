@@ -29,7 +29,8 @@ import type {
   TpdbSetResult,
 } from "@metamagic/shared";
 import { requirePlex } from "./client-store.js";
-import { EDIT_TYPE_IDS, PlexError, type PlexClient } from "./plex.js";
+import type { MediaServer } from "./media-server.js";
+import { PlexError } from "./plex.js";
 import {
   deleteCollectionLink,
   getAppSetting,
@@ -63,16 +64,10 @@ import { generatePoster, pickTheme, random } from "./poster-gen.js";
 import { partForSlot, rememberMediuxSet, resolveWatchTarget } from "./mediux-sync.js";
 import { recordActivity } from "./activity.js";
 
-function editTypeId(itemType: string): number {
-  const id = EDIT_TYPE_IDS[itemType];
-  if (!id) throw new PlexError(`Editing is not supported for type "${itemType}"`, 400);
-  return id;
-}
-
 const MEDIUX_PAGES = { movie: "movies", show: "shows", collection: "collections" } as const;
 
 /** The TMDb id MediUX files an item under. A collection goes by its TMDb franchise. */
-async function mediuxTmdbId(client: PlexClient, item: MediaItem): Promise<string | undefined> {
+async function mediuxTmdbId(client: MediaServer, item: MediaItem): Promise<string | undefined> {
   if (item.type !== "collection") return item.tmdbId;
   if (!getAppSetting("tmdb_api_key")) return undefined;
   // Same accurate resolver as "missing from collection": a user pin wins, else
@@ -83,7 +78,7 @@ async function mediuxTmdbId(client: PlexClient, item: MediaItem): Promise<string
 }
 
 /** How TMDb and MediUX file a title card: the show's TMDb id, then season and episode. */
-async function episodeNumbers(client: PlexClient, item: MediaItem) {
+async function episodeNumbers(client: MediaServer, item: MediaItem) {
   const season = item.parentRatingKey ? await client.item(item.parentRatingKey) : undefined;
   const show = season?.parentRatingKey ? await client.item(season.parentRatingKey) : undefined;
   if (item.type !== "episode" || item.index === undefined || season?.index === undefined || !show) {
@@ -154,27 +149,7 @@ export function registerEditingRoutes(app: FastifyInstance): void {
     const input = editItemSchema.parse(req.body);
     const client = requirePlex();
     const item = await client.item(req.params.ratingKey);
-    if (!item.librarySectionId) {
-      throw new PlexError("Could not determine the item's library section.", 500);
-    }
-    const typeId = editTypeId(item.type);
-
-    const params: Record<string, string | number> = {
-      ...client.buildFieldParams({
-        title: input.title,
-        titleSort: input.titleSort,
-        summary: input.summary,
-      }),
-      ...(input.addLabels?.length || input.removeLabels?.length
-        ? client.buildTagParams("label", item.labels ?? [], input.addLabels, input.removeLabels)
-        : {}),
-      ...(input.addGenres?.length || input.removeGenres?.length
-        ? client.buildTagParams("genre", item.genres ?? [], input.addGenres, input.removeGenres)
-        : {}),
-    };
-    if (Object.keys(params).length === 0) return { ok: true };
-
-    await client.editMetadata(item.librarySectionId, typeId, req.params.ratingKey, params);
+    if (!(await client.editItem(item, input))) return { ok: true };
     recordActivity({
       kind: "metadata-edit",
       title: item.title,
@@ -201,17 +176,7 @@ export function registerEditingRoutes(app: FastifyInstance): void {
     const input = editCollectionSchema.parse(req.body);
     const client = requirePlex();
     const item = await client.item(req.params.ratingKey);
-    if (!item.librarySectionId) {
-      throw new PlexError("Could not determine the collection's library section.", 500);
-    }
-    const params = client.buildFieldParams({ title: input.title, summary: input.summary });
-    if (Object.keys(params).length === 0) return { ok: true };
-    await client.editMetadata(
-      item.librarySectionId,
-      EDIT_TYPE_IDS.collection,
-      req.params.ratingKey,
-      params,
-    );
+    if (!(await client.editItem(item, input))) return { ok: true };
     recordActivity({
       kind: "collection-updated",
       title: item.title,
@@ -233,19 +198,16 @@ export function registerEditingRoutes(app: FastifyInstance): void {
 
       if (source === "plex") {
         const options = await client.listArtwork(req.params.ratingKey, kind);
-        return options.map((o) => {
-          const preview = o.thumb ?? o.key;
-          return {
-            applyUrl: o.ratingKey ?? o.key,
-            // Agent artwork often carries remote (e.g. image.tmdb.org) URLs the
-            // browser can load directly; only Plex-relative paths need the proxy.
-            previewUrl: /^https?:\/\//i.test(preview)
-              ? preview
-              : `/api/image?path=${encodeURIComponent(preview)}&w=300&h=450`,
-            provider: o.provider ?? "plex",
-            selected: o.selected,
-          };
-        });
+        return options.map((o) => ({
+          applyUrl: o.key,
+          // Agent artwork often carries remote (e.g. image.tmdb.org) URLs the
+          // browser can load directly; only paths on the server need the proxy.
+          previewUrl: /^https?:\/\//i.test(o.preview)
+            ? o.preview
+            : `/api/image?path=${encodeURIComponent(o.preview)}&w=300&h=450`,
+          provider: o.provider ?? "plex",
+          selected: o.selected,
+        }));
       }
 
       if (source === "tmdb") {
@@ -377,7 +339,7 @@ export function registerEditingRoutes(app: FastifyInstance): void {
     if (item.librarySectionId) {
       await client.lockArtwork(
         item.librarySectionId,
-        editTypeId(item.type),
+        item.type,
         req.params.ratingKey,
         input.kind,
       );
@@ -413,7 +375,7 @@ export function registerEditingRoutes(app: FastifyInstance): void {
       if (item.librarySectionId) {
         await client.lockArtwork(
           item.librarySectionId,
-          editTypeId(item.type),
+          item.type,
           req.params.ratingKey,
           kind,
         );
@@ -489,7 +451,7 @@ export function registerEditingRoutes(app: FastifyInstance): void {
    * touches title cards; a show's posters box skips its own cards when a
    * separate episode-card set is already tracked (so the two don't fight).
    */
-  async function mediuxPartFor(client: PlexClient, input: MediuxImportInput) {
+  async function mediuxPartFor(client: MediaServer, input: MediuxImportInput) {
     const slot = input.slot ?? "main";
     if (slot === "episodes" && input.scopeType !== "show" && input.scopeType !== "season") {
       throw new PlexError("Episode-card sets can only be added from a show or season.", 400);
@@ -618,7 +580,7 @@ export function registerEditingRoutes(app: FastifyInstance): void {
 
   // ---------- Generated collection posters ----------
 
-  async function fetchImg(client: PlexClient, pathOrUrl: string, w: number, h: number): Promise<Buffer> {
+  async function fetchImg(client: MediaServer, pathOrUrl: string, w: number, h: number): Promise<Buffer> {
     const url = /^https?:\/\//i.test(pathOrUrl) ? pathOrUrl : client.imageUrl(pathOrUrl, w, h);
     const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
     if (!res.ok) throw new PlexError("Couldn't fetch a source image.", 502);
@@ -638,7 +600,7 @@ export function registerEditingRoutes(app: FastifyInstance): void {
 
   /** Resolve the source (background) image for the "backdrop" and "tinted" styles. */
   async function resolveSource(
-    client: PlexClient,
+    client: MediaServer,
     ratingKey: string,
     coll: MediaItem,
     children: MediaItem[],
@@ -672,7 +634,7 @@ export function registerEditingRoutes(app: FastifyInstance): void {
   }
 
   async function buildPoster(
-    client: PlexClient,
+    client: MediaServer,
     ratingKey: string,
     input: PosterGenerateInput,
   ): Promise<{ buffer: Buffer; title: string; theme: PosterTheme; sectionId?: string }> {
@@ -702,7 +664,7 @@ export function registerEditingRoutes(app: FastifyInstance): void {
 
   /** Posters of a collection's titles: the best rated ones first, or with a seed a random pick. */
   async function memberPosters(
-    client: PlexClient,
+    client: MediaServer,
     children: MediaItem[],
     want: number,
     seed: number,
@@ -761,7 +723,7 @@ export function registerEditingRoutes(app: FastifyInstance): void {
       const { buffer, title, sectionId } = await buildPoster(client, req.params.ratingKey, input);
       await client.uploadArtwork(req.params.ratingKey, "poster", buffer, "image/jpeg");
       if (sectionId) {
-        await client.lockArtwork(sectionId, EDIT_TYPE_IDS.collection, req.params.ratingKey, "poster");
+        await client.lockArtwork(sectionId, "collection", req.params.ratingKey, "poster");
       }
       recordArtworkSource(req.params.ratingKey, "poster", "metamagic", "Generated poster");
       forgetOriginalPoster(req.params.ratingKey);

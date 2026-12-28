@@ -19,8 +19,8 @@ import {
 } from "./badge-art.js";
 import { CONFIG_DIR } from "./env.js";
 import { mapLimit } from "./map-limit.js";
-import { PlexError, EDIT_TYPE_IDS } from "./plex.js";
-import type { PlexClient } from "./plex.js";
+import { PlexError } from "./plex.js";
+import type { MediaServer } from "./media-server.js";
 import {
   deleteOriginalArtwork,
   deleteOverlayState,
@@ -578,8 +578,8 @@ function originalPath(ratingKey: string): string {
 }
 
 /** Plex's key for the poster an item shows now. */
-async function selectedPoster(client: PlexClient, ratingKey: string): Promise<string | undefined> {
-  return (await client.listArtwork(ratingKey, "poster")).find((p) => p.selected)?.ratingKey;
+async function selectedPoster(client: MediaServer, ratingKey: string): Promise<string | undefined> {
+  return (await client.listArtwork(ratingKey, "poster")).find((p) => p.selected)?.key;
 }
 
 /**
@@ -588,7 +588,7 @@ async function selectedPoster(client: PlexClient, ratingKey: string): Promise<st
  * re-applying overlays never stacks badges on top of badges.
  */
 export async function loadOriginalPoster(
-  client: PlexClient,
+  client: MediaServer,
   item: MediaItem,
   persist = true,
 ): Promise<{ buffer: Buffer; contentType: string }> {
@@ -646,7 +646,7 @@ function dropOriginal(ratingKey: string): boolean {
  * reusing it would bring the old poster back. Plex also gives a poster a new
  * address on every metadata refresh, so a new address alone doesn't settle it.
  */
-async function dropIfReplaced(client: PlexClient, item: MediaItem): Promise<void> {
+async function dropIfReplaced(client: MediaServer, item: MediaItem): Promise<void> {
   const state = getOverlayState(item.ratingKey);
   if (!state || state.thumb === item.thumb) return;
   if (state.poster && (await selectedPoster(client, item.ratingKey)) === state.poster) {
@@ -670,7 +670,7 @@ export function forgetOriginalPoster(ratingKey: string): void {
 }
 
 /** Restore the stored original poster and forget the backup. */
-export async function restoreOriginal(client: PlexClient, ratingKey: string): Promise<boolean> {
+export async function restoreOriginal(client: MediaServer, ratingKey: string): Promise<boolean> {
   const saved = getOriginalArtwork(ratingKey);
   if (!saved) return false;
   // Pick the very same poster again. Plex may no longer have it, and doesn't
@@ -725,7 +725,7 @@ function needsDetails(preset: OverlayPreset, badge: Badge): boolean {
 }
 
 async function drawOverlay(
-  client: PlexClient,
+  client: MediaServer,
   preset: OverlayPreset,
   item: MediaItem,
   hash: string,
@@ -753,7 +753,7 @@ async function drawOverlay(
     throw err;
   }
   if (item.librarySectionId) {
-    await client.lockArtwork(item.librarySectionId, EDIT_TYPE_IDS[item.type] ?? 1, key, "poster");
+    await client.lockArtwork(item.librarySectionId, item.type, key, "poster");
   }
   const [{ thumb }, poster] = await Promise.all([client.item(key), selectedPoster(client, key)]);
   saveOverlayState(key, { hash, thumb, poster });
@@ -790,7 +790,7 @@ export interface OverlayRun {
  * arrived a moment ago, and come back for them.
  */
 export function applyOverlays(
-  client: PlexClient,
+  client: MediaServer,
   preset: OverlayPreset,
   sectionId: string,
   ratingKeys: string[] | undefined,
@@ -862,7 +862,7 @@ export function overlayRunSummary(run: OverlayRun): string {
 }
 
 export function restoreAll(
-  client: PlexClient,
+  client: MediaServer,
   ratingKeys: string[],
   report?: ProgressReporter<{ ratingKey: string }>,
 ): Promise<{ restored: number; failed: number }> {
@@ -944,7 +944,7 @@ export function overlaysNeedALook(): boolean {
  * replaced posters, and new text where a title changed. Hourly, unless `now`.
  */
 export async function runAutoOverlays(
-  client: PlexClient,
+  client: MediaServer,
   log: FastifyBaseLogger,
   { now = false } = {},
 ): Promise<void> {

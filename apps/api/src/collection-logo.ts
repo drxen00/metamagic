@@ -2,7 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import type { FastifyBaseLogger } from "fastify";
 import { CONFIG_DIR } from "./env.js";
-import { EDIT_TYPE_IDS, PlexError, type PlexClient } from "./plex.js";
+import type { MediaServer } from "./media-server.js";
+import { PlexError } from "./plex.js";
 import { deleteCollectionLogo, listCollectionLogos, recordArtworkSource } from "./db.js";
 import { recordActivity } from "./activity.js";
 
@@ -16,7 +17,7 @@ import { recordActivity } from "./activity.js";
 const BASE_DIR = path.join(CONFIG_DIR, "collection-logo-base");
 
 export async function restoreStampedCollectionLogos(
-  client: PlexClient,
+  client: MediaServer,
   log: FastifyBaseLogger,
 ): Promise<void> {
   const rows = listCollectionLogos();
@@ -36,7 +37,7 @@ export async function restoreStampedCollectionLogos(
         const item = await client.item(row.ratingKey).catch(() => undefined);
         if (item?.librarySectionId) {
           await client
-            .lockArtwork(item.librarySectionId, EDIT_TYPE_IDS.collection, row.ratingKey, "poster")
+            .lockArtwork(item.librarySectionId, "collection", row.ratingKey, "poster")
             .catch(() => undefined);
         }
         recordArtworkSource(row.ratingKey, "poster", "metamagic", "Restored (streaming logo removed)");
