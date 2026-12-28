@@ -76,13 +76,12 @@ const GREEN = 0x22c55e;
 const AMBER = 0xf59e0b;
 const RED = 0xef4444;
 
-/** Every message says which server it's about: the current one, unless told otherwise. */
-async function post(webhookUrl: string, embed: DiscordEmbed, about = [currentServer()]): Promise<void> {
-  const servers = about.flatMap((kind) => (kind ? [SERVER_NAMES[kind]] : []));
+/** Every message is headed by the one server it's about. The test message is about none. */
+async function post(webhookUrl: string, embed: DiscordEmbed, about: ServerKind | null | undefined = currentServer()): Promise<void> {
   // Discord refuses a message with longer texts than these.
   const fitting = {
     ...embed,
-    author: servers.length ? { name: servers.join(" and ") } : undefined,
+    author: about ? { name: SERVER_NAMES[about] } : undefined,
     title: embed.title.slice(0, 256),
     description: embed.description?.slice(0, 4096),
   };
@@ -96,16 +95,17 @@ async function post(webhookUrl: string, embed: DiscordEmbed, about = [currentSer
 }
 
 export async function sendTestNotification(webhookUrl: string): Promise<void> {
-  await post(
-    webhookUrl,
-    {
-      title: "MetaMagic is connected",
-      description: "Automation notifications will show up here.",
-      color: GOLD,
-      timestamp: new Date().toISOString(),
-    },
-    connectedServers().filter((kind) => getDiscordServers()[kind]),
-  );
+  const from = connectedServers().filter((kind) => getDiscordServers()[kind]).map((kind) => SERVER_NAMES[kind]);
+  const embed = {
+    title: "MetaMagic is connected",
+    description:
+      from.length > 1
+        ? `This is a test. News from ${from.join(" and ")} will show up here, and each message says which of the two it’s about.`
+        : `This is a test. News from ${from[0] ?? "MetaMagic"} will show up here.`,
+    color: GOLD,
+    timestamp: new Date().toISOString(),
+  };
+  await post(webhookUrl, embed, null);
 }
 
 /** Fired after any recorded activity event — pings Discord when its category is on. */

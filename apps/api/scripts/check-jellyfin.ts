@@ -207,7 +207,7 @@ const news = async () => {
     await db.onServer(kind, () => notifyActivityEvent({ id: 0, ts: Date.now(), kind: "download-request", title: "x", status: "ok" }));
   }
   await sendTestNotification("https://discord.com/api/webhooks/check");
-  return sent.map((s) => s.body.embeds[0].author.name);
+  return sent.map(({ body: { embeds: [e] } }) => e.author?.name ?? e.description.match(/News from (.+?) will/)[1]);
 };
 assert.deepEqual(await news(), ["Plex", "Jellyfin", "Plex and Jellyfin"]);
 db.setAppSetting("discord_servers", JSON.stringify({ plex: false }));
