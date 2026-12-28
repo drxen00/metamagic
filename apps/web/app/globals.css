@@ -245,6 +245,27 @@
     opacity: 0.22;
   }
 
+  /* Letters cut out of a poster. The gray is the darkest a letter gets (the lightest,
+     on Daylight), so the word stays readable on any poster, or without one. */
+  .poster-text {
+    isolation: isolate;
+    filter: saturate(2.2);
+  }
+  .poster-text > span {
+    color: transparent;
+    background-repeat: no-repeat;
+    -webkit-background-clip: text;
+    background-clip: text;
+  }
+  .poster-text > .poster-text-floor {
+    color: rgb(128 128 128);
+    mix-blend-mode: screen;
+  }
+  [data-theme="light"] .poster-text > .poster-text-floor {
+    color: rgb(130 130 130);
+    mix-blend-mode: multiply;
+  }
+
   /* Every page glows in the colors of the server you're on, and fades over when you switch. */
   body::before,
   body::after {
