@@ -154,7 +154,10 @@ export async function startFakeJellyfin(
           { ItemId: id("lib-music"), Name: "Music", CollectionType: "music" },
           { ItemId: SHOWS, Name: "TV", CollectionType: "tvshows" },
         ]);
-      if (url.pathname === "/Genres") return send(200, { Items: genres });
+      if (url.pathname === "/Genres") {
+        const episodes = url.searchParams.has("includeItemTypes") ? [] : [{ Id: id("genre-Game"), Name: "Game" }];
+        return send(200, { Items: [...genres, ...episodes] });
+      }
       if (url.pathname === "/Items") return req.url!.length > 8000 ? send(414) : send(200, query(url.searchParams));
       if (root === "Shows" && item) {
         const parent = part === "Episodes" ? url.searchParams.get("seasonId") : key;

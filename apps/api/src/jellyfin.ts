@@ -296,6 +296,8 @@ export class JellyfinClient implements MediaServer {
     if (field !== "genre") return notYet();
     const data = await this.request<JellyfinPage>("/Genres", {
       parentId: checked(section.id),
+      // Otherwise a show's episodes bring theirs along, which match no show.
+      includeItemTypes: section.type === "movie" ? "Movie" : "Series",
       userId: await this.userId(),
       sortBy: "SortName",
     });
