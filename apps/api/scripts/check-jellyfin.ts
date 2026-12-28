@@ -140,8 +140,10 @@ const kept2 = poster().body;
 await overlays.replacePoster(client, film, async () => client.setArtwork(film, "poster", (await client.selectedPoster(film))!));
 assert.ok(poster().body.equals(kept2), "picking the poster in use again doesn't stack badges");
 // Two picks in a row: the last one wins, with badges
-await Promise.all([pick("navy"), pick("olive")]);
-assert.ok(await shows("olive"));
+const [navy, olive] = [await plain("navy"), await plain("olive")];
+const set = (picture: Buffer) => overlays.replacePoster(client, film, () => client.uploadArtwork(film, "poster", picture, "image/jpeg"));
+await Promise.all([set(navy), set(olive)]);
+assert.deepEqual([await shows("olive"), poster().body.equals(olive)], [true, false]);
 // Titles drawn before 1.1.1 didn't note their preset
 db.saveOverlayState(film, { ...db.getOverlayState(film)!, presetId: undefined });
 assert.deepEqual([await pick("teal"), await shows("teal"), db.getOverlayState(film)!.presetId], [false, true, preset.id]);
