@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <strong>A library manager for Plex that you run from your browser. Jellyfin is in beta.</strong><br/>
+  <strong>A library manager for Plex and Jellyfin (beta) that you run from your browser.</strong><br/>
   Collections, artwork, overlays and automations, without config files.
 </p>
 
@@ -19,16 +19,24 @@
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/dashboard.webp" alt="Dashboard with library totals, new arrivals, artwork progress and a year of library growth" width="900" />
+  <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/dashboard.webp" alt="Dashboard on Plex, in black and gold, with new arrivals, artwork progress and a year of library growth" width="900" />
 </p>
 
-If you've used [Kometa](https://kometa.wiki), the idea will be familiar: keep a Plex library organised and good-looking, automatically. MetaMagic does it from a web page. You can fix one poster by hand, style a whole franchise in a click, or switch on an automation and leave it alone.
+If you've used [Kometa](https://kometa.wiki), the idea will be familiar: keep a library organised and good-looking, automatically. MetaMagic does it from a web page. You can fix one poster by hand, style a whole franchise in a click, or switch on an automation and leave it alone.
 
 It's free, open source and self-hosted, and runs as a single Docker container.
 
-> **Jellyfin (beta):** browsing, editing details, posters and backgrounds, Mediux sets, title cards and overlays work. Collections, and the automations that make them, are Plex only for now. You can connect Plex and Jellyfin at the same time, and switch between them at the top of the page.
+> **Jellyfin (beta):** browsing, editing details, posters and backgrounds, Mediux sets, title cards and overlays work. Collections, and the automations that make them, are Plex only for now.
 
 ## What it does
+
+### Plex and Jellyfin, side by side
+
+Connect one or both, and switch between them at the top of the page. Each server has its own automations, so what you switch on or pause for one never touches the other. The colors tell you where you are: black and gold for Plex, purple and blue for Jellyfin.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/jellyfin.webp" alt="The same dashboard switched to Jellyfin, in purple and blue" width="900" />
+</p>
 
 ### Artwork from Mediux
 
@@ -40,14 +48,14 @@ Open a movie, show or collection, choose **Change poster**, and browse its [Medi
 - **Auto-Sync** remembers the set you picked for a show or collection, and styles new movies, seasons and episodes from it as they arrive.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/mediux.webp" alt="Choosing a Mediux set for The Dark Knight Collection, with previews and creator names" width="900" />
+  <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/mediux.webp" alt="Choosing a Mediux poster for Dune, with previews and creator names, in a panel tinted by the poster" width="900" />
 </p>
 
-You can also pick artwork from TMDb, use images from ThePosterDB, paste an image link or upload your own.
+You can also pick artwork from TMDb in the languages you prefer, use images from ThePosterDB, paste an image link or upload your own.
 
 ### Collections
 
-**Scan my library** suggests collections from what you already own: franchises, actors and studios. Create them in a click, see which films you're missing, and choose where each collection appears in Plex. **Generate poster** designs a matching poster from the collection's own artwork, or draws one for its genre.
+**Scan my library** suggests collections from what you already own: franchises, actors and studios. Create them in a click, see which films you're missing, and choose where each collection appears in Plex. **Generate poster** designs a matching poster in six styles, from the collection's own artwork or drawn for one of 20 themes, like Horror or Best of.
 
 You can also build your own:
 
@@ -61,8 +69,9 @@ You can also build your own:
 
 ### Automations
 
-Each one is a tile with a switch, sorted into groups you can search. Click it for its settings and a **Run now** button when you don't want to wait.
+Each one is a tile with a switch, sorted into groups you can search. Click it for its settings and a **Run now** button when you don't want to wait. **Pause all** stops automatic runs on that server until you resume.
 
+- **Mediux Auto-Sync** and **badges on new titles**, so new arrivals match the rest of your library.
 - **Franchise, studio and actor collections**, created and kept up to date for you.
 - **New movies in existing collections**, which puts new arrivals where they belong.
 - **List collections**, checked on the schedule you choose. They can ask before changing anything.
@@ -75,15 +84,15 @@ Each one is a tile with a switch, sorted into groups you can search. Click it fo
 
 ### Overlays
 
-Add badges for resolution, HDR, audio, IMDb, Rotten Tomatoes and TMDb scores, age rating, runtime, edition, network, streaming service, new arrivals or your own text, in one of five styles. Drag them into place on a live preview, or line them up in one bar on any side of the poster, then apply the design to a whole library and let MetaMagic keep it up to date as titles arrive or change. Every original poster is saved first, so you can restore them all.
+Add badges for resolution, HDR, audio, IMDb, Rotten Tomatoes and TMDb scores, age rating, runtime, edition, network, streaming service, new arrivals or your own text. There are five styles: **Onyx & gold**, **Glass**, **Marquee**, **Gauge** and **Classic**. Drag badges into place on a live preview, or line them up in one bar on any side of the poster, then apply the design to a whole library and let MetaMagic keep it up to date as titles arrive or change. Every original poster is saved first, so you can restore them all.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/overlays.webp" alt="Overlay editor with a 4K badge on a live poster preview" width="900" />
+  <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/overlays.webp" alt="Overlay editor with five badge styles and a live preview of resolution, Dolby Vision and IMDb badges on a Dune poster" width="900" />
 </p>
 
 ### Library
 
-Search, sort and filter large libraries as a poster grid. Open a title to edit its details, labels, genres and artwork, or select several and add them to a collection together.
+Search, sort and filter large libraries as a poster grid. Open a title to edit its details, labels, genres and artwork, or select several and add them to a collection together. Pick a look in the theme menu: Gotham, Midnight, Graphite and Espresso are dark, Daylight is light.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/drxen00/metamagic/main/.github/screenshots/library.webp" alt="Library page showing a grid of movie posters with search and filters" width="900" />
@@ -158,7 +167,7 @@ Everything else (internal API port, config dir) is preset inside the image and d
 ## First-run setup
 
 1. **Create your admin account.** The first time you open the UI it asks you to set a username and password. This is the only account; there's no public sign-up.
-2. **Connect your media server.** Go to **Settings → Media server**, **Test**, then **Save**. The token or key is encrypted at rest.
+2. **Connect your media server.** Go to **Settings → Media server**, pick Plex or Jellyfin, **Test**, then **Save**. To use both, do the same for the other one.
    - **Plex:** your server URL (e.g. `http://192.168.1.10:32400`) and an [X-Plex-Token](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/).
    - **Jellyfin (beta):** your server URL (e.g. `http://192.168.1.10:8096`) and an API key, made in Jellyfin under **Dashboard → API Keys**.
 3. **Add a TMDb API key** (**Settings → Integrations**). It powers artwork, collection matching (including Mediux sets for collections) and the library scan. A free key from [themoviedb.org](https://www.themoviedb.org/settings/api) is all you need.
@@ -171,7 +180,7 @@ Everything else (internal API port, config dir) is preset inside the image and d
 MetaMagic is a small pnpm monorepo:
 
 - **`apps/web`** — Next.js (App Router, Tailwind) web UI on port `3800`.
-- **`apps/api`** — Fastify API on `3801` (internal), which talks to Plex or Jellyfin, TMDb, MDBList, Mediux, ThePosterDB, Radarr and Sonarr, and stores its data in SQLite under `/config`.
+- **`apps/api`** — Fastify API on `3801` (internal), which talks to Plex and Jellyfin, TMDb, MDBList, Mediux, ThePosterDB, Radarr and Sonarr, and stores its data in SQLite under `/config`.
 - **`packages/shared`** — shared Zod schemas and types.
 
 A scheduler runs the periodic automations, and a small watcher checks your libraries about once a minute so new arrivals are picked up quickly.
