@@ -20,6 +20,9 @@ export const CHANGELOG: ChangelogEntry[] = [
       "A new logo: a cinema's silver screen. The light under it takes the colors of the server you're on, gold for Plex, purple and blue for Jellyfin.",
       "Settings is sorted into groups, like Automations: media servers, artwork and lists, downloads, messages and sign-in. Each tile shows whether it's set up, and opens its own panel.",
     ],
+    fixed: [
+      "The Discord test message no longer has both servers' names at the top. That spot now only ever names the one server a message is about.",
+    ],
   },
   {
     version: "1.1.1",
