@@ -120,6 +120,101 @@ assert.ok(poster().body.equals(badged), "no badges on top of badges");
 assert.deepEqual(await overlays.restoreAll(client, [film]), { restored: 1, failed: 0 });
 assert.ok(poster().body.equals(original), "restore puts the very same file back");
 
+// A new poster keeps the title's badges, whatever came first
+const plain = async (background: string) => sharp({ create: { width: 1000, height: 1500, channels: 3, background } }).jpeg().toBuffer();
+/** The poster's lower half has no badges, so its color says which picture is underneath. */
+const shows = async (background: string) => {
+  const { data } = await sharp(poster().body).extract({ left: 500, top: 1200, width: 1, height: 1 }).raw().toBuffer({ resolveWithObject: true });
+  const { data: wanted } = await sharp(await plain(background)).extract({ left: 500, top: 1200, width: 1, height: 1 }).raw().toBuffer({ resolveWithObject: true });
+  return [...data].every((v, i) => Math.abs(v - wanted[i]) < 12);
+};
+const pick = async (background: string) => {
+  const picture = await plain(background);
+  await overlays.replacePoster(client, film, () => client.uploadArtwork(film, "poster", picture, "image/jpeg"));
+  return poster().body.equals(picture);
+};
+assert.equal(await pick("teal"), true, "a title without badges just gets the poster");
+await run();
+assert.deepEqual([await pick("maroon"), await shows("maroon")], [false, true]);
+const kept2 = poster().body;
+await overlays.replacePoster(client, film, async () => client.setArtwork(film, "poster", (await client.selectedPoster(film))!));
+assert.ok(poster().body.equals(kept2), "picking the poster in use again doesn't stack badges");
+// Two picks in a row: the last one wins, with badges
+await Promise.all([pick("navy"), pick("olive")]);
+assert.ok(await shows("olive"));
+// Titles drawn before 1.1.1 didn't note their preset
+db.saveOverlayState(film, { ...db.getOverlayState(film)!, presetId: undefined });
+assert.deepEqual([await pick("teal"), await shows("teal"), db.getOverlayState(film)!.presetId], [false, true, preset.id]);
+// The upload of the badges fails: the poster is still set, and the hourly look finishes the job
+const upload = client.uploadArtwork.bind(client);
+let uploads = 0;
+client.uploadArtwork = (...a) => (++uploads === 2 ? Promise.reject(new Error("down")) : upload(...a));
+assert.equal(await pick("maroon"), true);
+client.uploadArtwork = upload;
+db.saveConnection({ kind: "jellyfin", url: fake.url, token: KEY, serverName: "Fake", machineIdentifier: "x", serverVersion: "12" });
+assert.deepEqual(db.listMissingBadges(), [film]);
+await overlays.runAutoOverlays(client, console as never, { now: true });
+assert.deepEqual([db.listMissingBadges(), poster().body.equals(await plain("maroon")), await shows("maroon")], [[], false, true]);
+// Restored: from now on a new poster stays plain
+await overlays.restoreAll(client, [film]);
+assert.ok(poster().body.equals(await plain("maroon")));
+assert.equal(await pick("teal"), true);
+
+// The scores Jellyfin doesn't have come from MDBList, once per title and only with a key
+const realFetch = globalThis.fetch;
+const sent: { url: string; body: any }[] = [];
+let limit = false;
+globalThis.fetch = (async (input: any, init?: any) => {
+  const url = String(input);
+  if (!/mdblist|discord/.test(url)) return realFetch(input, init);
+  const body = JSON.parse(init.body);
+  sent.push({ url, body });
+  if (limit) return new Response("{}", { status: 429 });
+  if (url.includes("discord")) return new Response(null, { status: 204 });
+  return Response.json(
+    body.ids.filter((n: number) => n !== 1001).map((n: number) => ({ id: n, ids: { tmdb: n }, ratings: [{ source: "imdb", value: 7.9 }, { source: "tomatoes", value: 12 }, { source: "popcorn", value: n === 1000 ? 91 : 40 }] })),
+  );
+}) as typeof fetch;
+const scored = db.createOverlayPreset({ name: "Scores", style: "onyx", bar: "bottom", badges: [{ type: "rating", value: "rt-audience", position: "top-left", scale: 1, color: "#111827" }] });
+const scoresOf = async () => {
+  const items = await client.items([film, id("movie-1"), id("movie-2")]);
+  await overlays.addMissingScores(client, scored, items);
+  return items.sort((a, b) => Number(a.tmdbId) - Number(b.tmdbId)).map((i) => overlays.badgeLabel(scored.badges[0], i));
+};
+assert.deepEqual([await scoresOf(), sent.length], [[undefined, undefined, undefined], 0]);
+const audience = () => overlays.applyOverlays(client, scored, MOVIES, [film, id("movie-1")]);
+assert.equal((await audience()).skipped, 2);
+db.setAppSetting("mdblist_api_key", "a key");
+limit = true;
+await assert.rejects(audience(), /limit for today/);
+limit = false;
+sent.length = 0;
+assert.deepEqual(await scoresOf(), ["★ 9.1", undefined, "★ 4.0"]);
+assert.deepEqual(await scoresOf(), ["★ 9.1", undefined, "★ 4.0"]);
+assert.deepEqual([sent.length, sent[0].body.ids.length, sent[0].url.split("?")[0]], [1, 3, "https://api.mdblist.com/tmdb/movie/"]);
+assert.deepEqual([(await audience()).applied, (await audience()).current], [1, 2], "a key added later brings the badge");
+await overlays.restoreAll(client, [film]);
+
+// Discord messages say which server they're about, and one of the two can be switched off
+const { notifyActivityEvent, sendTestNotification } = await import("../src/notify.js");
+db.saveConnection({ kind: "plex", url: fake.url, token: KEY, serverName: "Fake", machineIdentifier: "x", serverVersion: "12" });
+db.setAppSetting("discord_webhook_url", "https://discord.com/api/webhooks/check");
+const news = async () => {
+  sent.length = 0;
+  for (const kind of ["plex", "jellyfin"] as const) {
+    await db.onServer(kind, () => notifyActivityEvent({ id: 0, ts: Date.now(), kind: "download-request", title: "x", status: "ok" }));
+  }
+  await sendTestNotification("https://discord.com/api/webhooks/check");
+  return sent.map((s) => s.body.embeds[0].author.name);
+};
+assert.deepEqual(await news(), ["Plex", "Jellyfin", "Plex and Jellyfin"]);
+db.setAppSetting("discord_servers", JSON.stringify({ plex: false }));
+assert.deepEqual(await news(), ["Jellyfin", "Jellyfin"]);
+db.setAppSetting("discord_webhook_url", "");
+db.deleteConnection("plex");
+db.deleteConnection("jellyfin");
+globalThis.fetch = realFetch;
+
 // Backups of the other server's posters must outlive a switch
 fs.writeFileSync(path.join(process.env.CONFIG_DIR, "originals", "123.bin"), original);
 db.recordOriginalArtwork("123", "123.bin", "image/jpeg", "key");

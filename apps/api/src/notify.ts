@@ -1,8 +1,10 @@
-import type { ActivityEvent, DiscordEvents, Rule, RuleRun } from "@metamagic/shared";
-import { getAppSetting } from "./db.js";
+import type { ActivityEvent, DiscordEvents, DiscordSettings, Rule, RuleRun, ServerKind } from "@metamagic/shared";
+import { connectedServers, currentServer, getAppSetting } from "./db.js";
 
 const DISCORD_KEY = "discord_webhook_url";
 const EVENTS_KEY = "discord_events";
+const SERVERS_KEY = "discord_servers";
+const SERVER_NAMES: Record<ServerKind, string> = { plex: "Plex", jellyfin: "Jellyfin" };
 
 const DEFAULT_EVENTS: DiscordEvents = {
   rules: true,
@@ -22,6 +24,22 @@ export function getDiscordEvents(): DiscordEvents {
   } catch {
     return DEFAULT_EVENTS;
   }
+}
+
+export function getDiscordServers(): DiscordSettings["servers"] {
+  const all = { plex: true, jellyfin: true };
+  try {
+    return { ...all, ...(JSON.parse(getAppSetting(SERVERS_KEY) || "{}") as Partial<typeof all>) };
+  } catch {
+    return all;
+  }
+}
+
+/** Where to send news of this kind about the current server, or nothing when that's switched off. */
+function webhookFor(category: keyof DiscordEvents): string | undefined {
+  const server = currentServer();
+  if (!getDiscordEvents()[category] || (server && !getDiscordServers()[server])) return undefined;
+  return getAppSetting(DISCORD_KEY) || undefined;
 }
 
 /** Which notification category an activity event belongs to. */
@@ -58,10 +76,13 @@ const GREEN = 0x22c55e;
 const AMBER = 0xf59e0b;
 const RED = 0xef4444;
 
-async function post(webhookUrl: string, embed: DiscordEmbed): Promise<void> {
+/** Every message says which server it's about: the current one, unless told otherwise. */
+async function post(webhookUrl: string, embed: DiscordEmbed, about = [currentServer()]): Promise<void> {
+  const servers = about.flatMap((kind) => (kind ? [SERVER_NAMES[kind]] : []));
   // Discord refuses a message with longer texts than these.
   const fitting = {
     ...embed,
+    author: servers.length ? { name: servers.join(" and ") } : undefined,
     title: embed.title.slice(0, 256),
     description: embed.description?.slice(0, 4096),
   };
@@ -75,19 +96,22 @@ async function post(webhookUrl: string, embed: DiscordEmbed): Promise<void> {
 }
 
 export async function sendTestNotification(webhookUrl: string): Promise<void> {
-  await post(webhookUrl, {
-    title: "MetaMagic is connected",
-    description: "Automation notifications will show up here.",
-    color: GOLD,
-    timestamp: new Date().toISOString(),
-  });
+  await post(
+    webhookUrl,
+    {
+      title: "MetaMagic is connected",
+      description: "Automation notifications will show up here.",
+      color: GOLD,
+      timestamp: new Date().toISOString(),
+    },
+    connectedServers().filter((kind) => getDiscordServers()[kind]),
+  );
 }
 
 /** Fired after any recorded activity event — pings Discord when its category is on. */
 export async function notifyActivityEvent(event: ActivityEvent): Promise<void> {
-  const webhookUrl = getAppSetting(DISCORD_KEY);
+  const webhookUrl = webhookFor(categoryFor(event.kind));
   if (!webhookUrl) return;
-  if (!getDiscordEvents()[categoryFor(event.kind)]) return;
 
   try {
     await post(webhookUrl, {
@@ -119,9 +143,8 @@ export async function notifyMediuxSweep(
   trigger: string,
 ): Promise<void> {
   if (changes.length === 0) return;
-  const webhookUrl = getAppSetting(DISCORD_KEY);
+  const webhookUrl = webhookFor("mediuxSync");
   if (!webhookUrl) return;
-  if (!getDiscordEvents().mediuxSync) return;
 
   const failed = changes.filter((c) => c.status === "error").length;
   const ok = changes.length - failed;
@@ -148,9 +171,8 @@ export async function notifyMediuxSweep(
 
 /** Fired after a rule run that did something worth reporting. */
 export async function notifyRuleRun(run: RuleRun, rule: Rule): Promise<void> {
-  const webhookUrl = getAppSetting(DISCORD_KEY);
+  const webhookUrl = webhookFor("rules");
   if (!webhookUrl) return;
-  if (!getDiscordEvents().rules) return;
   if (run.status === "no-changes") return;
 
   const parts: string[] = [];

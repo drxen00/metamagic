@@ -25,15 +25,19 @@ import {
   currentServer,
   deleteOriginalArtwork,
   deleteOverlayState,
+  forgetPlainPosters,
   getAppSetting,
   getOriginalArtwork,
   getOverlayPreset,
   getOverlayState,
+  listMissingBadges,
+  listOverlayPresets,
   recordOriginalArtwork,
   saveOverlayState,
   serverOf,
   setAppSetting,
 } from "./db.js";
+import { mdblistConfigured, mdblistRatings } from "./lists.js";
 import type { ProgressReporter } from "./mediux.js";
 import { escapeXml } from "./svg-text.js";
 import {
@@ -55,6 +59,22 @@ const POSTER = { width: POSTER_WIDTH, height: POSTER_HEIGHT };
 /** How far badges stay from the edge, and from each other. */
 const EDGE = 34;
 const GAP = 16;
+
+// ---------- Scores Jellyfin doesn't have ----------
+
+const fromMdblist = (badge: Badge) =>
+  badge.type === "rating" && (badge.value === "imdb" || badge.value === "rt-audience");
+
+/** Jellyfin only knows TMDb's score and the critics'. With a key, MDBList has the others. */
+export async function addMissingScores(
+  client: MediaServer,
+  preset: Pick<OverlayPreset, "badges">,
+  items: MediaItem[],
+): Promise<void> {
+  if (client.kind !== "jellyfin" || !mdblistConfigured() || !preset.badges.some(fromMdblist)) return;
+  const found = await mdblistRatings(items);
+  for (const item of items) item.ratings = [...(item.ratings ?? []), ...(found.get(item.ratingKey) ?? [])];
+}
 
 // ---------- Badge label derivation ----------
 
@@ -628,14 +648,20 @@ export async function loadOriginalPoster(
   return { buffer, contentType };
 }
 
-/** Forget an item's saved original and what was drawn on it. False when there was nothing. */
-function dropOriginal(ratingKey: string): boolean {
-  const drawn = deleteOverlayState(ratingKey);
+/** Forget an item's saved original and what was drawn on it. */
+function dropOriginal(ratingKey: string): void {
+  deleteOverlayState(ratingKey);
   const saved = getOriginalArtwork(ratingKey);
-  if (!saved) return drawn;
+  if (!saved) return;
   fs.rmSync(path.join(ORIGINALS_DIR, saved.fileName), { force: true });
   deleteOriginalArtwork(ratingKey);
-  return true;
+}
+
+/** Forget the saved original, but not that the title had badges: they belong on its new poster too. */
+function outdateOriginal(ratingKey: string): void {
+  const state = getOverlayState(ratingKey);
+  dropOriginal(ratingKey);
+  if (state) saveOverlayState(ratingKey, { hash: state.hash, presetId: state.presetId });
 }
 
 /**
@@ -645,25 +671,63 @@ function dropOriginal(ratingKey: string): boolean {
  */
 async function dropIfReplaced(client: MediaServer, item: MediaItem): Promise<void> {
   const state = getOverlayState(item.ratingKey);
-  if (!state || state.thumb === item.thumb) return;
+  if (!state?.thumb || state.thumb === item.thumb) return;
   if (state.poster && (await client.selectedPoster(item.ratingKey)) === state.poster) {
     saveOverlayState(item.ratingKey, { ...state, thumb: item.thumb });
   } else {
-    dropOriginal(item.ratingKey);
+    outdateOriginal(item.ratingKey);
   }
 }
 
 /**
- * Drop the stored "original" poster backup for an item, without touching Plex.
- *
- * Call this whenever the user sets a new poster through MetaMagic: the old
- * backup no longer reflects what's on the item, so it must not be reused as the
- * clean base for previews or re-applied overlays (that's what made the live
- * preview keep showing a stale poster). The next overlay will re-capture the
- * new poster as the original.
+ * Every poster MetaMagic sets goes through here. The saved original is no longer
+ * what the title shows, and badges the title had go on the new poster right away,
+ * so it doesn't matter which came first.
  */
-export function forgetOriginalPoster(ratingKey: string): void {
-  if (dropOriginal(ratingKey)) lookAgain.add(serverOf(ratingKey));
+export async function replacePoster(
+  client: MediaServer,
+  ratingKey: string,
+  change: () => Promise<void>,
+): Promise<void> {
+  await takeTurns(ratingKey, async () => {
+    await change();
+    // The poster with our badges was picked again: nothing was replaced.
+    // shortcut: only knows the newest one, keep the keys of older ones if people pick those in Plex.
+    const drawn = getOverlayState(ratingKey)?.poster;
+    if (drawn && (await client.selectedPoster(ratingKey)) === drawn) return;
+    outdateOriginal(ratingKey);
+  });
+  if (!getOverlayState(ratingKey) || getOverlayState(ratingKey)?.thumb) return;
+  // The poster itself is set. If this fails, the hourly look puts the badges on.
+  await redrawBadges(client, [ratingKey]).catch(() => undefined);
+}
+
+/** Put badges back on titles whose poster was replaced. */
+async function redrawBadges(client: MediaServer, ratingKeys: string[]): Promise<void> {
+  const groups = new Map<number, { preset: OverlayPreset; items: MediaItem[] }>();
+  for (const item of await client.items(ratingKeys)) {
+    if (!item.thumb) continue;
+    const preset = await drawnWith(item);
+    if (!preset) {
+      dropOriginal(item.ratingKey);
+      continue;
+    }
+    if (!groups.has(preset.id)) groups.set(preset.id, { preset, items: [] });
+    groups.get(preset.id)!.items.push(item);
+  }
+  for (const { preset, items } of groups.values()) await overlayItems(client, preset, items);
+}
+
+/** The preset a title's badges came from, unless it was deleted. */
+async function drawnWith(item: MediaItem): Promise<OverlayPreset | undefined> {
+  const state = getOverlayState(item.ratingKey);
+  if (!state) return undefined;
+  if (state.presetId) return getOverlayPreset(state.presetId) ?? undefined;
+  // Drawn before 1.1.1, when that wasn't written down. The fingerprint tells.
+  for (const preset of listOverlayPresets()) {
+    if (overlayHash(preset, item, await overlayContext(preset, item)) === state.hash) return preset;
+  }
+  return undefined;
 }
 
 /** Restore the stored original poster and forget the backup. */
@@ -704,7 +768,8 @@ function overlayHash(preset: OverlayPreset, item: MediaItem, ctx: OverlayContext
     if (b.type === "audio") return [item.mediaId, item.audioCodec];
     // shortcut: a score is only redrawn once one of Plex's two main scores moves too,
     // read every title's details each hour if that turns out too slow for people.
-    return [item.rating, item.audienceRating, item.mediaId];
+    const scores = [item.rating, item.audienceRating, item.mediaId];
+    return serverOf(item.ratingKey) === "jellyfin" && fromMdblist(b) ? [...scores, mdblistConfigured()] : scores;
   });
   // Classic presets are hashed as before there were styles, so they aren't all redrawn.
   const { style, bar, badges } = preset;
@@ -730,13 +795,15 @@ async function drawOverlay(
 ): Promise<"applied" | "current" | "skipped"> {
   const key = item.ratingKey;
   await dropIfReplaced(client, item);
-  if (getOverlayState(key)?.hash === hash) return "current";
+  const state = getOverlayState(key);
+  if (state?.thumb && state.hash === hash) return "current";
 
   const hadOriginal = !!getOriginalArtwork(key);
   if (!preset.badges.some((b) => badgeLabel(b, item, ctx))) {
     // Nothing applies (any more, e.g. "NEW" ran out): back to the plain poster.
     const restored = await restoreOriginal(client, key);
-    saveOverlayState(key, { hash, thumb: restored ? (await client.item(key)).thumb : item.thumb });
+    const thumb = restored ? (await client.item(key)).thumb : item.thumb;
+    saveOverlayState(key, { hash, thumb, presetId: preset.id });
     return restored ? "applied" : "skipped";
   }
 
@@ -746,22 +813,31 @@ async function drawOverlay(
     await client.uploadArtwork(key, "poster", composed, "image/jpeg");
   } catch (err) {
     // The poster in Plex didn't change, so there is nothing to restore later.
-    if (!hadOriginal) dropOriginal(key);
+    if (!hadOriginal) outdateOriginal(key);
     throw err;
   }
   if (item.librarySectionId) {
     await client.lockArtwork(item.librarySectionId, item.type, key, "poster");
   }
   const [{ thumb }, poster] = await Promise.all([client.item(key), client.selectedPoster(key)]);
-  saveOverlayState(key, { hash, thumb, poster });
+  saveOverlayState(key, { hash, thumb, poster, presetId: preset.id });
   return "applied";
 }
 
-/** Overlay runs take turns: two at once could save an overlaid poster as an original. */
-let turn: Promise<unknown> = Promise.resolve();
-function takeTurns<T>(work: () => Promise<T>): Promise<T> {
-  const run = turn.then(work);
-  turn = run.catch(() => undefined);
+/**
+ * Whole runs take turns ("run"), and so does everything that changes one title's
+ * poster (its key): two at once could save an overlaid poster as an original, or
+ * put badges on the poster somebody just replaced.
+ */
+const turns = new Map<string, Promise<unknown>>();
+function takeTurns<T>(key: string, work: () => Promise<T>): Promise<T> {
+  const run = (turns.get(key) ?? Promise.resolve()).then(work);
+  const done = run
+    .catch(() => undefined)
+    .then(() => {
+      if (turns.get(key) === done) turns.delete(key);
+    });
+  turns.set(key, done);
   return run;
 }
 
@@ -795,56 +871,69 @@ export function applyOverlays(
   automatic = false,
 ): Promise<OverlayRun> {
   report?.setCurrent("Waiting for another overlay run to finish…");
-  return takeTurns(async () => {
+  return takeTurns("run", async () => {
     report?.setCurrent("Reading the library…");
     const items = ratingKeys ? await client.items(ratingKeys) : await client.allItems(sectionId);
-    const run: OverlayRun = { applied: 0, current: 0, skipped: 0, failed: 0, titles: [] };
-
-    const due: { item: MediaItem; hash: string; ctx: OverlayContext }[] = [];
-    await mapLimit(items, 8, async (item) => {
-      if (automatic && settling(item)) {
-        lookAgain.add(client.kind);
-        return;
-      }
-      if (automatic && !item.thumb) return;
-      const ctx = await overlayContext(preset, item);
-      const hash = overlayHash(preset, item, ctx);
-      const state = getOverlayState(item.ratingKey);
-      if (state?.hash === hash && state.thumb === item.thumb) run.current++;
-      else due.push({ item, hash, ctx });
-    });
-
-    if (preset.badges.some((b) => needsDetails(preset, b))) {
-      const full = await client.items(due.map((d) => d.item.ratingKey));
-      const details = new Map(full.map((i) => [i.ratingKey, i]));
-      for (const { item } of due) {
-        const { hdr, audioFormat, ratings } = details.get(item.ratingKey) ?? {};
-        Object.assign(item, { hdr, audioFormat, ratings });
-      }
-    }
-
-    let started = 0;
-    await mapLimit(due, 3, async ({ item, hash, ctx }) => {
-      report?.setCurrent(`Overlaying ${++started}/${due.length}…`);
-      try {
-        const result = await drawOverlay(client, preset, item, hash, ctx);
-        run[result]++;
-        if (result === "applied") {
-          run.titles.push(item.title);
-          report?.log(`✓ ${item.title}`);
-          report?.push({ ratingKey: item.ratingKey, title: item.title });
-        } else if (result === "skipped") {
-          report?.log(`· ${item.title} — no badges apply`);
-        }
-      } catch (err) {
-        run.failed++;
-        report?.log(`✗ ${item.title} — ${err instanceof Error ? err.message : "failed"}`);
-      }
-    });
-
-    report?.log(`• done: ${overlayRunSummary(run)}`);
-    return run;
+    return overlayItems(client, preset, items, report, automatic);
   });
+}
+
+async function overlayItems(
+  client: MediaServer,
+  preset: OverlayPreset,
+  items: MediaItem[],
+  report?: ProgressReporter<{ ratingKey: string; title: string }>,
+  automatic = false,
+): Promise<OverlayRun> {
+  const run: OverlayRun = { applied: 0, current: 0, skipped: 0, failed: 0, titles: [] };
+
+  const due: { item: MediaItem; hash: string; ctx: OverlayContext }[] = [];
+  await mapLimit(items, 8, async (item) => {
+    if (automatic && settling(item)) {
+      lookAgain.add(client.kind);
+      return;
+    }
+    if (automatic && !item.thumb) return;
+    const ctx = await overlayContext(preset, item);
+    const hash = overlayHash(preset, item, ctx);
+    const state = getOverlayState(item.ratingKey);
+    if (state?.hash === hash && state.thumb === item.thumb) {
+      if (state.presetId !== preset.id) saveOverlayState(item.ratingKey, { ...state, presetId: preset.id });
+      run.current++;
+    } else due.push({ item, hash, ctx });
+  });
+
+  if (preset.badges.some((b) => needsDetails(preset, b))) {
+    const full = await client.items(due.map((d) => d.item.ratingKey));
+    const details = new Map(full.map((i) => [i.ratingKey, i]));
+    for (const { item } of due) {
+      const { hdr, audioFormat, ratings } = details.get(item.ratingKey) ?? {};
+      Object.assign(item, { hdr, audioFormat, ratings });
+    }
+    await addMissingScores(client, preset, due.map((d) => d.item));
+  }
+
+  let started = 0;
+  await mapLimit(due, 3, async ({ item, hash, ctx }) => {
+    report?.setCurrent(`Overlaying ${++started}/${due.length}…`);
+    try {
+      const result = await takeTurns(item.ratingKey, () => drawOverlay(client, preset, item, hash, ctx));
+      run[result]++;
+      if (result === "applied") {
+        run.titles.push(item.title);
+        report?.log(`✓ ${item.title}`);
+        report?.push({ ratingKey: item.ratingKey, title: item.title });
+      } else if (result === "skipped") {
+        report?.log(`· ${item.title} — no badges apply`);
+      }
+    } catch (err) {
+      run.failed++;
+      report?.log(`✗ ${item.title} — ${err instanceof Error ? err.message : "failed"}`);
+    }
+  });
+
+  report?.log(`• done: ${overlayRunSummary(run)}`);
+  return run;
 }
 
 export function overlayRunSummary(run: OverlayRun): string {
@@ -864,7 +953,7 @@ export function restoreAll(
   report?: ProgressReporter<{ ratingKey: string }>,
 ): Promise<{ restored: number; failed: number }> {
   report?.setCurrent("Waiting for another overlay run to finish…");
-  return takeTurns(async () => {
+  return takeTurns("run", async () => {
     let restored = 0;
     let failed = 0;
     let started = 0;
@@ -874,8 +963,11 @@ export function restoreAll(
       report?.setCurrent(`Restoring ${++started}/${ratingKeys.length}…`);
       const item = byKey.get(ratingKey) ?? { ratingKey, title: `Item ${ratingKey}`, type: "movie" };
       try {
-        await dropIfReplaced(client, item);
-        if (await restoreOriginal(client, ratingKey)) {
+        const back = await takeTurns(ratingKey, async () => {
+          await dropIfReplaced(client, item);
+          return restoreOriginal(client, ratingKey);
+        });
+        if (back) {
           restored++;
           report?.log(`✓ ${item.title}`);
         } else {
@@ -891,6 +983,7 @@ export function restoreAll(
         report?.log(`✗ ${item.title} — ${err instanceof Error ? err.message : "failed"}`);
       }
     });
+    forgetPlainPosters();
     report?.log(`• restored ${restored}${failed ? `, ${failed} failed` : ""}`);
     return { restored, failed };
   });
@@ -898,7 +991,7 @@ export function restoreAll(
 
 // ---------- Keeping libraries up to date ----------
 
-/** Servers where a poster changed or a title was still settling: look again soon. */
+/** Servers where a preset changed or a title was still settling: look again soon. */
 const lookAgain = new Set<ServerKind>();
 const lastRun = new Map<ServerKind, number>();
 const HOUR = 60 * 60 * 1000;
@@ -954,6 +1047,10 @@ export async function runAutoOverlays(
   if (!now && Date.now() - (lastRun.get(client.kind) ?? 0) < HOUR) return;
   lastRun.set(client.kind, Date.now());
   lookAgain.delete(client.kind);
+  const missing = listMissingBadges();
+  if (missing.length) {
+    await redrawBadges(client, missing).catch((err) => log.warn({ err }, "couldn't put badges back"));
+  }
   for (const { sectionId, presetId } of autoOverlays()) {
     const preset = getOverlayPreset(presetId);
     if (!preset) continue;

@@ -13,7 +13,8 @@ These are done and are our differentiators — keep them sharp:
 
 - Full GUI, **no YAML** (Kometa is config-file only)
 - Live **overlay preview** you drag badges around on, in five badge styles
-- **Overlays that look after themselves**: new titles get their badges within minutes
+- **Overlays that look after themselves**: new titles get their badges within minutes,
+  and a new poster keeps the ones its title had
 - Per-item granular editing, and select several titles to add them to a collection
 - **Mediux built in**: browse sets, take only the parts you want, mix sets on one
   title, pick title cards per episode, and auto-sync when content changes
@@ -39,6 +40,8 @@ These are done and are our differentiators — keep them sharp:
 - [x] **Automations page you can find things in** — grouped, searchable, with switches.
 - [x] **Colors that follow the server** — black and gold on Plex, purple and blue on Jellyfin,
       with neutral themes that suit both.
+- [x] **First-time setup that asks which server you have**
+- [x] **Discord messages that name their server**, with a choice of Plex, Jellyfin or both
 - [x] **Panels in the poster's colors** when you open a title or change its poster.
 
 ## Feature parity gaps vs. Kometa (tabled for future expansion)
@@ -109,7 +112,9 @@ Kometa has a wider catalog of badges. Ours are placed by dragging and shown live
 - [x] Four drawn styles besides the plain one (onyx & gold, glass, marquee, gauge)
 - [x] Marquee on any side of the poster, with badges in your own order
 - [x] Drag badges into another order, in the list or on the preview
-- [x] IMDb, Rotten Tomatoes and TMDb scores (the ones Plex has)
+- [x] IMDb, Rotten Tomatoes and TMDb scores (on Jellyfin, IMDb and the Rotten Tomatoes
+      audience come from MDBList)
+- [x] Badges go back on when you change a title's poster
 - [ ] Metacritic, Letterboxd and Trakt scores (needs MDBList)
 - [x] Streaming service (real logo, auto-detected per title)
 - [x] Network, runtime, age rating, edition

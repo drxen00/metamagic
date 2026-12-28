@@ -5,7 +5,7 @@ import type { ProgressReporter } from "./mediux.js";
 import { PlexError } from "./plex.js";
 import { fetchRemoteImage } from "./remote-image.js";
 import { recordArtworkSource } from "./db.js";
-import { forgetOriginalPoster } from "./overlays.js";
+import { replacePoster } from "./overlays.js";
 
 const HEADERS = {
   "User-Agent": `MetaMagic/${CURRENT_VERSION}`,
@@ -104,8 +104,9 @@ export async function applyTpdbSetToCollection(
 
   const applyPoster = async (ratingKey: string, posterId: string, itemType: string, sectionId?: string) => {
     const img = await fetchRemoteImage(`https://theposterdb.com/api/assets/${posterId}`);
-    await client.uploadArtwork(ratingKey, "poster", img.buffer, img.contentType);
-    forgetOriginalPoster(ratingKey);
+    await replacePoster(client, ratingKey, () =>
+      client.uploadArtwork(ratingKey, "poster", img.buffer, img.contentType),
+    );
     if (sectionId) await client.lockArtwork(sectionId, itemType, ratingKey, "poster");
     recordArtworkSource(ratingKey, "poster", "tpdb", `ThePosterDB set ${setId}`, pageUrl);
   };

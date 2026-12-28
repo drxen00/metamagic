@@ -59,7 +59,7 @@ import { listEpisodeCards, listMediuxSets } from "./mediux-api.js";
 import { fetchRemoteImage } from "./remote-image.js";
 import { startJob, getJob } from "./jobs.js";
 import { applyTpdbSetToCollection } from "./tpdb.js";
-import { forgetOriginalPoster } from "./overlays.js";
+import { replacePoster } from "./overlays.js";
 import { generatePoster, pickTheme, random } from "./poster-gen.js";
 import { partForSlot, rememberMediuxSet, resolveWatchTarget } from "./mediux-sync.js";
 import { recordActivity } from "./activity.js";
@@ -316,18 +316,20 @@ export function registerEditingRoutes(app: FastifyInstance): void {
     const client = requirePlex();
     const item = await client.item(req.params.ratingKey);
     let origin: { source: string; label: string; url?: string };
+    const set = (change: () => Promise<void>) =>
+      input.kind === "poster" ? replacePoster(client, req.params.ratingKey, change) : change();
     if (/^https?:\/\//i.test(input.url)) {
       // Download server-side and push the bytes to Plex — more reliable than
       // having Plex fetch the URL (hotlink protection, HTML pages, redirects).
       const image = await fetchRemoteImage(input.url);
-      await client.uploadArtwork(req.params.ratingKey, input.kind, image.buffer, image.contentType);
+      await set(() => client.uploadArtwork(req.params.ratingKey, input.kind, image.buffer, image.contentType));
       origin = input.sourceUrl
         ? classifySourcePage(input.sourceUrl)
         : classifyArtworkUrl(input.url, item);
       recordArtworkSource(req.params.ratingKey, input.kind, origin.source, origin.label, origin.url);
     } else {
       const label = client.kind === "jellyfin" ? "Jellyfin artwork" : "Plex artwork";
-      await client.setArtwork(req.params.ratingKey, input.kind, input.url);
+      await set(() => client.setArtwork(req.params.ratingKey, input.kind, input.url));
       recordArtworkSource(req.params.ratingKey, input.kind, "plex", label);
       origin = { source: "plex", label };
     }
@@ -339,9 +341,6 @@ export function registerEditingRoutes(app: FastifyInstance): void {
       trigger: "manual",
       url: origin.url ?? (/^https?:\/\//i.test(input.url) ? input.url : undefined),
     });
-    // The item now shows a new poster — invalidate any stale overlay backup so
-    // previews and re-applied overlays build on the poster the user just chose.
-    if (input.kind === "poster") forgetOriginalPoster(req.params.ratingKey);
     if (item.librarySectionId) {
       await client.lockArtwork(
         item.librarySectionId,
@@ -363,12 +362,9 @@ export function registerEditingRoutes(app: FastifyInstance): void {
       }
       const client = requirePlex();
       const item = await client.item(req.params.ratingKey);
-      await client.uploadArtwork(
-        req.params.ratingKey,
-        kind,
-        body,
-        req.headers["content-type"] ?? "image/jpeg",
-      );
+      const upload = () =>
+        client.uploadArtwork(req.params.ratingKey, kind, body, req.headers["content-type"] ?? "image/jpeg");
+      await (kind === "poster" ? replacePoster(client, req.params.ratingKey, upload) : upload());
       recordArtworkSource(req.params.ratingKey, kind, "upload", "Uploaded file");
       recordActivity({
         kind: kind === "poster" ? "poster-set" : "art-set",
@@ -377,7 +373,6 @@ export function registerEditingRoutes(app: FastifyInstance): void {
         status: "ok",
         trigger: "manual",
       });
-      if (kind === "poster") forgetOriginalPoster(req.params.ratingKey);
       if (item.librarySectionId) {
         await client.lockArtwork(
           item.librarySectionId,
@@ -727,12 +722,13 @@ export function registerEditingRoutes(app: FastifyInstance): void {
       const input = posterGenerateSchema.parse(req.body ?? {});
       const client = requirePlex();
       const { buffer, title, sectionId } = await buildPoster(client, req.params.ratingKey, input);
-      await client.uploadArtwork(req.params.ratingKey, "poster", buffer, "image/jpeg");
+      await replacePoster(client, req.params.ratingKey, () =>
+        client.uploadArtwork(req.params.ratingKey, "poster", buffer, "image/jpeg"),
+      );
       if (sectionId) {
         await client.lockArtwork(sectionId, "collection", req.params.ratingKey, "poster");
       }
       recordArtworkSource(req.params.ratingKey, "poster", "metamagic", "Generated poster");
-      forgetOriginalPoster(req.params.ratingKey);
       recordActivity({
         kind: "poster-set",
         title,

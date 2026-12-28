@@ -1,4 +1,4 @@
-import type { LibraryType, ListOption } from "@metamagic/shared";
+import type { LibraryType, ListOption, MediaItem, PlexRating } from "@metamagic/shared";
 import { CURRENT_VERSION } from "@metamagic/shared/changelog";
 import { getAppSetting } from "./db.js";
 import { tmdbList } from "./tmdb.js";
@@ -43,11 +43,17 @@ export function mdblistConfigured(): boolean {
   return !!apiKey();
 }
 
-async function get<T>(url: string): Promise<T> {
+async function get<T>(url: string, body?: object): Promise<T> {
   let res: Response;
   try {
     res = await fetch(url, {
-      headers: { Accept: "application/json", "User-Agent": `MetaMagic/${CURRENT_VERSION}` },
+      method: body ? "POST" : "GET",
+      body: body ? JSON.stringify(body) : undefined,
+      headers: {
+        Accept: "application/json",
+        "User-Agent": `MetaMagic/${CURRENT_VERSION}`,
+        ...(body ? { "Content-Type": "application/json" } : {}),
+      },
       signal: AbortSignal.timeout(20_000),
     });
   } catch {
@@ -68,12 +74,17 @@ async function get<T>(url: string): Promise<T> {
   }
 }
 
-function api<T>(path: string, params: Record<string, string | number> = {}, key = apiKey()): Promise<T> {
+function api<T>(
+  path: string,
+  params: Record<string, string | number> = {},
+  key = apiKey(),
+  body?: object,
+): Promise<T> {
   if (!key) throw new ListError("That list needs your MDBList API key. Add it in Settings.", 428);
   const url = new URL(API + path);
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
   url.searchParams.set("apikey", key);
-  return get<T>(url.toString());
+  return get<T>(url.toString(), body);
 }
 
 export async function validateMdblistKey(key: string): Promise<boolean> {
@@ -85,6 +96,53 @@ export async function validateMdblistKey(key: string): Promise<boolean> {
     throw err;
   }
 }
+
+// ---------- Scores ----------
+
+/** As many titles as MDBList looks up in one request. */
+const SCORE_BATCH = 200;
+/** As long as MDBList lets a self-hosted app keep them. */
+const KEEP_SCORES_MS = 7 * 24 * 60 * 60 * 1000;
+const scores = new Map<string, { at: number; ratings: PlexRating[] }>();
+
+/** IMDb's score and the Rotten Tomatoes audience's, by rating key. Needs the user's own MDBList key. */
+export async function mdblistRatings(items: MediaItem[]): Promise<Map<string, PlexRating[]>> {
+  const idOf = (i: MediaItem) =>
+    /^\d+$/.test(i.tmdbId ?? "") && (i.type === "movie" || i.type === "show") ? `${i.type}/${i.tmdbId}` : undefined;
+  const fresh = (id: string) => Date.now() - (scores.get(id)?.at ?? 0) < KEEP_SCORES_MS;
+  const wanted = [...new Set(items.map(idOf))].filter((id): id is string => !!id && !fresh(id));
+  for (const type of ["movie", "show"]) {
+    const ids = wanted.filter((id) => id.startsWith(type)).map((id) => Number(id.split("/")[1]));
+    for (let i = 0; i < ids.length; i += SCORE_BATCH) {
+      const batch = ids.slice(i, i + SCORE_BATCH);
+      const found = await api<{ id?: number; ids?: { tmdb?: number }; ratings?: { source?: string; value?: number | null }[] }[]>(
+        `/tmdb/${type}/`,
+        {},
+        undefined,
+        { ids: batch },
+      );
+      if (!Array.isArray(found)) throw new ListError("MDBList sent something that isn't a list of titles.");
+      const byId = new Map(found.map((f) => [f.ids?.tmdb ?? f.id, f.ratings]));
+      for (const id of batch) {
+        const of = (...sources: string[]) => byId.get(id)?.find((r) => sources.includes(r.source ?? ""))?.value || 0;
+        const imdb = of("imdb");
+        const audience = of("popcorn", "tomatoesaudience"); // in percent; the second is its older name
+        scores.set(`${type}/${id}`, {
+          at: Date.now(),
+          ratings: [
+            ...(imdb ? [{ image: "imdb://image.rating", value: imdb }] : []),
+            ...(audience
+              ? [{ image: `rottentomatoes://image.rating.${audience >= 60 ? "upright" : "spilled"}`, value: audience / 10 }]
+              : []),
+          ],
+        });
+      }
+    }
+  }
+  return new Map(items.map((i) => [i.ratingKey, scores.get(idOf(i) ?? "")?.ratings ?? []]));
+}
+
+// ---------- Lists ----------
 
 interface MdbItem {
   /** TMDb id */

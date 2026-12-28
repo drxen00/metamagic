@@ -59,7 +59,8 @@
 
 @layer base {
   /* Default "Gotham": gunmetal night, bat-signal yellow, ember and steel. */
-  :root {
+  :root,
+  [data-theme="amber"] {
     color-scheme: dark;
     /* OLED black page; gunmetal cards float on it. */
     --background: 0 0% 0%;
