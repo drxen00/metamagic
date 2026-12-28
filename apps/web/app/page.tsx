@@ -87,7 +87,7 @@ function Gauge({ data, titles }: { data: DashboardData; titles: number }) {
         className="signal-glow animate-signal-on absolute left-1/2 top-[38%] -z-10 aspect-square w-[min(560px,120%)] -translate-x-1/2 -translate-y-1/2 rounded-full"
       />
       <div className="stagger text-center">
-        <h2 className="text-[26px] font-medium tracking-[-0.02em] md:text-[30px]">Artwork curated</h2>
+        <h2 className="text-[26px] font-medium tracking-[-0.02em] md:text-[30px]">Artwork curated.</h2>
         <p className="mt-1 text-xs text-muted-foreground">
           {data.server?.name ?? "Your server"} · {titles.toLocaleString()} titles ·{" "}
           <span className="text-foreground">live</span>
@@ -360,7 +360,7 @@ function CollectionsCard({ data }: { data: DashboardData }) {
 const RUN_COLOR: Record<string, string> = {
   applied: "bg-steel",
   pending: "bg-primary",
-  error: "bg-ember",
+  error: "bg-warning",
   "no-changes": "bg-foreground/30",
   dismissed: "bg-foreground/15",
 };
@@ -398,7 +398,7 @@ function AutomationsCard({ data }: { data: DashboardData }) {
       footLeft={last ? `Last run ${relativeTime(last.startedAt)}` : "No runs yet"}
       footRight={
         errors ? (
-          <span className="text-ember">
+          <span className="text-warning">
             {errors} failed
           </span>
         ) : (

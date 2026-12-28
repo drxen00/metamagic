@@ -34,7 +34,7 @@ import {
 export default function AutomationsPage() {
   const [search, setSearch] = React.useState("");
   const { paused, change } = usePause();
-  const { collections } = useServer();
+  const { collections, name } = useServer();
   const { data: presets, error, refetch } = usePresets();
   const lastRunAt = presets?.lastRunAt;
   const anyPreset =
@@ -72,7 +72,7 @@ export default function AutomationsPage() {
             <CardContent className="flex flex-wrap items-center gap-3 p-4 text-sm max-sm:p-4">
               <Pause className="h-4 w-4 shrink-0 text-warning" />
               <span className="min-w-0 flex-1 basis-52">
-                Everything is paused, so nothing runs by itself. Your switches stay as they are.
+                Automations on {name} are paused, so nothing runs there by itself. Your switches stay as they are.
               </span>
               <Button size="sm" loading={change.isPending} onClick={() => change.mutate(false)}>
                 Resume

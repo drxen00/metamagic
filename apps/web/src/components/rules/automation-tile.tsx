@@ -151,7 +151,7 @@ export function AutomationTile({
                 aria-hidden
                 className={cn(
                   "h-1.5 w-1.5 shrink-0 rounded-full",
-                  !on ? "bg-muted-foreground/40" : failed ? "bg-ember" : "bg-success",
+                  !on ? "bg-muted-foreground/40" : failed ? "bg-warning" : "bg-success",
                 )}
               />
               <span className={cn("min-w-0 truncate", on ? "text-foreground/85" : "text-muted-foreground")}>

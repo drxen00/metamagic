@@ -267,6 +267,7 @@ export function MediuxSyncPanel() {
           onClose={() => setAddTo(null)}
           ratingKey={addTo.ratingKey}
           itemTitle={addTo.title}
+          thumb={addTo.thumb}
           kind="poster"
           itemType="collection"
           initialTab="mediux"

@@ -6,7 +6,8 @@
  * "Gotham": near-black gunmetal neutrals and three accents that each mean
  * one thing. Signal yellow is the primary (actions, selection, the number
  * that matters), ember marks what needs attention, steel is the quiet second
- * series. data-theme on <html> swaps the primary (or, for "light", the ramp).
+ * series. data-theme on <html> swaps the neutrals; data-server swaps the
+ * accents, to purple and blue on Jellyfin.
  * Token naming follows shadcn/ui conventions: hsl(var(--token) / <alpha>).
  * Theme presets applied via data-theme attribute on <html>.
  */
@@ -85,7 +86,7 @@
     --info-foreground: 212 40% 8%;
     --ember: 18 82% 56%;
     --steel: 212 22% 66%;
-    /* Where the signal gradient ends: ember in Gotham, the accent itself elsewhere. */
+    /* Where the signal gradient ends. */
     --signal-end: 18 82% 56%;
     --border: 220 6% 14%;
     --input: 220 6% 16%;
@@ -104,30 +105,51 @@
     --spring: linear(0, 0.049, 0.166, 0.314, 0.467, 0.609, 0.732, 0.831, 0.907, 0.962, 1, 1.022, 1.034, 1.038, 1.037, 1.033, 1.028, 1.022, 1.016, 1.011, 1.007, 1.004, 1.002, 1, 1);
   }
 
-  /* Accent options. Unknown ids (themes from older versions) fall back to the default. */
+  /* Themes are neutral tones, so they go with either server's colors. Unknown ids get the default. */
+  /* Midnight */
   [data-theme="blue"] {
-    --primary: 217 80% 64%;
-    --primary-foreground: 220 60% 8%;
-    --ring: 217 80% 64%;
-    --sidebar-primary: 217 80% 64%;
-    --sidebar-primary-foreground: 220 60% 8%;
-    --signal-end: 222 70% 56%;
+    --background: 222 18% 6%;
+    --card: 222 18% 10%;
+    --popover: 222 18% 11%;
+    --secondary: 222 18% 16%;
+    --muted: 222 18% 16%;
+    --accent: 222 18% 16%;
+    --muted-foreground: 222 8% 64%;
+    --border: 222 18% 17%;
+    --input: 222 18% 19%;
+    --sidebar: 222 18% 8%;
+    --sidebar-accent: 222 18% 16%;
+    --sidebar-border: 222 18% 17%;
   }
+  /* Graphite */
   [data-theme="green"] {
-    --primary: 150 35% 58%;
-    --primary-foreground: 150 40% 7%;
-    --ring: 150 35% 58%;
-    --sidebar-primary: 150 35% 58%;
-    --sidebar-primary-foreground: 150 40% 7%;
-    --signal-end: 165 40% 46%;
+    --background: 0 0% 9%;
+    --card: 0 0% 13%;
+    --popover: 0 0% 14%;
+    --secondary: 0 0% 19%;
+    --muted: 0 0% 19%;
+    --accent: 0 0% 19%;
+    --muted-foreground: 0 0% 64%;
+    --border: 0 0% 20%;
+    --input: 0 0% 22%;
+    --sidebar: 0 0% 11%;
+    --sidebar-accent: 0 0% 19%;
+    --sidebar-border: 0 0% 20%;
   }
+  /* Espresso */
   [data-theme="rose"] {
-    --primary: 350 70% 70%;
-    --primary-foreground: 350 50% 8%;
-    --ring: 350 70% 70%;
-    --sidebar-primary: 350 70% 70%;
-    --sidebar-primary-foreground: 350 50% 8%;
-    --signal-end: 335 65% 60%;
+    --background: 24 10% 7%;
+    --card: 24 10% 11%;
+    --popover: 24 10% 12%;
+    --secondary: 24 10% 17%;
+    --muted: 24 10% 17%;
+    --accent: 24 10% 17%;
+    --muted-foreground: 24 8% 64%;
+    --border: 24 10% 18%;
+    --input: 24 10% 20%;
+    --sidebar: 24 10% 9%;
+    --sidebar-accent: 24 10% 17%;
+    --sidebar-border: 24 10% 18%;
   }
   /* Daylight: warm paper ramp, deeper amber so it reads on light surfaces. */
   [data-theme="light"] {
@@ -162,9 +184,29 @@
     --sidebar-accent: 38 22% 86%;
     --sidebar-accent-foreground: 33 17% 10%;
     --sidebar-border: 36 15% 84%;
-    --ember: 18 80% 46%;
+    --ember: 18 80% 42%;
     --steel: 212 18% 46%;
     --signal-end: 18 80% 42%;
+  }
+
+  /* On Jellyfin the accents are its purple and blue. */
+  [data-server="jellyfin"] {
+    --primary: 283 60% 72%;
+    --primary-foreground: 275 60% 9%;
+    --ring: 283 60% 72%;
+    --sidebar-primary: 283 60% 72%;
+    --sidebar-primary-foreground: 275 60% 9%;
+    --signal-end: 195 85% 54%;
+    --ember: 205 85% 56%;
+  }
+  [data-server="jellyfin"][data-theme="light"] {
+    --primary: 283 45% 42%;
+    --primary-foreground: 0 0% 100%;
+    --ring: 283 45% 42%;
+    --sidebar-primary: 283 45% 42%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --signal-end: 205 90% 34%;
+    --ember: 205 85% 38%;
   }
 
   * {
@@ -174,6 +216,59 @@
   body {
     @apply bg-background font-sans text-foreground antialiased;
     min-height: 100vh;
+  }
+
+  /* A panel in the colors of a poster. Quiet text and links get stronger, to stay readable on any of them. */
+  .poster-glow {
+    isolation: isolate;
+    --muted-foreground: 220 8% 80%;
+    --border: 0 0% 100% / 0.14;
+  }
+  .poster-glow-image {
+    /* Dimmed first: boosting a bright yellow clips its red, and it turns green. */
+    filter: brightness(0.48) saturate(1.3) blur(56px);
+    opacity: 0.4;
+  }
+  [data-theme="light"] .poster-glow {
+    --muted-foreground: 33 12% 22%;
+    --border: 0 0% 0% / 0.14;
+    --primary: 32 85% 24%;
+  }
+  [data-server="jellyfin"] .poster-glow {
+    --primary: 283 75% 80%;
+  }
+  [data-server="jellyfin"][data-theme="light"] .poster-glow {
+    --primary: 283 50% 33%;
+  }
+  [data-theme="light"] .poster-glow-image {
+    filter: blur(56px) saturate(1.3);
+    opacity: 0.22;
+  }
+
+  /* Every page glows in the colors of the server you're on, and fades over when you switch. */
+  body::before,
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.9s var(--ease);
+  }
+  body::before {
+    background:
+      radial-gradient(75% 65% at 100% 0%, rgb(229 160 13 / 0.15), transparent),
+      radial-gradient(75% 65% at 0% 100%, rgb(214 96 24 / 0.13), transparent);
+  }
+  body::after {
+    background:
+      radial-gradient(75% 65% at 100% 0%, rgb(0 164 220 / 0.16), transparent),
+      radial-gradient(75% 65% at 0% 100%, rgb(170 92 195 / 0.18), transparent);
+  }
+  [data-server="plex"] body::before,
+  [data-server="jellyfin"] body::after {
+    opacity: 1;
   }
 
   /* One stroke for every lucide icon (CSS beats the SVG attribute). */
@@ -345,6 +440,10 @@
     background-image: linear-gradient(155deg, #2b1610 0%, hsl(var(--ember)) 62%, hsl(var(--primary)) 118%);
     background-origin: border-box;
     box-shadow: 0 20px 40px -20px hsl(var(--ember) / 0.6);
+  }
+  [data-server="jellyfin"] .ember-fill {
+    background-image: linear-gradient(155deg, #161033 0%, #8a45b5 62%, #00a4dc 118%);
+    box-shadow: 0 20px 40px -20px rgb(138 69 181 / 0.6);
   }
   /* Three-accent rule under each page title: signal, ember, steel, fading out. */
   .accent-rule {

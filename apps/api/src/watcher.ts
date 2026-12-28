@@ -1,6 +1,6 @@
 import type { FastifyBaseLogger } from "fastify";
 import type { MediaServer } from "./media-server.js";
-import { getAppSetting, setAppSetting } from "./db.js";
+import { getAppSetting, serverKey, setAppSetting } from "./db.js";
 import { mediuxAutoSyncEnabled, runMediuxAutoSync } from "./mediux-sync.js";
 import { presetAutomationsAnyEnabled, runPresetAutomations } from "./automations.js";
 import { autoOverlays, overlaysNeedALook, runAutoOverlays } from "./overlays.js";
@@ -35,19 +35,20 @@ export async function runWatcherTick(client: MediaServer, log: FastifyBaseLogger
     return; // Plex unreachable — try next tick.
   }
 
-  const stored = getAppSetting(SIG_KEY);
+  const key = serverKey(SIG_KEY);
+  const stored = getAppSetting(key);
   // First run (or right after enabling): record the baseline, don't reprocess
   // the whole existing library.
   if (!stored) {
-    setAppSetting(SIG_KEY, sig);
+    setAppSetting(key, sig);
     return;
   }
   if (sig === stored) {
-    if (overlaysNeedALook()) await runAutoOverlays(client, log, { now: true });
+    if (overlaysNeedALook(client.kind)) await runAutoOverlays(client, log, { now: true });
     return;
   }
 
-  setAppSetting(SIG_KEY, sig);
+  setAppSetting(key, sig);
   log.info("library change detected — running automations");
   try {
     await runMediuxAutoSync(client, log);

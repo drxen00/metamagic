@@ -36,11 +36,19 @@ export interface PlexServerInfo {
   version: string;
 }
 
+export interface ConnectedServer extends PlexServerInfo {
+  url: string;
+}
+
+/** The server a request is for (the one picked in the web app), and all that are connected. */
 export interface ConnectionStatus {
   connected: boolean;
-  url?: string;
-  server?: PlexServerInfo;
+  server?: ConnectedServer;
+  servers: ConnectedServer[];
 }
+
+/** Request header that says which server it's for. Without it: the first one connected. */
+export const SERVER_HEADER = "x-metamagic-server";
 
 // ---------- Library ----------
 

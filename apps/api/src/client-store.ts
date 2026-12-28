@@ -1,6 +1,7 @@
-import { getConnection } from "./db.js";
+import type { FastifyBaseLogger } from "fastify";
+import { connectedServers, getConnection, onServer } from "./db.js";
 import type { MediaServer } from "./media-server.js";
-import type { PlexConnectionInput } from "@metamagic/shared";
+import type { PlexConnectionInput, ServerKind } from "@metamagic/shared";
 import { JellyfinClient } from "./jellyfin.js";
 import { PlexClient, PlexError } from "./plex.js";
 
@@ -11,23 +12,35 @@ export function connect(
   return kind === "jellyfin" ? new JellyfinClient(url, token) : new PlexClient(url, token, machineIdentifier);
 }
 
-let cached: { client: MediaServer; url: string; token: string } | null = null;
+const cached = new Map<ServerKind, { client: MediaServer; url: string; token: string }>();
 
-/** The client for the stored connection, or null if not configured. */
+/** The client for the current server (see onServer), or null if none is connected. */
 export function plexClient(): MediaServer | null {
   const conn = getConnection();
-  if (!conn) {
-    cached = null;
-    return null;
-  }
-  if (!cached || cached.client.kind !== conn.kind || cached.url !== conn.url || cached.token !== conn.token) {
-    cached = {
+  if (!conn) return null;
+  let known = cached.get(conn.kind);
+  if (known?.url !== conn.url || known.token !== conn.token) {
+    known = {
       client: connect(conn, conn.machineIdentifier),
       url: conn.url,
       token: conn.token,
     };
+    cached.set(conn.kind, known);
   }
-  return cached.client;
+  return known.client;
+}
+
+/** Do something on each connected server in turn. One that fails doesn't stop the next. */
+export async function eachServer(
+  log: FastifyBaseLogger,
+  run: (client: MediaServer) => Promise<void>,
+): Promise<void> {
+  for (const kind of connectedServers()) {
+    await onServer(kind, async () => {
+      const client = plexClient();
+      if (client) await run(client);
+    }).catch((err: unknown) => log.error({ err, kind }, "background work threw"));
+  }
 }
 
 export function requirePlex(): MediaServer {

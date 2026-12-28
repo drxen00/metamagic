@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
-import { Providers } from "./providers";
+import { PerServer, Providers } from "./providers";
 import { AppBar } from "@/components/shell/app-bar";
 import { WhatsNew } from "@/components/shell/whats-new";
 
@@ -17,6 +17,8 @@ const themeInit = `
 try {
   var t = localStorage.getItem("metamagic-theme");
   if (t) document.documentElement.dataset.theme = t;
+  var s = localStorage.getItem("metamagic-server");
+  if (s) document.documentElement.dataset.server = s;
 } catch (e) {}
 `;
 
@@ -31,7 +33,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: themeInit }} />
         <Providers>
           <AppBar />
-          <div className="mx-auto max-w-[1600px] pb-12">{children}</div>
+          <div className="mx-auto max-w-[1600px] pb-12">
+            <PerServer>{children}</PerServer>
+          </div>
           <WhatsNew />
         </Providers>
       </body>

@@ -49,6 +49,7 @@ import {
   listRules,
   listRuns,
   resolveRun,
+  serverKey,
   setAppSetting,
   setMediuxWatchEnabled,
   recordMediuxWatchSync,
@@ -290,7 +291,7 @@ export function registerRuleRoutes(app: FastifyInstance): void {
 
   app.put("/api/settings/automations", async (req): Promise<AutomationSettings> => {
     const input = automationSettingsSchema.parse(req.body);
-    setAppSetting("automations_paused", input.paused ? "true" : "");
+    setAppSetting(serverKey("automations_paused"), input.paused ? "true" : "");
     return { paused: automationsPaused() };
   });
 
@@ -356,8 +357,8 @@ export function registerRuleRoutes(app: FastifyInstance): void {
 
   app.put("/api/mediux/sync", async (req): Promise<MediuxSyncState> => {
     const input = mediuxSyncSettingsSchema.parse(req.body);
-    if (input.enabled !== undefined) setAppSetting("mediux_autosync", input.enabled ? "true" : "");
-    if (input.mode !== undefined) setAppSetting("mediux_sync_mode", input.mode);
+    if (input.enabled !== undefined) setAppSetting(serverKey("mediux_autosync"), input.enabled ? "true" : "");
+    if (input.mode !== undefined) setAppSetting(serverKey("mediux_sync_mode"), input.mode);
     return syncState();
   });
 

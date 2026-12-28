@@ -131,15 +131,15 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
 
   const serverUrl =
     kind === "jellyfin"
-      ? connection?.url && ratingKey
-        ? `${connection.url}/web/#/details?id=${ratingKey}`
+      ? connection?.server && ratingKey
+        ? `${connection.server.url}/web/#/details?id=${ratingKey}`
         : undefined
       : connection?.server?.machineIdentifier && ratingKey
         ? `https://app.plex.tv/desktop/#!/server/${connection.server.machineIdentifier}/details?key=${encodeURIComponent(`/library/metadata/${ratingKey}`)}`
         : undefined;
 
   return (
-    <Sheet open={!!ratingKey} onClose={onClose} label={item?.title} className="max-w-2xl">
+    <Sheet open={!!ratingKey} onClose={onClose} label={item?.title} glow={imageUrl(item?.thumb, 200, 300)} className="max-w-2xl">
       {error && !item ? (
         <LoadError error={error} onRetry={refetch} className="m-6 mt-16" />
       ) : !item ? (
@@ -150,13 +150,13 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
         </div>
       ) : (
         <div>
-          <div
-            className="group/art relative h-40 bg-cover bg-center"
-            style={{
-              backgroundImage: item.art ? `url(${imageUrl(item.art, 800, 450)})` : undefined,
-            }}
-          >
-            <div className="absolute inset-0 bg-gradient-to-t from-card via-card/60 to-transparent" />
+          <div className="group/art relative h-40">
+            <div
+              className="absolute inset-0 bg-cover bg-center [mask-image:linear-gradient(to_top,transparent,rgb(0_0_0/0.4),black)]"
+              style={{
+                backgroundImage: item.art ? `url(${imageUrl(item.art, 800, 450)})` : undefined,
+              }}
+            />
             <button
               onClick={() => setPickerKind("art")}
               className="absolute right-12 top-4 inline-flex items-center gap-1.5 rounded-2xl border border-border/60 bg-background/85 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-primary/60 hover:text-foreground"
@@ -436,6 +436,7 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
                   onClose={() => setPickerKind(null)}
                   ratingKey={ratingKey}
                   itemTitle={item.title}
+                  thumb={item.thumb}
                   kind={pickerKind}
                   itemType={item.type}
                 />
@@ -446,6 +447,7 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
                   onClose={() => setSeasonPicker(null)}
                   ratingKey={seasonPicker.season.ratingKey}
                   itemTitle={`${item.title}, ${seasonPicker.season.title}`}
+                  thumb={seasonPicker.season.thumb ?? item.thumb}
                   kind="poster"
                   itemType="season"
                   initialTab={seasonPicker.tab}

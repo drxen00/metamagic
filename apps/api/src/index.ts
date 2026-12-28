@@ -6,14 +6,18 @@ import {
   libraryQuerySchema,
   plexConnectionInputSchema,
 } from "@metamagic/shared";
+import { SERVER_HEADER, SERVER_KINDS } from "@metamagic/shared";
 import type { ConnectionStatus, DashboardData } from "@metamagic/shared";
 import { HOST, PORT } from "./env.js";
 import {
+  connectedServers,
   countCuratedPosters,
+  currentServer,
   deleteConnection,
   getConnection,
   listRules,
   listRuns,
+  onServer,
   saveConnection,
 } from "./db.js";
 import type { MediaServer } from "./media-server.js";
@@ -99,6 +103,13 @@ app.setErrorHandler((err: unknown, _req, reply) => {
 
 registerRequestGuards(app);
 registerAuth(app);
+
+// Last before the handler, so all of it runs for the server picked in the web app. If that one was
+// disconnected since, the request fails: it must never land on the other server.
+app.addHook("preHandler", (req, _reply, done) => {
+  onServer(SERVER_KINDS.find((k) => k === req.headers[SERVER_HEADER]), done);
+});
+
 registerEditingRoutes(app);
 registerRuleRoutes(app);
 registerOverlayRoutes(app);
@@ -109,22 +120,17 @@ app.get("/api/health", async () => ({ status: "ok", app: "metamagic" }));
 
 // ---------- Settings ----------
 
-app.get("/api/settings/connection", async (): Promise<ConnectionStatus> => {
-  const conn = getConnection();
-  if (!conn) return { connected: false };
-  return {
-    connected: true,
-    url: conn.url,
-    server: conn.serverName
-      ? {
-          kind: conn.kind,
-          name: conn.serverName,
-          machineIdentifier: conn.machineIdentifier ?? "",
-          version: conn.serverVersion ?? "",
-        }
-      : undefined,
-  };
-});
+function connectionStatus(kind = currentServer()): ConnectionStatus {
+  const servers = connectedServers().flatMap((k) => {
+    const conn = getConnection(k);
+    if (!conn) return [];
+    const { url, serverName, machineIdentifier = "", serverVersion: version = "" } = conn;
+    return { kind: k, url, name: serverName ?? "Media server", machineIdentifier, version };
+  });
+  return { connected: servers.length > 0, server: servers.find((s) => s.kind === kind), servers };
+}
+
+app.get("/api/settings/connection", async () => connectionStatus());
 
 app.post("/api/settings/connection/test", async (req) => {
   const input = plexConnectionInputSchema.parse(req.body);
@@ -146,12 +152,14 @@ app.put("/api/settings/connection", async (req) => {
     machineIdentifier: server.machineIdentifier,
     serverVersion: server.version,
   });
-  return { connected: true, url: input.url, server } satisfies ConnectionStatus;
+  return connectionStatus(input.kind);
 });
 
-app.delete("/api/settings/connection", async () => {
-  deleteConnection();
-  return { connected: false } satisfies ConnectionStatus;
+app.delete<{ Params: { kind: string } }>("/api/settings/connection/:kind", async (req, reply) => {
+  const kind = SERVER_KINDS.find((k) => k === req.params.kind);
+  if (!kind) return reply.status(400).send({ error: "Unknown server." });
+  deleteConnection(kind);
+  return onServer(undefined, () => connectionStatus());
 });
 
 // ---------- Dashboard ----------
@@ -222,14 +230,15 @@ app.get("/api/dashboard", async (): Promise<DashboardData> => {
     ).catch(() => undefined),
   ]);
   // Everything with a switch on the Automations page. The rest makes collections, so it's Plex only.
+  const onPlex = client.kind === "plex";
   const automations = [
     mediuxAutoSyncEnabled(),
-    ...(client.kind === "plex" ? [...presetSwitches(), ...listRules().map((r) => r.enabled)] : []),
+    ...(onPlex ? [...presetSwitches(), ...listRules().map((r) => r.enabled)] : []),
   ];
   return {
     curatedCount: countCuratedPosters(),
     rules: { enabled: automations.filter(Boolean).length, total: automations.length },
-    recentRuns: listRuns(24).map((r) => ({ status: r.status, startedAt: r.startedAt })),
+    recentRuns: (onPlex ? listRuns(24) : []).map((r) => ({ status: r.status, startedAt: r.startedAt })),
     addedByWeek: added,
     connected: true,
     server: conn.serverName
@@ -358,7 +367,8 @@ app.get<{ Querystring: { path?: string; w?: string; h?: string } }>(
       const n = Math.round(Number(v ?? fallback));
       return Number.isFinite(n) ? Math.min(Math.max(n, 16), 2000) : fallback;
     };
-    const client = requirePlex();
+    // An <img> can't say which server it's for, but the path can.
+    const client = onServer(imagePath.startsWith("/Items/") ? "jellyfin" : "plex", requirePlex);
     const url = client.imageUrl(imagePath, size(w, 300), size(h, 450));
     const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
     if (!res.ok) {

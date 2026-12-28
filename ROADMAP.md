@@ -164,6 +164,7 @@ above doesn't cover:
 this space, and the biggest job.
 
 - [x] **Jellyfin, in beta** — browsing, details, posters, Mediux sets, title cards and badges.
+- [x] **Plex and Jellyfin connected together**, with a switch at the top of the page.
 - [ ] **Collections on Jellyfin**, and the automations that make them.
 - [ ] Pick whose watched state counts on Jellyfin (the first administrator's today).
 - [ ] **Emby**, after that.

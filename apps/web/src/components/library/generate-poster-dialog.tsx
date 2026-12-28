@@ -13,7 +13,7 @@ import {
 } from "@metamagic/shared";
 import { useDebounced } from "@/lib/use-debounced";
 import { cn, imageUrl } from "@/lib/utils";
-import { api } from "@/lib/api";
+import { api, apiFetch } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { ErrorNote } from "@/components/ui/error-note";
@@ -71,7 +71,7 @@ export function GeneratePosterDialog({
 
   React.useEffect(() => {
     const stop = new AbortController();
-    fetch(`/api/collections/${ratingKey}/poster/generate`, {
+    apiFetch(`/api/collections/${ratingKey}/poster/generate`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: settled,

@@ -378,7 +378,7 @@ function Collections() {
         </div>
       )}
 
-      <Sheet open={!!open} onClose={() => setOpenKey(null)} label={open?.title}>
+      <Sheet open={!!open} onClose={() => setOpenKey(null)} label={open?.title} glow={imageUrl(open?.thumb, 200, 300)}>
         {open && (
           <div className="space-y-5 p-4 sm:p-6">
             <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-3 sm:grid-rows-[auto_1fr]">
@@ -781,6 +781,7 @@ function Collections() {
           onClose={() => setPickerOpen(false)}
           ratingKey={open.ratingKey}
           itemTitle={open.title}
+          thumb={open.thumb}
           kind="poster"
           itemType="collection"
         />

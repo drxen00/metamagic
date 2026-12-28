@@ -13,6 +13,17 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.1.0",
+    title: "Plex and Jellyfin, side by side",
+    date: "2026-12-27",
+    added: [
+      "Connect Plex and Jellyfin at the same time, and switch between them at the top of the page. Each has its own automations: what you switch on or pause for one never touches the other.",
+      "MetaMagic takes on the colors of the server you're on: black and gold for Plex, purple and blue for Jellyfin.",
+      "Open a title or change its poster, and the panel takes on the poster's colors.",
+      "The themes are neutral now, so they go with both: Midnight, Graphite and Espresso replace Cobalt, Sage and Rose. Gotham and Daylight stay.",
+    ],
+  },
+  {
     version: "1.0.0",
     title: "Hello, Jellyfin",
     date: "2026-12-27",

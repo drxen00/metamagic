@@ -55,7 +55,9 @@ function LibraryPageInner() {
     retry: false,
   });
 
-  const sectionId = params.get("section") ?? sections?.[0]?.id;
+  // The address can still name a library of the other server.
+  const asked = params.get("section");
+  const sectionId = (sections?.find((s) => s.id === asked) ?? sections?.[0])?.id;
 
   const [search, setSearch] = React.useState("");
   const [debouncedSearch, setDebouncedSearch] = React.useState("");

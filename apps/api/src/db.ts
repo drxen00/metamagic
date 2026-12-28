@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import Database from "better-sqlite3";
 import path from "node:path";
 import type {
@@ -212,6 +213,29 @@ function ensureColumn(table: string, column: string, ddl: string): void {
 ensureColumn("activity_events", "url", "url TEXT");
 // The table is older than Jellyfin support, hence its name.
 ensureColumn("plex_connection", "kind", "kind TEXT NOT NULL DEFAULT 'plex'");
+
+// Up to 1.0 there was one connection, in plex_connection. It's copied once, so going back a version still works.
+if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'server_connections'").get()) {
+  db.exec(`
+    BEGIN;
+    CREATE TABLE server_connections (
+      kind TEXT PRIMARY KEY,
+      url TEXT NOT NULL,
+      token_enc TEXT NOT NULL,
+      server_name TEXT,
+      machine_identifier TEXT,
+      server_version TEXT,
+      updated_at INTEGER NOT NULL
+    );
+    INSERT INTO server_connections
+      SELECT kind, url, token_enc, server_name, machine_identifier, server_version, updated_at FROM plex_connection;
+    -- What was switched on for Jellyfin stays on for Jellyfin only, see serverKey().
+    UPDATE app_settings SET key = key || '_jellyfin'
+      WHERE key IN ('mediux_autosync', 'mediux_sync_mode', 'mediux_last_check', 'automations_paused')
+        AND EXISTS (SELECT 1 FROM plex_connection WHERE kind = 'jellyfin');
+    COMMIT;
+  `);
+}
 // Production companies ride along with the cached movie → collection lookup
 // (same TMDb call), for the library scan's studio suggestions.
 ensureColumn("tmdb_movie_cache", "companies_json", "companies_json TEXT");
@@ -254,10 +278,27 @@ export interface StoredConnection {
   serverVersion?: string;
 }
 
-export function getConnection(): StoredConnection | null {
+const activeServer = new AsyncLocalStorage<ServerKind | undefined>();
+
+/** Run something for one server: everything it calls or starts, background jobs too, works with that one. */
+export const onServer = <T>(kind: ServerKind | undefined, run: () => T): T => activeServer.run(kind, run);
+
+/** The connected servers, Plex first. */
+export function connectedServers(): ServerKind[] {
+  const rows = db.prepare("SELECT kind FROM server_connections ORDER BY kind DESC").all() as { kind: ServerKind }[];
+  return rows.map((r) => r.kind);
+}
+
+/** The server this is for: see onServer(). Otherwise the first one connected. */
+export const currentServer = (): ServerKind | undefined => activeServer.getStore() ?? connectedServers()[0];
+
+/** Whose id this is: Jellyfin's are 32 characters, Plex's are short numbers. */
+export const serverOf = (id: string): ServerKind => (id.length === 32 ? "jellyfin" : "plex");
+
+export function getConnection(kind = currentServer()): StoredConnection | null {
   const row = db
-    .prepare("SELECT * FROM plex_connection WHERE id = 1")
-    .get() as
+    .prepare("SELECT * FROM server_connections WHERE kind = ?")
+    .get(kind ?? null) as
     | {
         kind: ServerKind;
         url: string;
@@ -280,10 +321,9 @@ export function getConnection(): StoredConnection | null {
 
 export function saveConnection(conn: StoredConnection): void {
   db.prepare(
-    `INSERT INTO plex_connection (id, kind, url, token_enc, server_name, machine_identifier, server_version, updated_at)
-     VALUES (1, @kind, @url, @tokenEnc, @serverName, @machineIdentifier, @serverVersion, @updatedAt)
-     ON CONFLICT(id) DO UPDATE SET
-       kind = excluded.kind,
+    `INSERT INTO server_connections (kind, url, token_enc, server_name, machine_identifier, server_version, updated_at)
+     VALUES (@kind, @url, @tokenEnc, @serverName, @machineIdentifier, @serverVersion, @updatedAt)
+     ON CONFLICT(kind) DO UPDATE SET
        url = excluded.url,
        token_enc = excluded.token_enc,
        server_name = excluded.server_name,
@@ -301,8 +341,9 @@ export function saveConnection(conn: StoredConnection): void {
   });
 }
 
-export function deleteConnection(): void {
-  db.prepare("DELETE FROM plex_connection WHERE id = 1").run();
+export function deleteConnection(kind: ServerKind): void {
+  db.prepare("DELETE FROM server_connections WHERE kind = ?").run(kind);
+  db.prepare("DELETE FROM plex_connection WHERE kind = ?").run(kind); // 1.0's copy of the key
 }
 
 // ---------- Users & sessions ----------
@@ -757,13 +798,13 @@ export function deleteOriginalArtwork(ratingKey: string): void {
   db.prepare("DELETE FROM original_artwork WHERE rating_key = ?").run(ratingKey);
 }
 
-/** Rows for the connected server's items: Jellyfin's ids are 32 characters, Plex's are short numbers. */
-const FROM_THIS_SERVER =
-  "(length(rating_key) = 32) = (SELECT kind = 'jellyfin' FROM plex_connection)";
+/** Rows for the current server's items, see serverOf(). Takes isJellyfin() as its parameter. */
+const FROM_THIS_SERVER = "(length(rating_key) = 32) = ?";
+const isJellyfin = () => Number(currentServer() === "jellyfin");
 
 export function listOriginalArtwork(): OriginalArtworkRow[] {
   return (
-    db.prepare(`SELECT rating_key, file_name, content_type FROM original_artwork WHERE ${FROM_THIS_SERVER}`).all() as {
+    db.prepare(`SELECT rating_key, file_name, content_type FROM original_artwork WHERE ${FROM_THIS_SERVER}`).all(isJellyfin()) as {
       rating_key: string;
       file_name: string;
       content_type: string;
@@ -798,12 +839,12 @@ export function deleteOverlayState(ratingKey: string): boolean {
 export function countCuratedPosters(): number {
   const row = db
     .prepare(`SELECT COUNT(*) AS n FROM artwork_sources WHERE kind = 'poster' AND ${FROM_THIS_SERVER}`)
-    .get() as { n: number };
+    .get(isJellyfin()) as { n: number };
   return row.n;
 }
 
 export function countOriginalArtwork(): number {
-  const row = db.prepare(`SELECT COUNT(*) AS n FROM original_artwork WHERE ${FROM_THIS_SERVER}`).get() as { n: number };
+  const row = db.prepare(`SELECT COUNT(*) AS n FROM original_artwork WHERE ${FROM_THIS_SERVER}`).get(isJellyfin()) as { n: number };
   return row.n;
 }
 
@@ -909,7 +950,7 @@ function toWatch(row: MediuxWatchRow): MediuxWatchFull {
 
 export function listMediuxWatches(): MediuxWatchFull[] {
   return (
-    db.prepare("SELECT * FROM mediux_watches ORDER BY title").all() as MediuxWatchRow[]
+    db.prepare(`SELECT * FROM mediux_watches WHERE ${FROM_THIS_SERVER} ORDER BY title`).all(isJellyfin()) as MediuxWatchRow[]
   ).map(toWatch);
 }
 
@@ -1190,6 +1231,11 @@ export function cacheProviders(key: string, providers: unknown[]): void {
 }
 
 // ---------- Encrypted app settings (API keys etc.) ----------
+
+/** A setting each server has its own of. Plex keeps the name from when there was one server. */
+export function serverKey(key: string): string {
+  return currentServer() === "jellyfin" ? `${key}_jellyfin` : key;
+}
 
 export function getAppSetting(key: string): string | undefined {
   const row = db.prepare("SELECT value_enc FROM app_settings WHERE key = ?").get(key) as
