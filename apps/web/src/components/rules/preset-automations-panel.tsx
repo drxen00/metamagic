@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Building2,
   CalendarHeart,
+  CheckCircle2,
   CopyPlus,
   FolderPlus,
   Plus,
@@ -14,21 +15,23 @@ import {
   TrendingUp,
   UserRound,
 } from "lucide-react";
-import type {
-  ActorAutomation,
-  ActorSuggestion,
-  ActorSuggestions,
-  AutoAddExisting,
-  AutomationPresets,
-  ChartAutomation,
-  ChartId,
-  CompanyOption,
-  FranchiseAutoCreate,
-  PersonOption,
-  PlexCollection,
-  SeasonalAutomation,
-  SeasonId,
-  StudioAutomation,
+import {
+  MAX_ACTORS,
+  MAX_STUDIOS,
+  type ActorAutomation,
+  type AutoAddExisting,
+  type AutomationPresets,
+  type ChartAutomation,
+  type ChartId,
+  type CollectionSuggestions,
+  type CompanyOption,
+  type FranchiseAutoCreate,
+  type LibraryScanResult,
+  type PersonOption,
+  type PlexCollection,
+  type SeasonalAutomation,
+  type SeasonId,
+  type StudioAutomation,
 } from "@metamagic/shared";
 import { api } from "@/lib/api";
 import { useDebounced } from "@/lib/use-debounced";
@@ -50,6 +53,14 @@ export const usePresets = () =>
   useQuery({
     queryKey: PRESETS,
     queryFn: () => api<AutomationPresets>("/api/automations/presets"),
+  });
+
+/** The actors and studios the last scan found. Always asked anew: a collection can be made or deleted anywhere. */
+export const useSuggestions = () =>
+  useQuery({
+    queryKey: ["collection-suggestions"],
+    queryFn: () => api<CollectionSuggestions>("/api/automations/suggestions"),
+    staleTime: 0,
   });
 
 interface PresetProps<T> {
@@ -142,6 +153,7 @@ function PresetCard({
         onClose={() => setJobId(null)}
         onFinished={() => {
           qc.invalidateQueries({ queryKey: PRESETS });
+          qc.invalidateQueries({ queryKey: ["collection-suggestions"] });
           qc.invalidateQueries({ queryKey: ["collections"] });
           qc.invalidateQueries({ queryKey: ["dashboard"] });
         }}
@@ -258,11 +270,12 @@ export function AutoAddCard({ value, lastRunAt }: PresetProps<AutoAddExisting>) 
 }
 
 /** Search TMDb and add what you pick. */
-function AddBox<T extends { id: number; name: string }>({
+function AddBox<T extends { id: number; name: string; existingCollection?: string }>({
   what,
   example,
   path,
   has,
+  full,
   onAdd,
   children,
 }: {
@@ -270,6 +283,8 @@ function AddBox<T extends { id: number; name: string }>({
   example: string;
   path: "companies" | "people";
   has: (id: number) => boolean;
+  /** It can't hold any more */
+  full: boolean;
   onAdd: (item: T) => void;
   /** What a result looks like */
   children: (item: T) => React.ReactNode;
@@ -282,6 +297,9 @@ function AddBox<T extends { id: number; name: string }>({
     enabled: q.length > 1,
   });
 
+  if (full) {
+    return <p className="text-sm text-warning">This is as many as it can hold. Remove one to add {what}.</p>;
+  }
   return (
     <div className="relative">
       <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -315,6 +333,8 @@ function AddBox<T extends { id: number; name: string }>({
                 {children(item)}
                 {has(item.id) ? (
                   <span className="shrink-0 text-xs text-muted-foreground">added</span>
+                ) : item.existingCollection ? (
+                  <Have title={item.existingCollection} />
                 ) : (
                   <Plus className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                 )}
@@ -326,6 +346,151 @@ function AddBox<T extends { id: number; name: string }>({
     </div>
   );
 }
+
+/** You already have a collection of this one. */
+function Have({ title }: { title: string }) {
+  return (
+    <span className="flex shrink-0 items-center gap-1 text-xs text-success" title={`Your “${title}” collection`}>
+      <CheckCircle2 className="h-3.5 w-3.5" /> You have it
+    </span>
+  );
+}
+
+interface Suggested {
+  id: number;
+  name: string;
+  /** How many of your films count */
+  n: number;
+  films: { title: string }[];
+  existingCollection?: string;
+  picture: React.ReactNode;
+}
+
+/** What the library scan found that isn't in this automation yet. Collections you already have come first. */
+function Suggestions({
+  found,
+  scannedAt,
+  room,
+  about,
+  counts,
+  minLabel,
+  onAdd,
+  footer,
+}: {
+  /** Undefined until a scan has looked for them */
+  found?: Suggested[];
+  scannedAt?: number;
+  /** How many more the automation can hold */
+  room: number;
+  about: string;
+  /** What `n` counts, e.g. "lead roles" */
+  counts: string;
+  minLabel: string;
+  onAdd: (ids: number[]) => void;
+  footer: string;
+}) {
+  const qc = useQueryClient();
+  const [jobId, setJobId] = React.useState<string | null>(null);
+  const [min, setMin] = React.useState(3);
+  const scan = useMutation({
+    mutationFn: () => api<{ jobId: string }>("/api/discover/collections", { method: "POST" }),
+    onSuccess: (r) => setJobId(r.jobId),
+  });
+  const job = useJob<LibraryScanResult>(jobId);
+  const scanning = scan.isPending || job?.status === "running";
+  const scanned = !!job && job.status !== "running";
+  React.useEffect(() => {
+    if (scanned) qc.invalidateQueries({ queryKey: ["collection-suggestions"] });
+  }, [scanned, qc]);
+
+  const have = found?.filter((s) => s.existingCollection) ?? [];
+  const list = [...have, ...(found?.filter((s) => !s.existingCollection && s.n >= min) ?? [])];
+  const all = list.slice(0, room);
+
+  return (
+    <div className="space-y-3 border-t border-border pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-60">
+          <p className="text-sm font-medium">Suggested from your library</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {scanning
+              ? (job?.current ?? "Starting the scan…")
+              : found && scannedAt
+                ? `${about}. Last scan: ${new Date(scannedAt).toLocaleDateString()}`
+                : `Scan your movies to find ${about[0].toLowerCase()}${about.slice(1)}`}
+          </p>
+        </div>
+        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+          {minLabel}
+          <NumberInput min={2} max={20} value={min} onChange={setMin} className="h-8 w-16" />
+        </label>
+        <Button size="sm" variant="outline" loading={scanning} onClick={() => scan.mutate()}>
+          <Search className="h-3.5 w-3.5" /> {found && scannedAt ? "Scan again" : "Scan library"}
+        </Button>
+      </div>
+      <ErrorNote error={scan.error ?? (job?.status === "error" ? job.error : undefined)} />
+
+      {found && scannedAt && !scanning && list.length === 0 && (
+        <p className="text-sm text-muted-foreground">
+          Nobody new with {min} or more {counts}.
+        </p>
+      )}
+      {list.length > 0 && (
+        <ul className="max-h-96 divide-y divide-border overflow-y-auto pr-1">
+          {list.map((s) => (
+            <li key={s.id} className="flex items-center gap-3 py-2 text-sm">
+              {s.picture}
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium">{s.name}</span>
+                <span
+                  className="block truncate text-xs text-muted-foreground"
+                  title={s.films.map((f) => f.title).join(", ")}
+                >
+                  {s.n} {counts} · {s.films.map((f) => f.title).join(", ")}
+                </span>
+                {s.existingCollection && <Have title={s.existingCollection} />}
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={room < 1}
+                title={s.existingCollection && "New arrivals join your collection by themselves"}
+                onClick={() => onAdd([s.id])}
+              >
+                {s.existingCollection ? <RotateCw className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+                {s.existingCollection ? "Keep up to date" : "Add"}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {all.length > 1 && (
+        <Button size="sm" variant="ghost" onClick={() => onAdd(all.map((s) => s.id))}>
+          <Plus className="h-3.5 w-3.5" /> Add {all.length < list.length ? "the first" : "all"} {all.length}
+        </Button>
+      )}
+      <p className="text-xs text-muted-foreground">{footer}</p>
+    </div>
+  );
+}
+
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/** What the tile says while nothing has been added: collections you have first, then the finds. */
+function pickOne(who: string, found: Suggested[] | undefined): string {
+  const have = found?.filter((s) => s.existingCollection).length ?? 0;
+  if (have) return `You have ${plural(have, `${who} collection`)}, open to keep ${have === 1 ? "it" : "them"} up to date`;
+  const pick = `Pick ${who === "actor" ? "an actor" : "a studio"} to start`;
+  const good = found?.filter((s) => s.n >= 3).length;
+  return good ? `${pick}, ${good} suggested` : pick;
+}
+
+const built = (enabled: boolean, who: string) =>
+  `${
+    enabled
+      ? `Added ${who}s are built at the next daily check, or when you run it now.`
+      : "Nothing is built until you turn this on or run it."
+  } Removing ${who === "actor" ? "an actor" : "a studio"} keeps the collection and stops changing it.`;
 
 /** One studio or actor that has been added. */
 function AddedRow({
@@ -387,12 +552,35 @@ function Portrait({ src }: { src?: string }) {
   );
 }
 
+function StudioLogo({ src }: { src?: string }) {
+  return (
+    <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded bg-white/90">
+      {src ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={src} alt="" loading="lazy" className="max-h-6 max-w-[1.9rem] object-contain" />
+      ) : (
+        <Building2 className="h-4 w-4 text-black/40" />
+      )}
+    </span>
+  );
+}
+
 /** Collections of everything you own from a studio (a TMDb company). */
 export function StudioCard({ value, lastRunAt }: PresetProps<StudioAutomation>) {
   const save = useSavePreset("studio");
   const [open, setOpen] = React.useState(false);
   const { studios } = value;
   const update = (next: StudioAutomation["studios"]) => save.mutate({ ...value, studios: next });
+  const has = (id: number) => studios.some((s) => s.companyId === id);
+  const { data: scan } = useSuggestions();
+  const found = scan?.studios
+    ?.filter((s) => !has(s.companyId))
+    .map((s): Suggested => ({
+      ...s,
+      id: s.companyId,
+      n: s.films.length,
+      picture: <StudioLogo src={s.logoUrl} />,
+    }));
 
   return (
     <PresetCard
@@ -400,7 +588,7 @@ export function StudioCard({ value, lastRunAt }: PresetProps<StudioAutomation>) 
       title="Studio collections"
       short="Everything you own from A24, Pixar and others"
       status={listed(studios.map((s) => s.name))}
-      todo={studios.length ? undefined : "Pick a studio to start"}
+      todo={studios.length ? undefined : pickOne("studio", found)}
       words={studios.map((s) => s.name)}
       about="Keeps a collection of everything you own from a studio, like DreamWorks, A24 or Pixar. New arrivals join by themselves."
       path="studio"
@@ -416,19 +604,13 @@ export function StudioCard({ value, lastRunAt }: PresetProps<StudioAutomation>) 
         what="a studio"
         example="DreamWorks"
         path="companies"
-        has={(id) => studios.some((s) => s.companyId === id)}
+        has={has}
+        full={studios.length >= MAX_STUDIOS}
         onAdd={(c) => update([...studios, { companyId: c.id, name: c.name, minMovies: 3 }])}
       >
         {(c) => (
           <>
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded bg-white/90">
-              {c.logoUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={c.logoUrl} alt="" className="max-h-6 max-w-[1.9rem] object-contain" />
-              ) : (
-                <Building2 className="h-4 w-4 text-black/40" />
-              )}
-            </span>
+            <StudioLogo src={c.logoUrl} />
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium">
                 {c.name}
@@ -460,6 +642,24 @@ export function StudioCard({ value, lastRunAt }: PresetProps<StudioAutomation>) 
           ))}
         </ul>
       )}
+      <Suggestions
+        found={found}
+        scannedAt={scan?.scannedAt}
+        room={MAX_STUDIOS - studios.length}
+        about="Studios you own several movies from"
+        counts="movies"
+        minLabel="Min movies"
+        onAdd={(ids) =>
+          update([
+            ...studios,
+            ...found!
+              .filter((s) => ids.includes(s.id))
+              // Never ask for more films than you own, or it would never be built.
+              .map((s) => ({ companyId: s.id, name: s.name, minMovies: Math.min(3, s.n) })),
+          ])
+        }
+        footer={built(value.enabled, "studio")}
+      />
     </PresetCard>
   );
 }
@@ -474,7 +674,6 @@ const BILLING_OPTIONS: { value: number; label: string }[] = [
 
 /** Collections of the movies an actor plays a main character in. */
 export function ActorCard({ value, lastRunAt }: PresetProps<ActorAutomation>) {
-  const qc = useQueryClient();
   const save = useSavePreset("actor");
   const [open, setOpen] = React.useState(false);
   const { actors } = value;
@@ -483,40 +682,16 @@ export function ActorCard({ value, lastRunAt }: PresetProps<ActorAutomation>) {
     update(actors.map((a) => (a.personId === personId ? { ...a, ...patch } : a)));
   const has = (personId: number) => actors.some((a) => a.personId === personId);
 
-  // Suggestions: actors who lead several movies in the library.
-  const [scanJobId, setScanJobId] = React.useState<string | null>(null);
-  const [minLeads, setMinLeads] = React.useState(3);
-  const { data: suggested } = useQuery({
-    queryKey: ["actor-suggestions"],
-    queryFn: () => api<ActorSuggestions>("/api/automations/actor/suggestions"),
-  });
-  const scan = useMutation({
-    mutationFn: () =>
-      api<{ jobId: string }>("/api/automations/actor/suggestions/scan", { method: "POST" }),
-    onSuccess: (r) => setScanJobId(r.jobId),
-  });
-  const scanJob = useJob<ActorSuggestion>(scanJobId);
-  const scanning = scan.isPending || scanJob?.status === "running";
-  const scanned = !!scanJob && scanJob.status !== "running";
-  React.useEffect(() => {
-    if (scanned) qc.invalidateQueries({ queryKey: ["actor-suggestions"] });
-  }, [scanned, qc]);
-
-  const suggestions = (suggested?.suggestions ?? []).filter(
-    (s) => !has(s.personId) && s.leadCount >= minLeads,
-  );
-  const addSuggestions = (list: ActorSuggestion[]) =>
-    update([
-      ...actors,
-      ...list.map((s) => ({
-        personId: s.personId,
-        name: s.name,
-        // Never ask for more films than they lead, or it would never be built.
-        minMovies: Math.min(3, s.leadCount),
-        maxBilling: 3,
-        profilePath: s.profilePath,
-      })),
-    ]);
+  const { data: scan } = useSuggestions();
+  const suggested = scan?.actors.filter((a) => !has(a.personId)) ?? [];
+  const found = scan?.scannedAt
+    ? suggested.map((a): Suggested => ({
+        ...a,
+        id: a.personId,
+        n: a.leadCount,
+        picture: <Portrait src={a.profileUrl} />,
+      }))
+    : undefined;
 
   return (
     <PresetCard
@@ -524,13 +699,7 @@ export function ActorCard({ value, lastRunAt }: PresetProps<ActorAutomation>) {
       title="Actor collections"
       short="The movies an actor plays a main character in"
       status={listed(actors.map((a) => a.name))}
-      todo={
-        actors.length
-          ? undefined
-          : suggestions.length
-            ? `Pick an actor to start, ${suggestions.length} suggested`
-            : "Pick an actor to start"
-      }
+      todo={actors.length ? undefined : pickOne("actor", found)}
       words={actors.map((a) => a.name)}
       about="Keeps a collection of the movies where an actor plays a main character. Cameos and small parts are left out, and new collections get the actor’s portrait as their poster."
       path="actor"
@@ -547,6 +716,7 @@ export function ActorCard({ value, lastRunAt }: PresetProps<ActorAutomation>) {
         example="Ryan Gosling"
         path="people"
         has={has}
+        full={actors.length >= MAX_ACTORS}
         onAdd={(p) =>
           update([
             ...actors,
@@ -609,81 +779,30 @@ export function ActorCard({ value, lastRunAt }: PresetProps<ActorAutomation>) {
         </ul>
       )}
 
-      <div className="space-y-3 border-t border-border pt-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0 flex-1 basis-60">
-            <p className="text-sm font-medium">Suggested from your library</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              {scanning
-                ? (scanJob?.current ?? "Starting the scan…")
-                : suggested?.scannedAt
-                  ? `Actors who lead several of your movies. Last scan: ${new Date(
-                      suggested.scannedAt,
-                    ).toLocaleDateString()}`
-                  : "Scan your movies to find actors who lead several of them"}
-            </p>
-          </div>
-          <label className="flex items-center gap-2 text-xs text-muted-foreground">
-            Min lead roles
-            <NumberInput
-              min={2}
-              max={20}
-              value={minLeads}
-              onChange={setMinLeads}
-              className="h-8 w-16"
-            />
-          </label>
-          <Button size="sm" variant="outline" loading={scanning} onClick={() => scan.mutate()}>
-            <Search className="h-3.5 w-3.5" /> {suggested?.scannedAt ? "Scan again" : "Scan library"}
-          </Button>
-        </div>
-        <ErrorNote
-          error={scan.error ?? (scanJob?.status === "error" ? scanJob.error : undefined)}
-        />
-
-        {suggested?.scannedAt && !scanning && suggestions.length === 0 && (
-          <p className="text-sm text-muted-foreground">
-            Nobody new leads {minLeads} or more of your movies.
-          </p>
-        )}
-        {suggestions.length > 0 && (
-          <ul className="max-h-96 divide-y divide-border overflow-y-auto pr-1">
-            {suggestions.map((s) => (
-              <li key={s.personId} className="flex items-center gap-3 py-2 text-sm">
-                <Portrait src={s.profileUrl} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium">{s.name}</span>
-                  <span
-                    className="block truncate text-xs text-muted-foreground"
-                    title={s.films.map((f) => f.title).join(", ")}
-                  >
-                    {s.leadCount} lead roles · {s.films.map((f) => f.title).join(", ")}
-                  </span>
-                  {s.existingCollection && (
-                    <span className="block text-xs text-muted-foreground">
-                      Your “{s.existingCollection}” collection will be kept up to date
-                    </span>
-                  )}
-                </span>
-                <Button size="sm" variant="outline" onClick={() => addSuggestions([s])}>
-                  <Plus className="h-3.5 w-3.5" /> Add
-                </Button>
-              </li>
-            ))}
-          </ul>
-        )}
-        {suggestions.length > 1 && (
-          <Button size="sm" variant="ghost" onClick={() => addSuggestions(suggestions)}>
-            <Plus className="h-3.5 w-3.5" /> Add all {suggestions.length}
-          </Button>
-        )}
-        <p className="text-xs text-muted-foreground">
-          {value.enabled
-            ? "Added actors are built at the next daily check, or when you run it now. "
-            : "Nothing is built until you turn this on or run it. "}
-          Removing an actor keeps the collection and stops changing it.
-        </p>
-      </div>
+      <Suggestions
+        found={found}
+        scannedAt={scan?.scannedAt}
+        room={MAX_ACTORS - actors.length}
+        about="Actors who lead several of your movies"
+        counts="lead roles"
+        minLabel="Min lead roles"
+        onAdd={(ids) =>
+          update([
+            ...actors,
+            ...suggested
+              .filter((a) => ids.includes(a.personId))
+              .map((a) => ({
+                personId: a.personId,
+                name: a.name,
+                // Never ask for more films than they lead, or it would never be built.
+                minMovies: Math.min(3, a.leadCount),
+                maxBilling: 3,
+                profilePath: a.profilePath,
+              })),
+          ])
+        }
+        footer={built(value.enabled, "actor")}
+      />
     </PresetCard>
   );
 }

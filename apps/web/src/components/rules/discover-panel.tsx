@@ -14,14 +14,17 @@ import {
   UserRound,
   Wand2,
 } from "lucide-react";
-import type {
-  ActorSuggestion,
-  AutomationPresets,
-  DiscoveredCollection,
-  LibraryScanResult,
-  RuleInput,
-  ScanFilm,
-  StudioSuggestion,
+import {
+  MAX_ACTORS,
+  MAX_STUDIOS,
+  type ActorSuggestion,
+  type AutomationPresets,
+  type DiscoveredCollection,
+  type LibraryScanResult,
+  type Rule,
+  type RuleInput,
+  type ScanFilm,
+  type StudioSuggestion,
 } from "@metamagic/shared";
 import { api } from "@/lib/api";
 import { useJob } from "@/lib/use-job";
@@ -33,6 +36,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { ErrorNote } from "@/components/ui/error-note";
 import { NumberInput } from "@/components/ui/input";
 import { Pill } from "@/components/ui/pill";
+import { usePresets, useSuggestions } from "./preset-automations-panel";
 import { RuleDialog } from "./rule-dialog";
 
 type Franchise = DiscoveredCollection & { kind: "franchise" };
@@ -55,10 +59,6 @@ function majoritySection(films: ScanFilm[], fallback?: string): string | undefin
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
-/** Server-side caps on each automation's list (see the shared schemas). */
-const MAX_ACTORS = 100;
-const MAX_STUDIOS = 50;
 
 /**
  * Append an actor or studio to its automation. Reads the latest config first so
@@ -135,22 +135,30 @@ export function DiscoverPanel() {
     setResults(job.results ?? []);
     // Fresh results already reflect what was created ("In …" / "exists").
     setCreated(new Set());
-    // The scan also refreshes the Automations card's actor suggestions.
-    qc.invalidateQueries({ queryKey: ["actor-suggestions"] });
+    // The Automations page suggests the actors and studios it found.
+    qc.invalidateQueries({ queryKey: ["collection-suggestions"] });
   }, [job, qc]);
 
-  const { data: presets } = useQuery({
-    queryKey: ["automation-presets"],
-    queryFn: () => api<AutomationPresets>("/api/automations/presets"),
-  });
+  const { data: presets } = usePresets();
   const automatedActors = new Set(presets?.actor.actors.map((a) => a.personId) ?? []);
   const automatedStudios = new Set(presets?.studio.studios.map((s) => s.companyId) ?? []);
+  const { data: rules } = useQuery({ queryKey: ["rules"], queryFn: () => api<Rule[]>("/api/rules") });
+  const automatedSeries = new Set(
+    rules?.map((r) => r.source.kind === "tmdb-collection" && r.source.tmdbCollectionId),
+  );
 
   const create = useMutation({
-    mutationFn: (v: { key: string; sectionId: string; title: string; ratingKeys: string[] }) =>
+    mutationFn: (v: {
+      key: string;
+      kind: LibraryScanResult["kind"];
+      sectionId: string;
+      title: string;
+      ratingKeys: string[];
+    }) =>
       api("/api/discover/create", {
         method: "POST",
         body: JSON.stringify({
+          kind: v.kind,
           sectionId: v.sectionId,
           title: v.title,
           itemRatingKeys: v.ratingKeys,
@@ -158,19 +166,20 @@ export function DiscoverPanel() {
       }),
     onSuccess: (_data, v) => {
       setCreated((s) => new Set(s).add(v.key));
+      qc.invalidateQueries({ queryKey: ["collection-suggestions"] });
       qc.invalidateQueries({ queryKey: ["collections"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
     },
   });
 
   /** Create a collection now: on Plex from the films in one library, on Jellyfin from all of them. */
-  const createFrom = (key: string, title: string, films: ScanFilm[], fallbackSection?: string) => {
+  const createFrom = (item: LibraryScanResult, key: string, films: ScanFilm[], fallbackSection?: string) => {
     const sectionId = majoritySection(films, fallbackSection);
     if (!sectionId) return;
     const ratingKeys = films
       .filter((f) => kind === "jellyfin" || !f.sectionId || f.sectionId === sectionId)
       .map((f) => f.ratingKey);
-    create.mutate({ key, sectionId, title, ratingKeys });
+    create.mutate({ key, kind: item.kind, sectionId, title: item.name, ratingKeys });
   };
 
   /**
@@ -188,15 +197,26 @@ export function DiscoverPanel() {
     onSuccess: (data) => {
       qc.setQueryData(["automation-presets"], data);
       qc.invalidateQueries({ queryKey: ["automation-presets"] });
-      qc.invalidateQueries({ queryKey: ["actor-suggestions"] });
     },
   });
 
   const running = job?.status === "running";
   const all = results ?? [];
   const franchises = all.filter((r): r is Franchise => r.kind === "franchise");
-  const actors = all.filter((r): r is Actor => r.kind === "actor");
-  const studios = all.filter((r): r is Studio => r.kind === "studio");
+  // The scan can be a while ago; which collections you have is up to date.
+  const { data: now } = useSuggestions();
+  const actors = all
+    .filter((r): r is Actor => r.kind === "actor")
+    .map((a) => ({
+      ...a,
+      existingCollection: (now?.actors.find((x) => x.personId === a.personId) ?? a).existingCollection,
+    }));
+  const studios = all
+    .filter((r): r is Studio => r.kind === "studio")
+    .map((s) => ({
+      ...s,
+      existingCollection: (now?.studios?.find((x) => x.companyId === s.companyId) ?? s).existingCollection,
+    }));
 
   const openRule = (name: string, title: string, d: Franchise) => {
     setRuleInitial({
@@ -258,7 +278,11 @@ export function DiscoverPanel() {
                 defaultOpen
                 defaultMin={2}
                 ownedCount={(d) => d.owned.length}
-                isExisting={(d) => !!d.existing}
+                isExisting={(d) =>
+                  !!d.existing ||
+                  created.has(`franchise:${d.tmdbCollectionId}`) ||
+                  automatedSeries.has(d.tmdbCollectionId)
+                }
                 emptyText="No franchises match these filters."
                 renderRow={(d) => {
                   const key = `franchise:${d.tmdbCollectionId}`;
@@ -270,45 +294,41 @@ export function DiscoverPanel() {
                       subtitle={`${d.owned.length} in your library`}
                       error={rowError(key)}
                       actions={
-                        created.has(key) ? (
-                          <Badge variant="success">created</Badge>
-                        ) : d.existing ? (
-                          <>
+                        <>
+                          {created.has(key) ? (
+                            <Badge variant="success">created</Badge>
+                          ) : d.existing ? (
                             <span
                               className="flex items-center gap-1.5 text-sm text-success"
                               title={`${d.existing.ownedCount} of ${d.owned.length} of these films are already in “${d.existing.title}”`}
                             >
                               <CheckCircle2 className="h-4 w-4" /> In “{d.existing.title}”
                             </span>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              title="Create a rule that keeps this collection in sync"
-                              onClick={() => openRule(d.existing!.title, d.existing!.title, d)}
-                            >
-                              <Wand2 className="h-3.5 w-3.5" /> Automate
-                            </Button>
-                          </>
-                        ) : (
-                          <>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              loading={create.isPending && create.variables?.key === key}
-                              onClick={() => createFrom(key, d.name, d.owned, d.sectionId)}
-                            >
-                              <Plus className="h-3.5 w-3.5" /> Create
-                            </Button>
+                          ) : (
+                            !automatedSeries.has(d.tmdbCollectionId) && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                loading={create.isPending && create.variables?.key === key}
+                                onClick={() => createFrom(d, key, d.owned, d.sectionId)}
+                              >
+                                <Plus className="h-3.5 w-3.5" /> Create
+                              </Button>
+                            )
+                          )}
+                          {automatedSeries.has(d.tmdbCollectionId) ? (
+                            <Automated />
+                          ) : (
                             <Button
                               size="sm"
                               variant="ghost"
                               title="Create a rule that keeps it in sync"
-                              onClick={() => openRule(d.name, d.name, d)}
+                              onClick={() => openRule(d.existing?.title ?? d.name, d.existing?.title ?? d.name, d)}
                             >
                               <Wand2 className="h-3.5 w-3.5" /> Automate
                             </Button>
-                          </>
-                        )
+                          )}
+                        </>
                       }
                     />
                   );
@@ -355,7 +375,7 @@ export function DiscoverPanel() {
                           creating={create.isPending && create.variables?.key === key}
                           automating={automate.isPending && automate.variables?.key === key}
                           automateTitle="Add to the Actor collections automation so this collection stays up to date"
-                          onCreate={() => createFrom(key, a.name, a.films)}
+                          onCreate={() => createFrom(a, key, a.films)}
                           onAutomate={() => automate.mutate({ key, item: a })}
                         />
                       }
@@ -406,7 +426,7 @@ export function DiscoverPanel() {
                           creating={create.isPending && create.variables?.key === key}
                           automating={automate.isPending && automate.variables?.key === key}
                           automateTitle="Add to the Studio collections automation so this collection stays up to date"
-                          onCreate={() => createFrom(key, s.name, s.films)}
+                          onCreate={() => createFrom(s, key, s.films)}
                           onAutomate={() => automate.mutate({ key, item: s })}
                         />
                       }
@@ -550,6 +570,16 @@ function ScanRow({
   );
 }
 
+function Automated() {
+  return (
+    <Link href="/rules" title="Managed on the Automations page">
+      <Badge variant="success">
+        <Wand2 className="mr-1 h-3 w-3" /> Automated
+      </Badge>
+    </Link>
+  );
+}
+
 /** Create / Automate controls for an actor or studio suggestion. */
 function PersonStudioActions({
   automated,
@@ -586,11 +616,7 @@ function PersonStudioActions({
         )
       )}
       {automated ? (
-        <Link href="/rules" title="Managed on the Automations page">
-          <Badge variant="success">
-            <Wand2 className="mr-1 h-3 w-3" /> Automated
-          </Badge>
-        </Link>
+        <Automated />
       ) : (
         <Button size="sm" variant="ghost" loading={automating} title={automateTitle} onClick={onAutomate}>
           <Wand2 className="h-3.5 w-3.5" /> Automate

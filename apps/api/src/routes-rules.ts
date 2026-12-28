@@ -5,7 +5,7 @@ import {
   seasonalAutomationSchema,
   automationSettingsSchema,
   autoAddExistingSchema,
-  createCollectionSchema,
+  createScannedSchema,
   discordSettingsInputSchema,
   franchiseAutoCreateSchema,
   studioAutomationSchema,
@@ -13,9 +13,8 @@ import {
   mediuxWatchUpdateSchema,
   ruleInputSchema,
   type ActivityEvent,
-  type ActorSuggestion,
-  type ActorSuggestions,
   type AutomationPresets,
+  type CollectionSuggestions,
   type AutomationSettings,
   type CompanyOption,
   type PersonOption,
@@ -71,6 +70,8 @@ import {
   getAutoAddExisting,
   getFranchiseAutoCreate,
   getActorAutomation,
+  inTurn,
+  managedCollectionTitles,
   getChartAutomation,
   getSeasonalAutomation,
   getStudioAutomation,
@@ -89,7 +90,7 @@ import {
   setStudioAutomation,
 } from "./automations.js";
 import { scanLibrary } from "./discover.js";
-import { getActorSuggestions, scanActorSuggestions } from "./actor-suggest.js";
+import { getSuggestions, normTitle, titlesByName } from "./actor-suggest.js";
 import {
   companyMovieStats,
   personMovieCredits,
@@ -233,24 +234,29 @@ export function registerRuleRoutes(app: FastifyInstance): void {
 
   /** Create a collection straight from a discovery suggestion. */
   app.post("/api/discover/create", async (req, reply) => {
-    const { sectionId, title, itemRatingKeys: ratingKeys } = createCollectionSchema.parse(req.body);
+    const { kind, sectionId, title, itemRatingKeys: ratingKeys } = createScannedSchema.parse(req.body);
     const client = requirePlex();
     const sections = await client.sections();
     const section = sections.find((s) => s.id === sectionId);
     if (!section) throw new PlexError(`Library section ${sectionId} not found`, 404);
 
-    // Don't create a duplicate: if every chosen film already shares one existing
-    // collection, say so rather than making a second one with the same members.
-    const norm = (s: string) =>
-      s.toLowerCase().replace(/\s+collection\s*$/, "").replace(/[^a-z0-9]+/g, " ").trim();
-    let shared: Set<string> | undefined;
-    for (const it of await client.items(ratingKeys).then((i) => client.withCollections(i)).catch(() => [])) {
-      const tags = new Set((it.collections ?? []).map((c) => norm(c.tag)));
-      shared = shared ? new Set([...shared].filter((t) => tags.has(t))) : tags;
-      if (shared.size === 0) break;
+    // The scan can be a while ago. Plex would make a second one with the same name.
+    const existing = await client.collections(sectionId);
+    const same = existing.find((c) => normTitle(c.title) === normTitle(title));
+    if (same) {
+      return reply.status(409).send({ error: `You already have a “${same.title}” collection.` });
     }
-    if (shared && shared.size > 0) {
-      const match = (await client.collections(sectionId)).find((c) => shared!.has(norm(c.title)));
+    // A film series can have a collection by another name. An actor's or a studio's
+    // films may well sit in one too, but that isn't theirs.
+    if (kind === "franchise") {
+      let shared: Set<string> | undefined;
+      for (const it of await client.items(ratingKeys).then((i) => client.withCollections(i)).catch(() => [])) {
+        const tags = new Set((it.collections ?? []).map((c) => normTitle(c.tag)));
+        shared = shared ? new Set([...shared].filter((t) => tags.has(t))) : tags;
+        if (shared.size === 0) break;
+      }
+      const others = managedCollectionTitles();
+      const match = existing.find((c) => shared?.has(normTitle(c.title)) && !others.has(normTitle(c.title)));
       if (match) {
         return reply.status(409).send({
           error: `Those films are already in the “${match.title}” collection.`,
@@ -568,8 +574,10 @@ export function registerRuleRoutes(app: FastifyInstance): void {
       if (!client) return people;
 
       let index: LibraryIndex;
+      let titles: Map<string, string>;
       try {
         index = await getLibraryIndexCached(client);
+        titles = titlesByName(await client.collections());
       } catch {
         return people;
       }
@@ -581,6 +589,7 @@ export function registerRuleRoutes(app: FastifyInstance): void {
             const credits = await personMovieCredits(p.id);
             return {
               ...p,
+              existingCollection: titles.get(normTitle(p.name)),
               ownedCount: credits.filter((c) => owns(c.tmdbId)).length,
               ownedLeadCount: qualifyingCredits(credits, 3).filter((c) => owns(c.tmdbId)).length,
             };
@@ -607,8 +616,10 @@ export function registerRuleRoutes(app: FastifyInstance): void {
       if (!client) return companies;
 
       let index: LibraryIndex;
+      let titles: Map<string, string>;
       try {
         index = await getLibraryIndexCached(client);
+        titles = titlesByName(await client.collections());
       } catch {
         return companies; // Plex hiccup — still return the basics.
       }
@@ -619,7 +630,7 @@ export function registerRuleRoutes(app: FastifyInstance): void {
           try {
             const { ids, total } = await companyMovieStats(c.id);
             const ownedCount = ids.filter((id) => index.has(`tmdb:movie-${id}`)).length;
-            return { ...c, ownedCount, movieCount: total };
+            return { ...c, ownedCount, movieCount: total, existingCollection: titles.get(normTitle(c.name)) };
           } catch {
             return c;
           }
@@ -639,7 +650,7 @@ export function registerRuleRoutes(app: FastifyInstance): void {
   app.post("/api/automations/franchise/run", async () => {
     const client = requirePlex();
     const job = startJob("franchise-run", (report) =>
-      runFranchiseAutoCreate(client, app.log, { report, manual: true }),
+      inTurn(() => runFranchiseAutoCreate(client, app.log, { report, manual: true })),
     );
     return { jobId: job.id };
   });
@@ -647,7 +658,7 @@ export function registerRuleRoutes(app: FastifyInstance): void {
   app.post("/api/automations/auto-add/run", async () => {
     const client = requirePlex();
     const job = startJob("auto-add-run", (report) =>
-      runAutoAddExisting(client, app.log, { report, manual: true }),
+      inTurn(() => runAutoAddExisting(client, app.log, { report, manual: true })),
     );
     return { jobId: job.id };
   });
@@ -655,30 +666,21 @@ export function registerRuleRoutes(app: FastifyInstance): void {
   app.post("/api/automations/studio/run", async () => {
     const client = requirePlex();
     const job = startJob("studio-run", (report) =>
-      runStudioAutomation(client, app.log, { report, manual: true }),
+      inTurn(() => runStudioAutomation(client, app.log, { report, manual: true })),
     );
     return { jobId: job.id };
   });
 
-  // Actors with several lead roles in your library (from the last scan).
+  // Actors and studios with several films in your library (from the last scan).
   app.get(
-    "/api/automations/actor/suggestions",
-    async (): Promise<ActorSuggestions> => getActorSuggestions(),
+    "/api/automations/suggestions",
+    async (): Promise<CollectionSuggestions> => getSuggestions(requirePlex()),
   );
-
-  // Rescan the library for actor suggestions (background job with progress).
-  app.post("/api/automations/actor/suggestions/scan", async () => {
-    const client = requirePlex();
-    const job = startJob<ActorSuggestion>("actor-suggest", async (report) => {
-      await scanActorSuggestions(client, report);
-    });
-    return { jobId: job.id };
-  });
 
   app.post("/api/automations/actor/run", async () => {
     const client = requirePlex();
     const job = startJob("actor-run", (report) =>
-      runActorAutomation(client, app.log, { report, manual: true }),
+      inTurn(() => runActorAutomation(client, app.log, { report, manual: true })),
     );
     return { jobId: job.id };
   });
@@ -686,7 +688,7 @@ export function registerRuleRoutes(app: FastifyInstance): void {
   app.post("/api/automations/charts/run", async () => {
     const client = requirePlex();
     const job = startJob("charts-run", (report) =>
-      runChartAutomation(client, app.log, { report, manual: true }),
+      inTurn(() => runChartAutomation(client, app.log, { report, manual: true })),
     );
     return { jobId: job.id };
   });
@@ -694,7 +696,7 @@ export function registerRuleRoutes(app: FastifyInstance): void {
   app.post("/api/automations/seasonal/run", async () => {
     const client = requirePlex();
     const job = startJob("seasonal-run", (report) =>
-      runSeasonalAutomation(client, app.log, { report, manual: true }),
+      inTurn(() => runSeasonalAutomation(client, app.log, { report, manual: true })),
     );
     return { jobId: job.id };
   });

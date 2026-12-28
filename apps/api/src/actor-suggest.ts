@@ -1,20 +1,18 @@
-import type { ActorSuggestion, ActorSuggestions, ScanFilm } from "@metamagic/shared";
+import type {
+  ActorSuggestion,
+  CollectionSuggestions,
+  PlexCollection,
+  ScanFilm,
+  StudioSuggestion,
+} from "@metamagic/shared";
 import type { MediaServer } from "./media-server.js";
-import { mapLimit } from "./map-limit.js";
 import { getAppSetting, serverKey, setAppSetting } from "./db.js";
-import { getActorAutomation } from "./automations.js";
-import { movieTopCast, tmdbConfigured, tmdbThumbUrl, TmdbError, type CastMember } from "./tmdb.js";
-import { count } from "./count.js";
-import type { ProgressReporter } from "./mediux.js";
+import { tmdbThumbUrl, type CastMember } from "./tmdb.js";
 
 /**
- * Actor-collection suggestions: walk the movie libraries, look up each film's
- * top-billed cast on TMDb (cached 30 days), and rank the actors who lead the
- * most films you own. The last scan is stored so the suggestions survive a page
- * reload; whether each actor is already in the automation is filled in live.
- *
- * Both the Automations card's scan and the Collections page's library scan
- * rank and store through here, so they always show the same list.
+ * The actors and studios the last library scan found, for the Automations page.
+ * They're stored so they survive a page reload. Whether you already have a
+ * collection of one is looked up each time: that changes without a scan.
  */
 
 const SETTING_KEY = "actor_suggestions";
@@ -23,28 +21,41 @@ export const LEAD_BILLING = 3;
 /** Fewer than this many lead roles isn't worth suggesting. */
 const MIN_SUGGEST = 2;
 const MAX_SUGGESTIONS = 150;
-const CONCURRENCY = 6;
 
+/** A name to compare by: its letters and digits, in any alphabet. */
 export function normTitle(s: string): string {
-  return s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  return s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
 }
 
-/** The stored suggestions, with `configured` reflecting the current automation. */
-export function getActorSuggestions(): ActorSuggestions {
-  let stored: ActorSuggestions = { suggestions: [] };
-  const raw = getAppSetting(serverKey(SETTING_KEY));
-  if (raw) {
-    try {
-      stored = JSON.parse(raw) as ActorSuggestions;
-    } catch {
-      // corrupt — treat as never scanned
-    }
+/** Comparable name → title, of the collections you have. */
+export const titlesByName = (collections: PlexCollection[]): Map<string, string> =>
+  new Map(collections.map((c) => [normTitle(c.title), c.title]));
+
+/** What the last scan found, as it was then. */
+export function storedSuggestions(): CollectionSuggestions {
+  try {
+    // "suggestions" is what the actors were called before the studios joined them.
+    const { suggestions, ...stored } = JSON.parse(getAppSetting(serverKey(SETTING_KEY)) ?? "{}");
+    return { ...stored, actors: stored.actors ?? suggestions ?? [] };
+  } catch {
+    return { actors: [] }; // corrupt: as good as never scanned
   }
-  const configured = new Set(getActorAutomation().actors.map((a) => a.personId));
-  return {
-    scannedAt: stored.scannedAt,
-    suggestions: stored.suggestions.map((s) => ({ ...s, configured: configured.has(s.personId) })),
-  };
+}
+
+/** The last scan's finds, with the collections you have by now. */
+export async function getSuggestions(client: MediaServer): Promise<CollectionSuggestions> {
+  const { scannedAt, actors, studios } = storedSuggestions();
+  const titles = titlesByName(await client.collections());
+  const current = <T extends { name: string }>(s: T) => ({
+    ...s,
+    existingCollection: titles.get(normTitle(s.name)),
+  });
+  return { scannedAt, actors: actors.map(current), studios: studios?.map(current) };
+}
+
+export function saveSuggestions(actors: ActorSuggestion[], studios: StudioSuggestion[]): void {
+  const found: CollectionSuggestions = { scannedAt: Date.now(), actors, studios };
+  setAppSetting(serverKey(SETTING_KEY), JSON.stringify(found));
 }
 
 /**
@@ -82,13 +93,6 @@ export function rankActors(
     .slice(0, MAX_SUGGESTIONS);
 }
 
-/** Store a scan's actor suggestions and return them with `configured` filled in. */
-export function saveActorSuggestions(suggestions: ActorSuggestion[]): ActorSuggestions {
-  const result: ActorSuggestions = { scannedAt: Date.now(), suggestions };
-  setAppSetting(serverKey(SETTING_KEY), JSON.stringify(result));
-  return getActorSuggestions();
-}
-
 /** Every owned movie once (first copy wins), even if it's in more than one library. */
 export async function ownedMovies(
   client: MediaServer,
@@ -123,45 +127,4 @@ export async function ownedMovies(
 /** Strip scan-internal fields before a film goes into a suggestion. */
 export function toScanFilm(f: ScanFilm): ScanFilm {
   return { ratingKey: f.ratingKey, title: f.title, year: f.year, thumb: f.thumb, sectionId: f.sectionId };
-}
-
-export async function scanActorSuggestions(
-  client: MediaServer,
-  report?: ProgressReporter<ActorSuggestion>,
-): Promise<ActorSuggestions> {
-  if (!tmdbConfigured()) {
-    throw new TmdbError("Add a TMDb API key in Settings to scan for actors.", 428);
-  }
-
-  const owned = await ownedMovies(client, report);
-  const movies = new Map([...owned].map(([id, f]) => [id, toScanFilm(f)]));
-  report?.log(`• checking the cast of ${movies.size} movies`);
-
-  const casts = new Map<string, CastMember[]>();
-  const entries = [...movies.keys()];
-  let failures = 0;
-  let lastError: unknown;
-  let checked = 0;
-  await mapLimit(entries, CONCURRENCY, async (tmdbId) => {
-    try {
-      casts.set(tmdbId, await movieTopCast(tmdbId));
-    } catch (err) {
-      failures++;
-      lastError = err;
-    }
-    report?.setCurrent(`Checked ${++checked} of ${entries.length} movies…`);
-  });
-  // Every lookup failed (bad key, TMDb down) — say so instead of "no suggestions".
-  if (entries.length > 0 && failures === entries.length) {
-    throw lastError instanceof Error ? lastError : new TmdbError("TMDb lookups failed.", 502);
-  }
-
-  // A same-named collection exists but isn't auto-synced — still worth suggesting.
-  const existingTitles = new Map((await client.collections()).map((c) => [normTitle(c.title), c.title]));
-  const suggestions = rankActors(movies, casts, existingTitles);
-  report?.log(
-    `• found ${count(suggestions.length, "actor")} with ${MIN_SUGGEST}+ lead roles` +
-      (failures ? ` (${count(failures, "movie")} couldn't be checked)` : ""),
-  );
-  return saveActorSuggestions(suggestions);
 }

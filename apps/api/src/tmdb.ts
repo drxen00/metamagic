@@ -308,7 +308,7 @@ export interface CastMember {
  * A movie's top-billed cast (first 5, uncredited dropped), cached for 30 days —
  * credits rarely change, so a library rescan is nearly free after the first.
  */
-export async function movieTopCast(tmdbMovieId: string): Promise<CastMember[]> {
+async function movieTopCast(tmdbMovieId: string): Promise<CastMember[]> {
   const cached = getCachedCast<CastMember>(tmdbMovieId);
   if (cached) return cached;
   return keepCast(tmdbMovieId, await tmdbFetch<TmdbCredits>(`/movie/${tmdbMovieId}/credits`));

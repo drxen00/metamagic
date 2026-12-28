@@ -17,13 +17,14 @@ import {
 } from "./tmdb.js";
 import type { ProgressReporter } from "./mediux.js";
 import { mapLimit } from "./map-limit.js";
-import { getStudioAutomation } from "./automations.js";
+import { managedCollectionTitles } from "./automations.js";
 import { count } from "./count.js";
 import {
   normTitle,
   ownedMovies,
   rankActors,
-  saveActorSuggestions,
+  saveSuggestions,
+  titlesByName,
   toScanFilm,
 } from "./actor-suggest.js";
 
@@ -43,12 +44,8 @@ interface Bucket {
 }
 
 /** Franchise names drop a trailing "Collection" so "Alien" matches "Alien Collection". */
-function normalize(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/\s+collection\s*$/, "")
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
+function franchiseName(name: string): string {
+  return normTitle(name.replace(/\s+collection\s*$/i, ""));
 }
 
 /** The library the most films are in — a collection can only hold one library's items. */
@@ -78,8 +75,8 @@ function majoritySection(films: ScanFilm[], fallback: string): string {
  * collection should stop us re-suggesting "The Dark Knight Collection". Ones
  * that already exist are still returned, flagged with `existing`.
  *
- * Actor results are also stored as the Automations card's suggestions, so
- * both places always agree.
+ * The actors and studios are also stored as the Automations page's suggestions,
+ * so both places always agree.
  */
 export async function scanLibrary(
   client: MediaServer,
@@ -95,8 +92,8 @@ export async function scanLibrary(
   // Normalised title → the Plex collection, for resolving membership back to a
   // real collection (item memberships only carry the collection's title).
   const existingByNorm = new Map<string, (typeof existing)[number]>();
-  for (const c of existing) existingByNorm.set(normalize(c.title), c);
-  const existingTitles = new Map(existing.map((c) => [normTitle(c.title), c.title]));
+  for (const c of existing) existingByNorm.set(franchiseName(c.title), c);
+  const existingTitles = titlesByName(existing);
 
   const owned = await ownedMovies(client, report);
   const fallbackSection = [...owned.values()][0]?.sectionId ?? "";
@@ -144,7 +141,7 @@ export async function scanLibrary(
     bucket.owned.push(toScanFilm(film));
     // Tally which existing collections this film already belongs to.
     for (const tag of new Set(film.collections)) {
-      const key = normalize(tag);
+      const key = franchiseName(tag);
       bucket.collectionVotes.set(key, (bucket.collectionVotes.get(key) ?? 0) + 1);
     }
     buckets.set(belongs.id, bucket);
@@ -153,9 +150,9 @@ export async function scanLibrary(
   /** The existing collection these films already live in, if any. */
   function resolveExisting(b: Bucket): DiscoveredCollection["existing"] {
     // A collection named after the franchise is the clearest signal.
-    const byName = existingByNorm.get(normalize(b.name));
+    const byName = existingByNorm.get(franchiseName(b.name));
     if (byName) {
-      const ownedCount = b.collectionVotes.get(normalize(byName.title)) ?? 0;
+      const ownedCount = b.collectionVotes.get(franchiseName(byName.title)) ?? 0;
       return { ratingKey: byName.ratingKey, title: byName.title, ownedCount };
     }
     // Otherwise, an existing collection that holds a strong majority of the
@@ -163,6 +160,7 @@ export async function scanLibrary(
     const need = Math.max(2, Math.ceil(b.owned.length * 0.6));
     let best: { norm: string; count: number } | undefined;
     for (const [norm, count] of b.collectionVotes) {
+      if (managed.has(norm)) continue; // an actor's collection can hold the whole franchise
       if (count >= need && (!best || count > best.count)) best = { norm, count };
     }
     if (best) {
@@ -172,6 +170,38 @@ export async function scanLibrary(
     return undefined;
   }
 
+  // ---- Actors ----
+  const films = new Map([...owned].map(([id, f]) => [id, toScanFilm(f)]));
+  const actors = kinds.has("actor") ? rankActors(films, casts, existingTitles) : [];
+
+  // ---- Studios ----
+  const studioTally = new Map<number, { company: MovieCompany; films: ScanFilm[] }>();
+  for (const [tmdbId, film] of kinds.has("studio") ? films : new Map<string, ScanFilm>()) {
+    // A company credited twice on one film still counts that film once.
+    const seen = new Set<number>();
+    for (const company of details.get(tmdbId)?.companies ?? []) {
+      if (seen.has(company.id)) continue;
+      seen.add(company.id);
+      const entry = studioTally.get(company.id) ?? { company, films: [] };
+      entry.films.push(film);
+      studioTally.set(company.id, entry);
+    }
+  }
+  const studios = [...studioTally.values()]
+    .filter((s) => s.films.length >= MIN_STUDIO_FILMS)
+    .map<StudioSuggestion>((s) => ({
+      companyId: s.company.id,
+      name: s.company.name,
+      logoUrl: s.company.logoPath ? tmdbThumbUrl(s.company.logoPath) : undefined,
+      films: [...s.films].sort((a, b) => (b.year ?? 0) - (a.year ?? 0)),
+      existingCollection: existingTitles.get(normTitle(s.company.name)),
+    }))
+    .sort((a, b) => b.films.length - a.films.length || a.name.localeCompare(b.name))
+    .slice(0, MAX_STUDIOS);
+  if (kinds.has("actor") && kinds.has("studio")) saveSuggestions(actors, studios);
+
+  // Read once the actors and studios are stored, which it includes.
+  const managed = managedCollectionTitles();
   const franchises: LibraryScanResult[] = [...buckets.values()]
     .map<LibraryScanResult>((b) => ({
       kind: "franchise",
@@ -191,43 +221,6 @@ export async function scanLibrary(
       return (b as DiscoveredCollection).owned.length - (a as DiscoveredCollection).owned.length;
     });
 
-  // ---- Actors (shared with the Automations card) ----
-  const films = new Map([...owned].map(([id, f]) => [id, toScanFilm(f)]));
-  const actors: LibraryScanResult[] = kinds.has("actor")
-    ? saveActorSuggestions(rankActors(films, casts, existingTitles)).suggestions.map((a) => ({
-        kind: "actor" as const,
-        ...a,
-      }))
-    : [];
-
-  // ---- Studios ----
-  const studioTally = new Map<number, { company: MovieCompany; films: ScanFilm[] }>();
-  for (const [tmdbId, film] of kinds.has("studio") ? films : new Map<string, ScanFilm>()) {
-    // A company credited twice on one film still counts that film once.
-    const seen = new Set<number>();
-    for (const company of details.get(tmdbId)?.companies ?? []) {
-      if (seen.has(company.id)) continue;
-      seen.add(company.id);
-      const entry = studioTally.get(company.id) ?? { company, films: [] };
-      entry.films.push(film);
-      studioTally.set(company.id, entry);
-    }
-  }
-  const automatedStudios = new Set(getStudioAutomation().studios.map((s) => s.companyId));
-  const studios: LibraryScanResult[] = [...studioTally.values()]
-    .filter((s) => s.films.length >= MIN_STUDIO_FILMS)
-    .map<StudioSuggestion>((s) => ({
-      companyId: s.company.id,
-      name: s.company.name,
-      logoUrl: s.company.logoPath ? tmdbThumbUrl(s.company.logoPath) : undefined,
-      films: [...s.films].sort((a, b) => (b.year ?? 0) - (a.year ?? 0)),
-      configured: automatedStudios.has(s.company.id),
-      existingCollection: existingTitles.get(normTitle(s.company.name)),
-    }))
-    .sort((a, b) => b.films.length - a.films.length || a.name.localeCompare(b.name))
-    .slice(0, MAX_STUDIOS)
-    .map((s) => ({ kind: "studio", ...s }));
-
   const creatable = franchises.filter((f) => f.kind === "franchise" && !f.existing).length;
   report?.log(
     `• franchises: ${creatable} you could create, ${franchises.length - creatable} already in a collection`,
@@ -236,7 +229,11 @@ export async function scanLibrary(
   if (kinds.has("studio")) report?.log(`• studios: ${studios.length} with ${MIN_STUDIO_FILMS}+ of your films`);
   if (failures) report?.log(`· ${count(failures, "movie")} couldn't be checked on TMDb`);
 
-  const all = [...(kinds.has("franchise") ? franchises : []), ...actors, ...studios];
+  const all: LibraryScanResult[] = [
+    ...(kinds.has("franchise") ? franchises : []),
+    ...actors.map((a) => ({ kind: "actor" as const, ...a })),
+    ...studios.map((s) => ({ kind: "studio" as const, ...s })),
+  ];
   for (const r of all) report?.push(r);
   return all;
 }

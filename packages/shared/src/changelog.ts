@@ -13,6 +13,25 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.3.1",
+    title: "Scan and automations agree",
+    date: "2026-12-27",
+    added: [
+      "The studio automation suggests studios from your library, like the actor one already did.",
+      "Suggestions you already have a collection for say so, and offer to keep it up to date.",
+    ],
+    fixed: [
+      "An actor or studio collection you create from the library scan now shows up in Automations as one you have.",
+      "The scan can create an actor's collection when all their films belong to one series.",
+      "Creating a collection from the scan with a name you already use no longer makes a second one in Plex.",
+      "Names in other alphabets, like Cyrillic or Japanese, are no longer mistaken for each other. Films could end up in the wrong collection.",
+      "New movies in existing collections no longer mistakes an actor's or studio's collection for a film series.",
+      "Two automations running at the same moment wait for each other, so nothing is created twice.",
+      "Adding all suggested actors stops at the 100 the automation can hold, instead of failing.",
+      "When part of an automation fails, its run window says so.",
+    ],
+  },
+  {
     version: "1.3.0",
     title: "Collections on Jellyfin",
     date: "2026-12-27",

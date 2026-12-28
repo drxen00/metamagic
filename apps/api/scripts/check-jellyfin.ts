@@ -383,7 +383,7 @@ const tmdb: Record<string, () => unknown> = {
   "/trending/movie/week": () => trending,
   "/search/keyword": () => ({ results: [{ id: 5, name: "christmas" }] }),
   "/discover/movie": () => page1(1001, 1010),
-  "/collection/77": () => ({ id: 77, name: "Saga Collection", parts: page1(1001, 1002, 1011).results }),
+  "/collection/77": () => ({ id: 77, name: "Saga Collection", parts: page1(1001, 1002, 1011, 1700).results }),
   "/person/8/movie_credits": () => ({ cast: [1020, 1021].map((i) => ({ id: i, title: "x", order: 0 })) }),
 };
 globalThis.fetch = async (input, init) => {
@@ -391,7 +391,15 @@ globalThis.fetch = async (input, init) => {
   if (url.host !== "api.themoviedb.org") return realFetch(input, init);
   const at = url.pathname.slice(2);
   const film = Number(at.match(/^\/movie\/(\d+)$/)?.[1]);
-  if (film) return Response.json({ id: film, belongs_to_collection: [1001, 1002, 1011].includes(film) ? { id: 77, name: "Saga Collection" } : null });
+  if (film) {
+    return Response.json({
+      id: film,
+      belongs_to_collection: [1001, 1002, 1011].includes(film) ? { id: 77, name: "Saga Collection" } : null,
+      production_companies: [1020, 1021].includes(film) ? [{ id: 41, name: "Studio X" }] : [],
+    });
+  }
+  const cast = Number(at.match(/^\/movie\/(\d+)\/credits$/)?.[1]);
+  if (cast) return Response.json({ cast: [1001, 1002].includes(cast) ? [{ id: 9, name: "Анна", order: 0 }] : [] });
   return tmdb[at] ? Response.json(tmdb[at]()) : new Response("{}", { status: 404 });
 };
 db.setAppSetting("tmdb_api_key", "made up");
@@ -423,6 +431,41 @@ await db.onServer("jellyfin", async () => {
   automations.setAutoAddExisting({ enabled: true, excludeRatingKeys: [] });
   await automations.runAutoAddExisting(client, quiet);
   assert.ok((await inside(saga)).includes(id("movie-11")), "the film that arrived later joins");
+
+  // The scan finds an actor and a studio, and what you create shows up without another scan
+  const { scanLibrary } = await import("../src/discover.js");
+  const { getSuggestions } = await import("../src/actor-suggest.js");
+  const have = async () => {
+    const { actors, studios } = await getSuggestions(client);
+    return [...actors, ...studios!].map((s) => [s.name, s.existingCollection]);
+  };
+  await client.createCollection(MOVIES, "movie", "Комедии", movieIds(40));
+  await scanLibrary(client);
+  assert.deepEqual(await have(), [["Анна", undefined], ["Studio X", undefined]], "another Cyrillic name isn't hers");
+  const anna = await client.createCollection(MOVIES, "movie", "Анна", movieIds(1, 2));
+  await client.createCollection(MOVIES, "movie", "Studio X", movieIds(20, 21));
+  assert.deepEqual(await have(), [["Анна", "Анна"], ["Studio X", "Studio X"]]);
+  // Her films are all one series, but her collection isn't that series
+  await automations.runAutoAddExisting(client, quiet);
+  assert.deepEqual(await inside(anna.ratingKey), movieIds(1, 2));
+  // Radarr is asked once for the film of the series that's missing
+  const arr = await import("../src/arr.js");
+  arr.setArrConfig("radarr", { url: "http://radarr.test", apiKey: "made up", rootFolder: "/films", qualityProfileId: 1 });
+  arr.setArrAutoRequest({ acknowledged: true, enabled: true });
+  const asked: string[] = [];
+  const answers = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (!url.startsWith("http://radarr.test")) return answers(input, init);
+    asked.push(`${init?.method ?? "GET"} ${url.replace(/.*v3/, "")}`);
+    return Response.json(init?.method ? {} : [{ title: "T1700" }]);
+  };
+  for (let runs = 0; runs < 2; runs++) {
+    db.setAppSetting(db.serverKey("arr_auto_request_last"), "0");
+    await automations.runAutoRequest(client, quiet);
+  }
+  globalThis.fetch = answers;
+  assert.deepEqual(asked, ["GET /movie/lookup?term=tmdb:1700", "POST /movie"]);
 
   // A rule only takes out titles from its own library
   const { runRule } = await import("../src/rules.js");
