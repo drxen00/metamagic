@@ -58,7 +58,7 @@
 
 
 @layer base {
-  /* Default "Gotham": gunmetal night, bat-signal yellow, ember and steel. */
+  /* Default "Gotham": gunmetal night, bat-signal yellow, deep gold and steel. */
   :root,
   [data-theme="amber"] {
     color-scheme: dark;
@@ -85,10 +85,10 @@
     --warning-foreground: 18 80% 8%;
     --info: 212 22% 66%;
     --info-foreground: 212 40% 8%;
-    --ember: 18 82% 56%;
+    --ember: 41 89% 47%;
     --steel: 212 22% 66%;
     /* Where the signal gradient ends. */
-    --signal-end: 18 82% 56%;
+    --signal-end: 40 90% 46%;
     --border: 220 6% 14%;
     --input: 220 6% 16%;
     --ring: 45 95% 56%;
@@ -161,7 +161,7 @@
     --card-foreground: 33 17% 10%;
     --popover: 40 50% 99%;
     --popover-foreground: 33 17% 10%;
-    --primary: 32 85% 34%;
+    --primary: 40 90% 31%;
     --primary-foreground: 0 0% 100%;
     --secondary: 38 25% 90%;
     --secondary-foreground: 33 17% 10%;
@@ -177,17 +177,17 @@
     --info: 210 70% 40%;
     --border: 36 15% 84%;
     --input: 36 15% 82%;
-    --ring: 32 85% 34%;
+    --ring: 40 90% 31%;
     --sidebar: 40 25% 92%;
     --sidebar-foreground: 33 17% 10%;
-    --sidebar-primary: 32 85% 34%;
+    --sidebar-primary: 40 90% 31%;
     --sidebar-primary-foreground: 0 0% 100%;
     --sidebar-accent: 38 22% 86%;
     --sidebar-accent-foreground: 33 17% 10%;
     --sidebar-border: 36 15% 84%;
-    --ember: 18 80% 42%;
+    --ember: 40 90% 40%;
     --steel: 212 18% 46%;
-    --signal-end: 18 80% 42%;
+    --signal-end: 38 90% 33%;
   }
 
   /* On Jellyfin the accents are its purple and blue. */
@@ -233,7 +233,7 @@
   [data-theme="light"] .poster-glow {
     --muted-foreground: 33 12% 22%;
     --border: 0 0% 0% / 0.14;
-    --primary: 32 85% 24%;
+    --primary: 40 90% 23%;
   }
   [data-server="jellyfin"] .poster-glow {
     --primary: 283 75% 80%;
@@ -281,7 +281,7 @@
   body::before {
     background:
       radial-gradient(75% 65% at 100% 0%, rgb(229 160 13 / 0.15), transparent),
-      radial-gradient(75% 65% at 0% 100%, rgb(214 96 24 / 0.13), transparent);
+      radial-gradient(75% 65% at 0% 100%, rgb(196 132 10 / 0.13), transparent);
   }
   body::after {
     background:
@@ -468,19 +468,29 @@
     animation: grow-x 0.9s var(--ease) both;
   }
 
-  /* Signal gradient: the yellow-to-orange of primary actions and active pills. */
+  /* Signal gradient: the yellow-to-gold of primary actions and active pills. */
   .signal-fill {
     background-image: linear-gradient(120deg, hsl(var(--primary)), hsl(var(--signal-end)));
     /* Paint under the border too, or the 1px edge shows the gradient's opposite end repeating. */
     background-origin: border-box;
   }
-  /* Ember gradient: the one featured surface on a page (dashboard's "New" card, the server card). */
+  /* Ember gradient: the one featured surface on a page (dashboard's "New" card, the server card).
+     Plex's gold is too bright for white text, so it gets dark text. */
   .ember-fill {
-    background-image: linear-gradient(155deg, #2b1610 0%, hsl(var(--ember)) 62%, hsl(var(--primary)) 118%);
+    --foreground: 40 80% 6%;
+    --muted-foreground: 40 80% 6% / 0.75;
+    --background: 45 95% 60%;
+    --success: 151 80% 18%;
+    color: hsl(var(--foreground));
+    background-image: linear-gradient(155deg, #f9cf4a 0%, #e5a00d 62%, #b87a06 118%);
     background-origin: border-box;
-    box-shadow: 0 20px 40px -20px hsl(var(--ember) / 0.6);
+    box-shadow: 0 20px 40px -20px rgb(229 160 13 / 0.5);
   }
   [data-server="jellyfin"] .ember-fill {
+    --foreground: 0 0% 100%;
+    --muted-foreground: 0 0% 100% / 0.8;
+    --background: 0 0% 0%;
+    --success: 151 50% 60%;
     background-image: linear-gradient(155deg, #161033 0%, #8a45b5 62%, #00a4dc 118%);
     box-shadow: 0 20px 40px -20px rgb(138 69 181 / 0.6);
   }

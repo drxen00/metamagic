@@ -96,11 +96,7 @@ export function ServerTile({ kind, open, onOpenChange }: Panel & { kind: ServerK
         status={saved ? `${active ? "You’re on this one" : "Connected"} · v${saved.version}` : ""}
         todo={!connection ? "" : saved ? undefined : `Connect your ${SERVER_NAMES[kind]} server`}
         on={!!saved}
-        className={
-          active
-            ? "ember-fill border-transparent text-white [--foreground:0_0%_100%] [--muted-foreground:0_0%_100%/0.8]"
-            : undefined
-        }
+        className={active ? "ember-fill border-transparent [&>span]:border-transparent [&>span]:bg-black/85" : undefined}
         about={
           <>
             Your {server.secret} is <B>stored encrypted and never sent to the browser</B>. {server.help}

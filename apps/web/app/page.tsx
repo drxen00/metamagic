@@ -251,19 +251,16 @@ function StatCard({
         "animate-rise-in group relative flex min-h-[208px] flex-col overflow-hidden rounded-3xl border p-5",
         "transition-[transform,border-color,box-shadow] duration-500 ease-[var(--spring)] hover:-translate-y-0.5 active:scale-[0.99] active:duration-75",
         featured
-          ? "ember-fill border-transparent text-white"
+          ? "ember-fill border-transparent"
           : "border-border bg-background/60 hover:border-foreground/20",
         className,
       )}
       style={{ animationDelay: `${delay}ms` }}
     >
       <div className="flex items-start justify-between gap-3">
-        <p className={cn("text-sm", featured ? "text-white/85" : "text-muted-foreground")}>{label}</p>
+        <p className="text-sm text-muted-foreground">{label}</p>
         <span
-          className={cn(
-            "flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-transform duration-500 ease-[var(--spring)] group-hover:rotate-45",
-            featured ? "bg-white text-black" : "bg-foreground text-background",
-          )}
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-foreground text-background transition-transform duration-500 ease-[var(--spring)] group-hover:rotate-45"
         >
           <ArrowUpRight className="h-4 w-4" />
         </span>
@@ -271,18 +268,13 @@ function StatCard({
       <p className="mt-1 text-[44px] font-medium leading-none tracking-[-0.045em] tabular-nums">
         {shown === undefined ? "–" : shown.toLocaleString()}
         {of !== undefined && (
-          <span className={cn("ml-0.5 text-base tracking-normal", featured ? "text-white/70" : "text-muted-foreground")}>
+          <span className="ml-0.5 text-base tracking-normal text-muted-foreground">
             /{of.toLocaleString()}
           </span>
         )}
       </p>
       <div className="mt-auto pt-5">{viz}</div>
-      <div
-        className={cn(
-          "mt-3 flex items-baseline justify-between gap-3 text-[11px]",
-          featured ? "text-white/75" : "text-muted-foreground",
-        )}
-      >
+      <div className="mt-3 flex items-baseline justify-between gap-3 text-[11px] text-muted-foreground">
         <span className="truncate">{footLeft}</span>
         {footRight && <span className="shrink-0 truncate">{footRight}</span>}
       </div>
