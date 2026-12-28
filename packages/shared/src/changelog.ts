@@ -21,6 +21,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       "Smart collections on Jellyfin. Jellyfin doesn't have those itself, so MetaMagic keeps them filled: every hour, and when something new arrives.",
       "Every automation works on Jellyfin too: film series, studios, actors, charts, holidays, lists and missing movies. Each server has its own, so nothing you set up for Plex runs on Jellyfin by itself.",
       "Discord messages have their server's color: gold for Plex and blue for Jellyfin. Tests are white.",
+      "The orange on Plex's side is now Plex's own yellow gold, on the dashboard, in Settings and on buttons.",
       "What Jellyfin has no place for stays Plex only, like showing a collection as a row on Home.",
     ],
     fixed: ["The new collection window no longer opens with the error from last time."],
