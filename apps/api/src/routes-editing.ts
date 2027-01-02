@@ -321,7 +321,7 @@ export function registerEditingRoutes(app: FastifyInstance): void {
     if (/^https?:\/\//i.test(input.url)) {
       // Download server-side and push the bytes to Plex — more reliable than
       // having Plex fetch the URL (hotlink protection, HTML pages, redirects).
-      const image = await fetchRemoteImage(input.url);
+      const image = await fetchRemoteImage(input.url, undefined, input.kind === "art" || item.type === "episode");
       await set(() => client.uploadArtwork(req.params.ratingKey, input.kind, image.buffer, image.contentType));
       origin = input.sourceUrl
         ? classifySourcePage(input.sourceUrl)

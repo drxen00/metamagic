@@ -1,5 +1,5 @@
 import { CURRENT_VERSION } from "@metamagic/shared/changelog";
-import { mediuxFetch, mediuxGet } from "./mediux-api.js";
+import { MediuxBusyError, mediuxFetch, mediuxGet } from "./mediux-api.js";
 import { replaceMediuxLink } from "./db.js";
 import { PlexError } from "./plex.js";
 
@@ -11,6 +11,25 @@ const HEADERS = {
 const MAX_BYTES = 25 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 45_000;
 const RETRIES = 2;
+
+/** A MediUX image never changes at its id. Undefined for links to anywhere else. */
+export const mediuxImageId = (url: string) =>
+  url.match(/^https?:\/\/(?:api|img)\.mediux\.(?:pro|io)\/assets\/(?:[^?#]*\/)?([0-9a-f-]{36})/i)?.[1].toLowerCase();
+
+/** MediUX's JPG copy: up to 4K for backgrounds and 1280 × 720 for title cards, mostly a fraction of the size. */
+async function fetchJpgCopy(raw: string, maxWaitMs?: number): Promise<Response | undefined> {
+  const id = mediuxImageId(raw);
+  if (!id) return undefined;
+  const config = await mediuxGet<{ images?: { areas?: { assets?: { jpg?: boolean } } } }>("/config", maxWaitMs).catch(
+    (err: unknown) => {
+      if (err instanceof MediuxBusyError) throw err;
+      return undefined;
+    },
+  );
+  if (!config?.images?.areas?.assets?.jpg) return undefined;
+  const res = await fetchWithRetry(`https://img.mediux.io/assets/jpg/${id}.jpg`, maxWaitMs);
+  return res.ok ? res : undefined; // SVG artwork has no copy
+}
 
 /**
  * Convert common artwork *page* URLs into direct image URLs.
@@ -62,9 +81,12 @@ async function fetchWithRetry(url: string, maxWaitMs?: number): Promise<Response
 export async function fetchRemoteImage(
   rawUrl: string,
   maxWaitMs?: number,
+  /** Take MediUX's smaller JPG copy when there is one. Not for posters: those keep the original. */
+  jpgCopy = false,
 ): Promise<{ buffer: Buffer; contentType: string }> {
-  const url = await normalizeImageUrl(rawUrl, maxWaitMs);
-  const res = await fetchWithRetry(url, maxWaitMs);
+  const res =
+    (jpgCopy && (await fetchJpgCopy(rawUrl, maxWaitMs))) ||
+    (await fetchWithRetry(await normalizeImageUrl(rawUrl, maxWaitMs), maxWaitMs));
   if (!res.ok) {
     throw new PlexError(
       `The image host returned ${res.status}. If the site blocks server downloads, save the file and use Upload instead.`,

@@ -36,15 +36,18 @@ const sets: Record<string, any> = {};
 const feed: Record<string, { id: number; updatedAt: string }[]> = {};
 const asked: string[] = [];
 let allowed = Infinity;
+let copies = true;
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: any, init?: any) => {
   const url = String(input);
   if (url.startsWith(fake.url)) return realFetch(input, init);
   assert.match(url, /^https:\/\/(api|img)\.mediux\.io\//);
   if (allowed-- <= 0) return new Response("{}", { status: 429, headers: { "retry-after": "3600" } });
-  const image = url.match(/original\/(\w+?)a*-/)?.[1];
+  if (url.endsWith("/config")) return Response.json({ data: { images: { areas: { assets: { jpg: copies } } } } });
+  const [, size, image] = url.match(/(original|jpg)\/(\w+?)a*-/) ?? [];
   if (image) {
-    asked.push(image);
+    asked.push(size === "jpg" ? `jpg:${image}` : image);
+    if (size === "jpg" && image === "d") return new Response("", { status: 404 }); // like SVG artwork
     const [r, g, b] = [...image, "x", "x"].map((c) => (c.charCodeAt(0) * 7) % 255);
     const body = await sharp({ create: { width: 20, height: 30, channels: 3, background: { r, g, b } } }).jpeg().toBuffer();
     return new Response(new Uint8Array(body), { headers: { "content-type": "image/jpeg" } });
@@ -76,7 +79,7 @@ await db.onServer("jellyfin", async () => {
   allowed = Infinity;
   assert.equal(await requests(() => retryMediuxImages(client)), "", "not while the pause lasts");
   skipped += HOUR + 1000;
-  assert.match(await requests(async () => assert.equal(await retryMediuxImages(client), 2)), /^(2 3|3 2)$/);
+  assert.match(await requests(async () => assert.equal(await retryMediuxImages(client), 2)), /^(jpg:2 3|3 jpg:2)$/);
   assert.deepEqual([source(show, "art"), source(s1), db.listMediuxRetries().length], ["2", "3", 0]);
   // Something else picked in the meantime wins, and a title that's gone is dropped
   const waiting = { kind: "poster" as const, url: link("4"), sectionId: null, itemType: "movie", label: "x", originUrl: null };
@@ -134,6 +137,14 @@ await db.onServer("jellyfin", async () => {
   client.selectedPoster = key;
   await applyMediux(client, late, undefined, "all", { update: true });
   assert.equal(source(bare), "e");
+
+  // Title cards come as JPG copies, or as the original where there is no copy
+  const cards = (...n: string[]) => `show-1399:\n  seasons:\n    1:\n      episodes:\n${n.map((c, i) => `        ${i + 1}:\n          url_poster: ${link(c)}\n`).join("")}`;
+  assert.equal(await requests(() => applyMediux(client, cards("c", "d"))), "jpg:c jpg:d d");
+  assert.equal(await requests(() => applyMediux(client, cards("c", "d"))), "", "in place");
+  copies = false; // MediUX says when it has none
+  skipped += HOUR;
+  assert.equal(await requests(() => applyMediux(client, cards("f"))), "f");
 
   // A deleted set changes nothing, and a pause only puts the check off
   const remembered = db.getMediuxWatch(show)!.yaml;

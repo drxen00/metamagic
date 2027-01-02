@@ -7,7 +7,7 @@ import {
   type PlexCollection,
 } from "@metamagic/shared";
 import type { MediaServer } from "./media-server.js";
-import { fetchRemoteImage } from "./remote-image.js";
+import { fetchRemoteImage, mediuxImageId } from "./remote-image.js";
 import { BACKGROUND_WAIT_MS, MediuxBusyError } from "./mediux-api.js";
 import { addMediuxRetry, dropMediuxRetry, getArtworkSources, getOriginalArtwork, getOverlayState, listMediuxRetries, recordArtworkSource } from "./db.js";
 import { resolveTitleById } from "./tmdb.js";
@@ -430,10 +430,6 @@ function findCollection(all: PlexCollection[], name: string) {
   return all.find((c) => normalizeName(c.title) === target);
 }
 
-/** A MediUX image never changes at its id. Undefined for links to anywhere else. */
-export const mediuxImageId = (url: string) =>
-  url.match(/^https?:\/\/(?:api|img)\.mediux\.(?:pro|io)\/assets\/(?:[^?#]*\/)?([0-9a-f-]{36})/i)?.[1].toLowerCase();
-
 /** What the title shows, looking under MetaMagic's own badges. */
 async function shownArtwork(client: MediaServer, ratingKey: string, kind: "poster" | "art") {
   const key = await client.selectedPoster(ratingKey, kind);
@@ -469,7 +465,8 @@ async function applyImage(
   let shown = before?.shown;
   // MediUX asks not to download what is already in place.
   if (!image || !shown || before?.image !== image || (await shownArtwork(client, ratingKey, kind)) !== shown) {
-    const img = await fetchRemoteImage(url, BACKGROUND_WAIT_MS).catch((err: unknown) => {
+    const jpgCopy = kind === "art" || itemType === "episode";
+    const img = await fetchRemoteImage(url, BACKGROUND_WAIT_MS, jpgCopy).catch((err: unknown) => {
       if (!(err instanceof MediuxBusyError)) throw err;
       addMediuxRetry({
         ratingKey,

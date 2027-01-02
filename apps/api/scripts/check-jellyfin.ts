@@ -174,6 +174,7 @@ const art: Record<string, Buffer> = { a: await plain("gold"), b: await color("gr
 globalThis.fetch = (async (input: any, init?: any) => {
   const url = String(input);
   if (!/mediux|elsewhere/.test(url)) return realFetch(input, init);
+  if (url.endsWith("/config")) return Response.json({ data: {} }); // no JPG copies
   downloads.push(url.replace(/.*\/(\w).*/, "$1"));
   return new Response(new Uint8Array(art[downloads.at(-1)!]), { headers: { "content-type": "image/jpeg" } });
 }) as typeof fetch;

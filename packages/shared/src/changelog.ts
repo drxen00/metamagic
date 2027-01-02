@@ -13,6 +13,14 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.4.1",
+    title: "Lighter title cards and backgrounds",
+    date: "2027-01-01",
+    added: [
+      "Title cards and backgrounds from MediUX now use its JPG copies, which are usually much smaller. Backgrounds go up to 4K and title cards up to 1280 × 720. Posters stay at full quality, and artwork you already have doesn't change.",
+    ],
+  },
+  {
     version: "1.4.0",
     title: "Your MediUX sets keep growing",
     date: "2027-01-01",

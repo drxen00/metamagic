@@ -17,7 +17,6 @@ import {
   hasPart,
   indexByIds,
   joinSets,
-  mediuxImageId,
   parseMediuxYaml,
   partKinds,
   retryMediuxImages,
@@ -29,6 +28,7 @@ import {
   type MediuxPart,
   type MediuxSet,
 } from "./mediux.js";
+import { mediuxImageId } from "./remote-image.js";
 import { getMediuxSet, MediuxBusyError, mediuxChangedSets, setToOption, type ApiSet } from "./mediux-api.js";
 import { mainSetPart, mediuxAutoSyncEnabled, mediuxReplaceEnabled, mediuxSyncMode } from "./mediux-sync.js";
 import { recordActivity } from "./activity.js";
