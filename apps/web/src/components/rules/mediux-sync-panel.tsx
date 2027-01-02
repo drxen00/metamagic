@@ -29,6 +29,7 @@ import { Button } from "@/components/ui/button";
 import { LoadError } from "@/components/ui/error-note";
 import { Label, NativeSelect } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
 import { PosterPicker } from "@/components/library/poster-picker";
 import { AutomationTile } from "./automation-tile";
 import { JobDialog } from "./job-log";
@@ -177,6 +178,21 @@ export function MediuxSyncPanel() {
                 </option>
               ))}
             </NativeSelect>
+          </div>
+
+          <div className="flex items-start justify-between gap-4">
+            <div className="space-y-1">
+              <p className="text-sm font-medium">Swap artwork its creator replaces</p>
+              <p className="text-xs text-muted-foreground">
+                Once a {mode === "weekly" ? "week" : "day"}, MetaMagic adds what your sets gained on MediUX. With this on, it also updates posters that
+                were replaced there. Artwork you changed yourself stays.
+              </p>
+            </div>
+            <Switch
+              on={data.replace}
+              onChange={(replace) => act.mutate({ path: "sync", method: "PUT", body: { replace } })}
+              label="Swap artwork its creator replaces"
+            />
           </div>
 
           {watches.length === 0 ? (

@@ -8,8 +8,8 @@ import {
 } from "@metamagic/shared";
 import type { MediaServer } from "./media-server.js";
 import { fetchRemoteImage } from "./remote-image.js";
-import { BACKGROUND_WAIT_MS } from "./mediux-api.js";
-import { getArtworkSources, getOriginalArtwork, getOverlayState, recordArtworkSource } from "./db.js";
+import { BACKGROUND_WAIT_MS, MediuxBusyError } from "./mediux-api.js";
+import { addMediuxRetry, dropMediuxRetry, getArtworkSources, getOriginalArtwork, getOverlayState, listMediuxRetries, recordArtworkSource } from "./db.js";
 import { resolveTitleById } from "./tmdb.js";
 import { replacePoster } from "./overlays.js";
 
@@ -166,7 +166,7 @@ export function parseMediuxYaml(text: string): MediuxSet {
  */
 export type MediuxPart = "all" | "posters" | "episodes" | MediuxKind[];
 
-const partKinds = (part: MediuxPart): readonly MediuxKind[] =>
+export const partKinds = (part: MediuxPart): readonly MediuxKind[] =>
   part === "all"
     ? MEDIUX_KINDS
     : part === "posters"
@@ -221,7 +221,8 @@ export function filterSet(set: MediuxSet, part: MediuxPart): MediuxSet {
 
 /** Splits a remembered YAML whose artwork comes from more than one set. */
 const ALSO_FROM = "\n--- # also from\n";
-const setsIn = (yaml: string) => yaml.split(ALSO_FROM);
+export const setsIn = (yaml: string) => yaml.split(ALSO_FROM);
+export const joinSets = (yamls: string[]) => yamls.join(ALSO_FROM);
 
 /** The pages of every set in a remembered YAML. */
 export const setUrlsIn = (yaml: string) => setsIn(yaml).flatMap((y) => extractSetUrl(y).url ?? []);
@@ -234,6 +235,10 @@ function narrowYaml(yaml: string, kinds: MediuxKind[]): string | undefined {
   } catch {
     return undefined;
   }
+  return setToYaml(set, extractSetUrl(yaml).url);
+}
+
+export function setToYaml(set: MediuxSet, url: string | undefined): string {
   const art = (a: { urlPoster?: string; urlBackground?: string }) => ({
     url_poster: a.urlPoster,
     url_background: a.urlBackground,
@@ -257,7 +262,6 @@ function narrowYaml(yaml: string, kinds: MediuxKind[]): string | undefined {
       ]),
     ),
   };
-  const { url } = extractSetUrl(yaml);
   return `${url ? `# ${url}\n` : ""}${stringify(doc)}`;
 }
 
@@ -275,7 +279,7 @@ export function rememberAlongside(yaml: string, parts: MediuxKind[] | undefined,
   const brought = (parts ?? MEDIUX_KINDS).filter((k) => hasPart(yaml, [k]));
   const others = MEDIUX_KINDS.filter((k) => !brought.includes(k));
   const kept = setsIn(before).flatMap((y) => narrowYaml(y, others) ?? []);
-  return [(parts && narrowYaml(yaml, parts)) ?? yaml, ...kept].join(ALSO_FROM);
+  return joinSets([(parts && narrowYaml(yaml, parts)) ?? yaml, ...kept]);
 }
 
 /**
@@ -427,7 +431,7 @@ function findCollection(all: PlexCollection[], name: string) {
 }
 
 /** A MediUX image never changes at its id. Undefined for links to anywhere else. */
-const mediuxImageId = (url: string) =>
+export const mediuxImageId = (url: string) =>
   url.match(/^https?:\/\/(?:api|img)\.mediux\.(?:pro|io)\/assets\/(?:[^?#]*\/)?([0-9a-f-]{36})/i)?.[1].toLowerCase();
 
 /** What the title shows, looking under MetaMagic's own badges. */
@@ -438,6 +442,14 @@ async function shownArtwork(client: MediaServer, ratingKey: string, kind: "poste
     : key;
 }
 
+interface ArtworkOrigin {
+  url?: string;
+  label: string;
+  /** Only where this set's artwork still is, or where nothing was picked yet. */
+  update?: boolean;
+}
+
+/** False when `origin.update` left the artwork alone. */
 async function applyImage(
   client: MediaServer,
   ratingKey: string,
@@ -445,14 +457,31 @@ async function applyImage(
   url: string,
   sectionId: string | undefined,
   itemType: string,
-  origin: { url?: string; label: string },
-): Promise<void> {
+  origin: ArtworkOrigin,
+): Promise<boolean> {
   const image = mediuxImageId(url);
   const before = getArtworkSources(ratingKey)[kind];
+  if (origin.update) {
+    const now = await shownArtwork(client, ratingKey, kind);
+    // shortcut: only Plex marks a file picked on the server itself; Jellyfin gives no sign of it
+    if (before ? before.label !== origin.label || now !== before.shown : now?.startsWith("upload:")) return false;
+  }
   let shown = before?.shown;
   // MediUX asks not to download what is already in place.
   if (!image || !shown || before?.image !== image || (await shownArtwork(client, ratingKey, kind)) !== shown) {
-    const img = await fetchRemoteImage(url, BACKGROUND_WAIT_MS);
+    const img = await fetchRemoteImage(url, BACKGROUND_WAIT_MS).catch((err: unknown) => {
+      if (!(err instanceof MediuxBusyError)) throw err;
+      addMediuxRetry({
+        ratingKey,
+        kind,
+        url,
+        sectionId: sectionId ?? null,
+        itemType,
+        label: origin.label,
+        originUrl: origin.url ?? null,
+      });
+      throw new MediuxBusyError("MediUX asked for a pause. MetaMagic adds this by itself once it’s over.");
+    });
     const upload = async () => {
       await client.uploadArtwork(ratingKey, kind, img.buffer, img.contentType);
       shown = await client.selectedPoster(ratingKey, kind).catch(() => undefined);
@@ -461,6 +490,27 @@ async function applyImage(
     if (sectionId) await client.lockArtwork(sectionId, itemType, ratingKey, kind);
   }
   recordArtworkSource(ratingKey, kind, "mediux", origin.label, origin.url, image, shown);
+  return true;
+}
+
+/** Fetch what MediUX's last long pause held up. Returns how many images it put in place. */
+export async function retryMediuxImages(client: MediaServer): Promise<number> {
+  const waiting = listMediuxRetries();
+  if (waiting.length) await client.sections(); // throws when the server is away, so nothing is dropped for that
+  let applied = 0;
+  for (const r of waiting) {
+    try {
+      await applyImage(client, r.ratingKey, r.kind, r.url, r.sectionId ?? undefined, r.itemType, {
+        label: r.label,
+        url: r.originUrl ?? undefined,
+      });
+      applied++;
+    } catch (err) {
+      if (err instanceof MediuxBusyError) break;
+      dropMediuxRetry(r.ratingKey, r.kind); // the image or the title is gone
+    }
+  }
+  return applied;
 }
 
 export async function previewMediux(
@@ -522,7 +572,7 @@ export async function applyMediux(
   report?: ProgressReporter<MediuxMatch>,
   part: MediuxPart = "all",
   /** Syncs keep title cards picked one by one; applying a set by hand replaces them. */
-  opts: { onlySeasons?: string[]; replacePicked?: boolean; index?: LibraryIndex } = {},
+  opts: { onlySeasons?: string[]; replacePicked?: boolean; index?: LibraryIndex; update?: boolean } = {},
 ): Promise<MediuxMatch[]> {
   const sets = setsIn(yamlText).filter((y, _, all) => all.length === 1 || hasPart(y, part));
   if (sets.length > 1) {
@@ -536,7 +586,7 @@ export async function applyMediux(
   if (opts.onlySeasons) set = restrictToSeasons(set, opts.onlySeasons);
   report?.setCurrent("Scanning your libraries…");
   const index = opts.index ?? (await indexByIds(client));
-  const origin = extractSetUrl(yamlText);
+  const origin: ArtworkOrigin = { ...extractSetUrl(yamlText), update: opts.update };
   const results: MediuxMatch[] = [];
   const total = set.collections.length + set.entries.length;
   let done = 0;
@@ -558,20 +608,16 @@ export async function applyMediux(
       applied: false,
     };
     if (hit) {
-      try {
-        if (c.urlPoster) {
-          await applyImage(client, hit.ratingKey, "poster", c.urlPoster, hit.sectionId, "collection", origin);
-          result.applied = true;
+      for (const [kind, url] of [["poster", c.urlPoster], ["art", c.urlBackground]] as const) {
+        if (!url) continue;
+        try {
+          if (await applyImage(client, hit.ratingKey, kind, url, hit.sectionId, "collection", origin)) result.applied = true;
+        } catch (err) {
+          result.error = err instanceof Error ? err.message : "Failed to apply";
+          report?.log(`✗ ${result.title} — ${result.error}`);
         }
-        if (c.urlBackground) {
-          await applyImage(client, hit.ratingKey, "art", c.urlBackground, hit.sectionId, "collection", origin);
-        }
-        result.applied = true;
-        report?.log(`✓ ${result.title} — collection artwork applied`);
-      } catch (err) {
-        result.error = err instanceof Error ? err.message : "Failed to apply";
-        report?.log(`✗ ${result.title} — ${result.error}`);
       }
+      if (!result.error) report?.log(`✓ ${result.title} — collection artwork applied`);
     } else {
       result.error = "No matching collection in your library";
       report?.log(`✗ ${c.name} — no matching collection in your library`);
@@ -608,22 +654,19 @@ export async function applyMediux(
     }
 
     const failures: string[] = [];
-    try {
-      if (e.urlPoster) {
-        await applyImage(client, hit.ratingKey, "poster", e.urlPoster, hit.sectionId, hit.type, origin);
+    for (const [kind, url] of [["poster", e.urlPoster], ["art", e.urlBackground]] as const) {
+      if (!url) continue;
+      try {
+        if (!(await applyImage(client, hit.ratingKey, kind, url, hit.sectionId, hit.type, origin))) continue;
         result.applied = true;
-        report?.log(`✓ ${hit.title} — poster applied`);
+        report?.log(`✓ ${hit.title} — ${kind === "art" ? "background" : "poster"} applied`);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "poster/background failed";
+        if (!failures.includes(msg)) failures.push(msg);
+        report?.log(`✗ ${hit.title} — ${msg}`);
       }
-      if (e.urlBackground) {
-        await applyImage(client, hit.ratingKey, "art", e.urlBackground, hit.sectionId, hit.type, origin);
-        report?.log(`✓ ${hit.title} — background applied`);
-      }
-      result.applied = true;
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "poster/background failed";
-      failures.push(msg);
-      report?.log(`✗ ${hit.title} — ${msg}`);
     }
+    if (!opts.update && !failures.length) result.applied = true;
 
     if (Object.keys(e.seasons).length > 0 && hit.type === "show") {
       try {
@@ -637,21 +680,14 @@ export async function applyMediux(
           }
           if (sd.urlPoster) {
             try {
-              await applyImage(
-                client,
-                season.ratingKey,
-                "poster",
-                sd.urlPoster,
-                hit.sectionId,
-                "season",
-                origin,
-              );
-              result.appliedSeasons = (result.appliedSeasons ?? 0) + 1;
-              result.applied = true;
-              report?.log(`✓ ${hit.title} — season ${num} poster applied`);
-            } catch {
+              if (await applyImage(client, season.ratingKey, "poster", sd.urlPoster, hit.sectionId, "season", origin)) {
+                result.appliedSeasons = (result.appliedSeasons ?? 0) + 1;
+                result.applied = true;
+                report?.log(`✓ ${hit.title} — season ${num} poster applied`);
+              }
+            } catch (err) {
               failures.push(`season ${num} poster failed`);
-              report?.log(`✗ ${hit.title} — season ${num} poster failed`);
+              report?.log(`✗ ${hit.title} — season ${num} poster failed. ${err instanceof Error ? err.message : ""}`);
             }
           }
           const episodeEntries = Object.entries(sd.episodes);
@@ -671,21 +707,14 @@ export async function applyMediux(
               }
               report?.setCurrent(`${hit.title} — applying s${num}e${eNum} card…`);
               try {
-                await applyImage(
-                  client,
-                  episode.ratingKey,
-                  "poster",
-                  url,
-                  hit.sectionId,
-                  "episode",
-                  origin,
-                );
-                result.appliedEpisodes = (result.appliedEpisodes ?? 0) + 1;
-                result.applied = true;
-                report?.log(`✓ ${hit.title} — s${num}e${eNum} card applied`);
-              } catch {
+                if (await applyImage(client, episode.ratingKey, "poster", url, hit.sectionId, "episode", origin)) {
+                  result.appliedEpisodes = (result.appliedEpisodes ?? 0) + 1;
+                  result.applied = true;
+                  report?.log(`✓ ${hit.title} — s${num}e${eNum} card applied`);
+                }
+              } catch (err) {
                 failures.push(`s${num}e${eNum} card failed`);
-                report?.log(`✗ ${hit.title} — s${num}e${eNum} card failed`);
+                report?.log(`✗ ${hit.title} — s${num}e${eNum} card failed. ${err instanceof Error ? err.message : ""}`);
               }
             }
           }

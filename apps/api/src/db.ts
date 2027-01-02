@@ -216,6 +216,18 @@ db.exec(`
     created_at INTEGER,
     updated_at INTEGER NOT NULL
   );
+
+  /* Images that still have to come, because MediUX asked for a long pause. */
+  CREATE TABLE IF NOT EXISTS mediux_retry (
+    rating_key TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    url TEXT NOT NULL,
+    section_id TEXT,
+    item_type TEXT NOT NULL,
+    label TEXT NOT NULL,
+    origin_url TEXT,
+    PRIMARY KEY (rating_key, kind)
+  );
 `);
 
 // Lightweight migrations for columns added after a table first shipped.
@@ -497,6 +509,37 @@ export function recordArtworkSource(
        image = excluded.image,
        shown = excluded.shown`,
   ).run(ratingKey, kind, source, label, url ?? null, Date.now(), image ?? null, shown ?? null);
+  dropMediuxRetry(ratingKey, kind); // whatever was still to come is outdated now
+}
+
+export interface MediuxRetry {
+  ratingKey: string;
+  kind: "poster" | "art";
+  url: string;
+  sectionId: string | null;
+  itemType: string;
+  label: string;
+  originUrl: string | null;
+}
+
+export function addMediuxRetry(r: MediuxRetry): void {
+  db.prepare(
+    `INSERT OR REPLACE INTO mediux_retry (rating_key, kind, url, section_id, item_type, label, origin_url)
+     VALUES (@ratingKey, @kind, @url, @sectionId, @itemType, @label, @originUrl)`,
+  ).run(r);
+}
+
+export function listMediuxRetries(): MediuxRetry[] {
+  return db
+    .prepare(
+      `SELECT rating_key AS ratingKey, kind, url, section_id AS sectionId, item_type AS itemType, label, origin_url AS originUrl
+       FROM mediux_retry WHERE ${FROM_THIS_SERVER} ORDER BY rowid`,
+    )
+    .all(isJellyfin()) as MediuxRetry[];
+}
+
+export function dropMediuxRetry(ratingKey: string, kind: string): void {
+  db.prepare("DELETE FROM mediux_retry WHERE rating_key = ? AND kind = ?").run(ratingKey, kind);
 }
 
 export function getArtworkSources(
@@ -1157,6 +1200,12 @@ export function recordMediuxWatchSync(
 /** Note why a watch isn't synced (no "last synced" change). */
 export function setMediuxWatchResult(ratingKey: string, result: string): void {
   db.prepare("UPDATE mediux_watches SET last_result = ? WHERE rating_key = ?").run(result, ratingKey);
+}
+
+/** Save what a set looks like now, unless another one was picked in the meantime. */
+export function updateMediuxWatchYaml(ratingKey: string, slot: MediuxSetSlot, from: string, to: string): void {
+  const column = slot === "episodes" ? "episodes_yaml" : "yaml";
+  db.prepare(`UPDATE mediux_watches SET ${column} = ? WHERE rating_key = ? AND ${column} = ?`).run(to, ratingKey, from);
 }
 
 /** Update only the stored fingerprint (no "last synced" change) — used to adopt

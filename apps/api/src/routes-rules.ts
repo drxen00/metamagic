@@ -60,6 +60,7 @@ import {
   computeSignature,
   mediuxAutoSyncEnabled,
   mediuxLastCheckedAt,
+  mediuxReplaceEnabled,
   mediuxSyncMode,
   resolveWatchTarget,
   syncWatch,
@@ -342,6 +343,7 @@ export function registerRuleRoutes(app: FastifyInstance): void {
   const syncState = (): MediuxSyncState => ({
     enabled: mediuxAutoSyncEnabled(),
     mode: mediuxSyncMode(),
+    replace: mediuxReplaceEnabled(),
     lastCheckedAt: mediuxLastCheckedAt(),
     watches: listMediuxWatches().map(toWatchSummary),
   });
@@ -369,6 +371,7 @@ export function registerRuleRoutes(app: FastifyInstance): void {
     const input = mediuxSyncSettingsSchema.parse(req.body);
     if (input.enabled !== undefined) setAppSetting(serverKey("mediux_autosync"), input.enabled ? "true" : "");
     if (input.mode !== undefined) setAppSetting(serverKey("mediux_sync_mode"), input.mode);
+    if (input.replace !== undefined) setAppSetting(serverKey("mediux_replace"), input.replace ? "true" : "");
     return syncState();
   });
 
