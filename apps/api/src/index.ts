@@ -373,7 +373,8 @@ app.get<{ Querystring: { path?: string; w?: string; h?: string } }>(
       return reply.status(upstreamStatus(res.status)).send({ error: "Image fetch failed" });
     }
     const type = res.headers.get("content-type") ?? "image/jpeg";
-    if (!type.startsWith("image/")) {
+    // An SVG can hold scripts, and opened on its own it would run them as MetaMagic.
+    if (!type.startsWith("image/") || type.includes("svg")) {
       return reply.status(502).send({ error: "Your media server did not return an image" });
     }
     reply.header("Content-Type", type);

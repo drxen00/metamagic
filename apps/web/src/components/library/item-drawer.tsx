@@ -202,6 +202,7 @@ export function ItemDrawer({ ratingKey, sectionId, onClose }: ItemDrawerProps) {
               <div className="min-w-0 flex-1 self-end">
                 {editing ? (
                   <Input
+                    aria-label="Title"
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     className="text-lg font-medium"

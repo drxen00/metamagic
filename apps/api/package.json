@@ -8,7 +8,8 @@
     "build": "tsc --noEmit",
     "start": "tsx src/index.ts",
     "check:art": "tsx scripts/check-art.ts",
-    "check:jellyfin": "tsx scripts/check-jellyfin.ts"
+    "check:jellyfin": "tsx scripts/check-jellyfin.ts",
+    "check:security": "tsx scripts/check-security.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.0.0",

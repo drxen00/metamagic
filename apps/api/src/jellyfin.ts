@@ -734,8 +734,8 @@ export class JellyfinClient implements MediaServer {
     return images.find((i) => i.ImageType === IMAGE_TYPES[kind] && !i.ImageIndex);
   }
 
-  async selectedPoster(ratingKey: string): Promise<string | undefined> {
-    const image = await this.currentImage(ratingKey, "poster");
+  async selectedPoster(ratingKey: string, kind: "poster" | "art" = "poster"): Promise<string | undefined> {
+    const image = await this.currentImage(ratingKey, kind);
     return image && fingerprint(image);
   }
 

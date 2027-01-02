@@ -1,7 +1,8 @@
 import sharp from "sharp";
 
 export function escapeXml(s: string): string {
-  return s.replace(/[<>&'"]/g, (c) =>
+  // Control characters can't be in XML at all, and one would stop the whole picture from being drawn.
+  return s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g, "").replace(/[<>&'"]/g, (c) =>
     c === "<" ? "&lt;" : c === ">" ? "&gt;" : c === "&" ? "&amp;" : c === "'" ? "&apos;" : "&quot;",
   );
 }

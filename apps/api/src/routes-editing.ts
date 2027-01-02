@@ -392,7 +392,6 @@ export function registerEditingRoutes(app: FastifyInstance): void {
     return {
       tmdbConfigured: !!getAppSetting("tmdb_api_key"),
       mdblistConfigured: mdblistConfigured(),
-      mediuxTokenConfigured: !!getAppSetting("mediux_token"),
       posterLanguages: prefs.languages,
       posterIncludeTextless: prefs.includeTextless,
     };
@@ -411,7 +410,6 @@ export function registerEditingRoutes(app: FastifyInstance): void {
     }
     if (input.tmdbApiKey !== undefined) setAppSetting("tmdb_api_key", input.tmdbApiKey);
     if (input.mdblistApiKey !== undefined) setAppSetting("mdblist_api_key", input.mdblistApiKey);
-    if (input.mediuxToken !== undefined) setAppSetting("mediux_token", input.mediuxToken);
     if (input.posterLanguages !== undefined) {
       setAppSetting("tmdb_poster_languages", [...new Set(input.posterLanguages)].join(","));
     }

@@ -31,7 +31,7 @@ export async function mediuxFetch(
       await new Promise((r) => setTimeout(r, wait));
     }
     const res = await fetch(url, {
-      headers: { ...headers, "User-Agent": `MetaMagic/${CURRENT_VERSION}` },
+      headers: { ...headers, "User-Agent": `MetaMagic/${CURRENT_VERSION} (+https://github.com/drxen00/metamagic)` },
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (res.status !== 429 && res.status !== 503) return res;

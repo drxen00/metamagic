@@ -6,6 +6,9 @@ const nextConfig = {
   images: { unoptimized: true },
   transpilePackages: ["@metamagic/shared"],
   poweredByHeader: false,
+  // Next cuts a request off here (10 MB by default), and the API would wait forever for the rest.
+  // Just over the API's own limit, so that one answers.
+  experimental: { middlewareClientMaxBodySize: "21mb" },
   async headers() {
     return [
       {

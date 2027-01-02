@@ -28,7 +28,7 @@ const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
  */
 export function registerRequestGuards(app: FastifyInstance): void {
   app.addHook("onRequest", async (req, reply) => {
-    if (!MUTATING.has(req.method) || !req.url.startsWith("/api/")) return;
+    if (!MUTATING.has(req.method)) return;
     const type = (req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
     const trusted =
       req.headers["x-metamagic"] !== undefined ||
@@ -44,7 +44,8 @@ export function registerRequestGuards(app: FastifyInstance): void {
     for (const [key, value] of Object.entries(params)) {
       const isServerId =
         /ratingkey$/i.test(key) ||
-        (key === "id" && req.url.startsWith("/api/library/sections/"));
+        // The route, not the address: "/api/library/%73ections/" is the same page to the router.
+        (key === "id" && req.routeOptions.url?.startsWith("/api/library/sections/"));
       if (isServerId && !SERVER_ID.test(String(value))) {
         return reply.status(400).send({ error: `Invalid ${key}.` });
       }

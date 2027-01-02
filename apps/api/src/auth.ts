@@ -120,20 +120,27 @@ export function registerAuth(app: FastifyInstance): void {
     return { ok: true };
   });
 
-  app.post("/api/auth/login", authBody, async (req, reply) => {
-    const ip = clientIp(req);
+  /** Counts as a wrong password until it proves right, or guesses sent all at once would slip past the limit. */
+  const mayTryPassword = (ip: string, reply: FastifyReply): boolean => {
     const retryAfter = loginRetryAfter(ip);
     if (retryAfter > 0) {
       reply.header("Retry-After", String(retryAfter));
-      return reply.status(429).send({
-        error: `Too many failed sign-in attempts. Try again in ${count(Math.ceil(retryAfter / 60), "minute")}.`,
+      reply.status(429).send({
+        error: `Too many wrong passwords. Try again in ${count(Math.ceil(retryAfter / 60), "minute")}.`,
       });
+      return false;
     }
+    recordLoginFailure(ip);
+    return true;
+  };
+
+  app.post("/api/auth/login", authBody, async (req, reply) => {
+    const ip = clientIp(req);
     const input = credentialsSchema.parse(req.body);
+    if (!mayTryPassword(ip, reply)) return reply;
     const user = getUserByName(input.username);
     const ok = await verifyPassword(input.password, user?.pass_hash ?? (await DUMMY_HASH));
     if (!user || !ok) {
-      recordLoginFailure(ip);
       return reply.status(401).send({ error: "Wrong username or password." });
     }
     clearLoginFailures(ip);
@@ -155,9 +162,12 @@ export function registerAuth(app: FastifyInstance): void {
     }
     const input = changePasswordSchema.parse(req.body);
     const user = getUserById(userId)!;
+    const ip = clientIp(req);
+    if (!mayTryPassword(ip, reply)) return reply;
     if (!(await verifyPassword(input.currentPassword, user.pass_hash))) {
       return reply.status(403).send({ error: "Current password is incorrect." });
     }
+    clearLoginFailures(ip);
     updateUserPassword(userId, await hashPassword(input.newPassword));
     // Sign out every other browser: a password change should cut off anyone
     // who had the old one. This browser stays signed in.

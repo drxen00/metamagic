@@ -307,7 +307,7 @@ export const applyArtworkSchema = z.object({
   kind: z.enum(["poster", "art"]),
   url: z.string().min(1),
   /** Optional page URL recorded as the artwork's provenance */
-  sourceUrl: z.string().url().optional(),
+  sourceUrl: z.string().url().regex(/^https?:\/\//i, "Must be an http:// or https:// link").optional(),
 });
 export type ApplyArtworkInput = z.infer<typeof applyArtworkSchema>;
 
@@ -350,7 +350,6 @@ export const collectionDisplaySchema = z
 export interface IntegrationsStatus {
   tmdbConfigured: boolean;
   mdblistConfigured: boolean;
-  mediuxTokenConfigured: boolean;
   /** TMDb poster languages (ISO 639-1), most preferred first. Default ["en"]. */
   posterLanguages: string[];
   /** Also offer textless TMDb posters. Default true. */
@@ -360,7 +359,6 @@ export interface IntegrationsStatus {
 export const integrationsSchema = z.object({
   tmdbApiKey: z.string().optional(),
   mdblistApiKey: z.string().trim().optional(),
-  mediuxToken: z.string().optional(),
   posterLanguages: z
     .array(
       z

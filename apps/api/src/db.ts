@@ -224,6 +224,11 @@ function ensureColumn(table: string, column: string, ddl: string): void {
   if (!cols.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
 }
 ensureColumn("activity_events", "url", "url TEXT");
+// The MediUX image put there, and what the server calls the result.
+ensureColumn("artwork_sources", "image", "image TEXT");
+ensureColumn("artwork_sources", "shown", "shown TEXT");
+// Empty on rows from before 1.3.2: nobody knows which server those were on.
+ensureColumn("activity_events", "server", "server TEXT");
 // The table is older than Jellyfin support, hence its name.
 ensureColumn("plex_connection", "kind", "kind TEXT NOT NULL DEFAULT 'plex'");
 
@@ -274,6 +279,9 @@ db.exec(`
   UPDATE artwork_sources SET url = replace(url, 'mediux.pro/', 'mediux.io/')
     WHERE source = 'mediux' AND url LIKE '%mediux.pro/%';
 `);
+
+// Saved before 1.3.2, never used: MediUX needs no token for what MetaMagic reads.
+db.exec("DELETE FROM app_settings WHERE key = 'mediux_token'");
 
 /** Point saved sets at an image's new MediUX link. */
 export function replaceMediuxLink(from: string, to: string): void {
@@ -465,6 +473,8 @@ export interface ArtworkSourceRow {
   label: string;
   url?: string;
   appliedAt: number;
+  image?: string;
+  shown?: string;
 }
 
 export function recordArtworkSource(
@@ -473,24 +483,28 @@ export function recordArtworkSource(
   source: string,
   label: string,
   url?: string,
+  image?: string,
+  shown?: string,
 ): void {
   db.prepare(
-    `INSERT INTO artwork_sources (rating_key, kind, source, label, url, applied_at)
-     VALUES (?, ?, ?, ?, ?, ?)
+    `INSERT INTO artwork_sources (rating_key, kind, source, label, url, applied_at, image, shown)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(rating_key, kind) DO UPDATE SET
        source = excluded.source,
        label = excluded.label,
        url = excluded.url,
-       applied_at = excluded.applied_at`,
-  ).run(ratingKey, kind, source, label, url ?? null, Date.now());
+       applied_at = excluded.applied_at,
+       image = excluded.image,
+       shown = excluded.shown`,
+  ).run(ratingKey, kind, source, label, url ?? null, Date.now(), image ?? null, shown ?? null);
 }
 
 export function getArtworkSources(
   ratingKey: string,
 ): { poster?: ArtworkSourceRow; art?: ArtworkSourceRow } {
   const rows = db
-    .prepare("SELECT kind, source, label, url, applied_at FROM artwork_sources WHERE rating_key = ?")
-    .all(ratingKey) as { kind: string; source: string; label: string; url: string | null; applied_at: number }[];
+    .prepare("SELECT * FROM artwork_sources WHERE rating_key = ?")
+    .all(ratingKey) as { kind: string; source: string; label: string; url: string | null; applied_at: number; image: string | null; shown: string | null }[];
   const result: { poster?: ArtworkSourceRow; art?: ArtworkSourceRow } = {};
   for (const row of rows) {
     const entry: ArtworkSourceRow = {
@@ -498,6 +512,8 @@ export function getArtworkSources(
       label: row.label,
       url: row.url ?? undefined,
       appliedAt: row.applied_at,
+      image: row.image ?? undefined,
+      shown: row.shown ?? undefined,
     };
     if (row.kind === "poster") result.poster = entry;
     else if (row.kind === "art") result.art = entry;
@@ -1172,7 +1188,7 @@ export function markArrRequested(tmdbId: string): void {
 
 export function recordActivityEvent(e: Omit<ActivityEvent, "id" | "ts"> & { ts?: number }): void {
   db.prepare(
-    "INSERT INTO activity_events (ts, kind, title, detail, status, trigger, url) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO activity_events (ts, kind, title, detail, status, trigger, url, server) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
   ).run(
     e.ts ?? Date.now(),
     e.kind,
@@ -1181,6 +1197,7 @@ export function recordActivityEvent(e: Omit<ActivityEvent, "id" | "ts"> & { ts?:
     e.status,
     e.trigger ?? null,
     e.url ?? null,
+    currentServer() ?? null,
   );
   // Keep the log bounded.
   db.prepare(
@@ -1190,8 +1207,8 @@ export function recordActivityEvent(e: Omit<ActivityEvent, "id" | "ts"> & { ts?:
 
 export function listActivityEvents(limit = 100): ActivityEvent[] {
   const rows = db
-    .prepare("SELECT * FROM activity_events ORDER BY ts DESC LIMIT ?")
-    .all(limit) as {
+    .prepare("SELECT * FROM activity_events WHERE server IS NULL OR server = ? ORDER BY ts DESC LIMIT ?")
+    .all(currentServer() ?? null, limit) as {
     id: number;
     ts: number;
     kind: string;
