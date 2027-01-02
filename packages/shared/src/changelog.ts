@@ -13,6 +13,17 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.4.0",
+    title: "Your MediUX sets keep growing",
+    date: "2027-01-01",
+    added: [
+      "MediUX auto-sync checks once a day whether the sets you use changed. New season posters and title cards in them are added by themselves.",
+      "New switch in MediUX auto-sync: also swap artwork when its creator replaces it. It starts off, and posters you changed yourself stay.",
+      "When MediUX asks for a long pause, the images that are left are added by themselves once it's over.",
+    ],
+    fixed: ["A poster that can't be downloaded from MediUX no longer makes MetaMagic skip the background too."],
+  },
+  {
     version: "1.3.2",
     title: "Checked from top to bottom",
     date: "2027-01-01",

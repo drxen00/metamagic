@@ -4,7 +4,7 @@ A running backlog of features we've considered or want to build. Nothing here is
 committed to a timeline — it's the "what could come next" list. Roughly ordered
 by value-to-effort within each section.
 
-Up to date with version 1.3.2. What shipped in each version is in the
+Up to date with version 1.4.0. What shipped in each version is in the
 [changelog](packages/shared/src/changelog.ts).
 
 ## Where MetaMagic already stands out vs. Kometa
@@ -17,7 +17,7 @@ These are done and are our differentiators — keep them sharp:
   and a new poster keeps the ones its title had
 - Per-item granular editing, and select several titles to add them to a collection
 - **Mediux built in**: browse sets, take only the parts you want, mix sets on one
-  title, pick title cards per episode, and auto-sync when content changes
+  title, pick title cards per episode, and auto-sync when your library or the set changes
 - Sub-minute **change watcher** (automations feel instant)
 - Built-in **Radarr/Sonarr** request UI with collection/season completeness detection
 - **Plex and Jellyfin side by side** (Jellyfin in beta), each with its own automations
@@ -36,6 +36,8 @@ These are done and are our differentiators — keep them sharp:
 - [x] **Mediux set picker** — browse and apply sets from the poster picker, through
       Mediux's public API.
 - [x] **Parts of a set** — show poster, season posters, backgrounds, title cards, or any mix.
+- [x] **Sets that keep growing** — a daily look at Mediux adds what the sets you use gained.
+      Swapping artwork its creator replaced is up to you.
 - [x] **Title cards per episode** — see which episodes have none, and pick one by one.
 - [x] **Automations page you can find things in** — grouped, searchable, with switches.
 - [x] **Colors that follow the server** — black and gold on Plex, purple and blue on Jellyfin,

@@ -71,7 +71,7 @@ You can also build your own:
 
 Each one is a tile with a switch, sorted into groups you can search. Click it for its settings and a **Run now** button when you don't want to wait. **Pause all** stops automatic runs on that server until you resume.
 
-- **Mediux Auto-Sync** and **badges on new titles**, so new arrivals match the rest of your library.
+- **Mediux Auto-Sync** and **badges on new titles**, so new arrivals match the rest of your library. When a set you use gains artwork, that's added within about a day.
 - **Franchise, studio and actor collections**, created and kept up to date for you.
 - **New movies in existing collections**, which puts new arrivals where they belong.
 - **List collections**, checked on the schedule you choose. They can ask before changing anything.

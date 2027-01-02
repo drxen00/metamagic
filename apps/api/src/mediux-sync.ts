@@ -41,6 +41,11 @@ export function mediuxAutoSyncEnabled(): boolean {
   return getAppSetting(serverKey("mediux_autosync")) === "true";
 }
 
+/** Whether artwork that its creator replaced is swapped too. */
+export function mediuxReplaceEnabled(): boolean {
+  return getAppSetting(serverKey("mediux_replace")) === "true";
+}
+
 export function mediuxSyncMode(): MediuxSyncMode {
   const v = getAppSetting(serverKey("mediux_sync_mode"));
   return v === "hourly" || v === "daily" || v === "weekly" ? v : "detect";

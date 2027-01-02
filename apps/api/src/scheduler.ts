@@ -6,6 +6,7 @@ import { eachServer } from "./client-store.js";
 import { indexByIds } from "./mediux.js";
 import { runRule } from "./rules.js";
 import { runMediuxAutoSync } from "./mediux-sync.js";
+import { checkMediuxFeed, finishMediuxImages } from "./mediux-feed.js";
 import { runAutoRequest, runPresetAutomations } from "./automations.js";
 import { runAutoOverlays } from "./overlays.js";
 import { refillSmartCollections } from "./smart.js";
@@ -66,6 +67,12 @@ export function startScheduler(log: FastifyBaseLogger): void {
       await runMediuxAutoSync(client, log);
     } catch (err) {
       log.error({ err }, "mediux auto-sync threw");
+    }
+    try {
+      await finishMediuxImages(client);
+      await checkMediuxFeed(client, log);
+    } catch (err) {
+      log.error({ err }, "mediux feed check threw");
     }
 
     // Preset automations: franchise auto-create, auto-add to existing (daily).

@@ -1055,6 +1055,8 @@ export interface MediuxSyncState {
   /** The global auto-sync toggle. */
   enabled: boolean;
   mode: MediuxSyncMode;
+  /** Swap artwork when its creator replaced it in the set */
+  replace: boolean;
   /** When the scheduler last looked (any mode). */
   lastCheckedAt?: number;
   watches: MediuxWatch[];
@@ -1137,6 +1139,7 @@ export type PosterGenerateInput = z.infer<typeof posterGenerateSchema>;
 export const mediuxSyncSettingsSchema = z.object({
   enabled: z.boolean().optional(),
   mode: mediuxSyncModeSchema.optional(),
+  replace: z.boolean().optional(),
 });
 export type MediuxSyncSettingsInput = z.infer<typeof mediuxSyncSettingsSchema>;
 

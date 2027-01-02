@@ -9,6 +9,7 @@
     "start": "tsx src/index.ts",
     "check:art": "tsx scripts/check-art.ts",
     "check:jellyfin": "tsx scripts/check-jellyfin.ts",
+    "check:mediux": "tsx scripts/check-mediux.ts",
     "check:security": "tsx scripts/check-security.ts"
   },
   "dependencies": {

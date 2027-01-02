@@ -44,6 +44,9 @@ jobs:
       - name: Check the Jellyfin client against a fake server
         run: pnpm --filter @metamagic/api check:jellyfin
 
+      - name: Check pauses and set changes on Mediux
+        run: pnpm --filter @metamagic/api check:mediux
+
       - name: Check the security guards
         run: pnpm --filter @metamagic/api check:security
 

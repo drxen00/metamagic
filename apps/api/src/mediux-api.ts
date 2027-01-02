@@ -9,12 +9,19 @@ const CONCURRENCY = 4;
 const PAGE_SIZE = 12;
 const FRESH_MS = 5 * 60_000;
 
-const cache = new Map<string, { at: number; etag: string | null; data: unknown }>();
+const cache = new Map<string, { at: number; etag: string | null; body: unknown }>();
 const inflight = new Map<string, Promise<unknown>>();
 let pausedUntil = 0;
 
 /** How long background work waits when MediUX says to slow down (a bare 429 means 10 minutes). */
 export const BACKGROUND_WAIT_MS = 15 * 60_000;
+
+/** MediUX wants a longer pause than the caller can wait. */
+export class MediuxBusyError extends PlexError {
+  constructor(message = "MediUX asked for fewer requests. Try again in a few minutes.") {
+    super(message, 503);
+  }
+}
 
 /**
  * Every request to MediUX, API or image, goes through here. It says who we are,
@@ -27,7 +34,7 @@ export async function mediuxFetch(
 ): Promise<Response> {
   for (let attempt = 0; ; attempt++) {
     for (let wait = pausedUntil - Date.now(); wait > 0; wait = pausedUntil - Date.now()) {
-      if (wait > maxWaitMs) throw new PlexError("MediUX asked for fewer requests. Try again in a few minutes.", 503);
+      if (wait > maxWaitMs) throw new MediuxBusyError();
       await new Promise((r) => setTimeout(r, wait));
     }
     const res = await fetch(url, {
@@ -37,14 +44,24 @@ export async function mediuxFetch(
     if (res.status !== 429 && res.status !== 503) return res;
     const seconds = Number(res.headers.get("retry-after")) || (res.status === 429 ? 600 : 30);
     pausedUntil = Math.max(pausedUntil, Date.now() + seconds * 1000);
-    if (attempt > 0) return res;
+    if (attempt > 0) throw new MediuxBusyError();
   }
 }
 
 /** GET a path from MediUX's public API. Undefined when MediUX doesn't have it. */
-export function mediuxGet<T>(path: string, maxWaitMs?: number): Promise<T | undefined> {
+export async function mediuxGet<T>(path: string, maxWaitMs?: number): Promise<T | undefined> {
+  return (await mediuxBody<{ data: T }>(path, maxWaitMs))?.data;
+}
+
+/** The sets that changed on a day (UTC, "2027-01-31"). MediUX keeps 14 days. */
+export const mediuxChangedSets = (day: string) =>
+  mediuxBody<{ data: { id: number; updatedAt: string }[]; meta: { truncated: boolean } }>(`/feeds/media-sets/${day}`);
+
+export const getMediuxSet = (type: "show" | "collection", id: string) => mediuxGet<ApiSet>(`/${type}-set/${id}`);
+
+function mediuxBody<T>(path: string, maxWaitMs?: number): Promise<T | undefined> {
   const hit = cache.get(path);
-  if (hit && Date.now() - hit.at < FRESH_MS) return Promise.resolve(hit.data as T);
+  if (hit && Date.now() - hit.at < FRESH_MS) return Promise.resolve(hit.body as T);
   let pending = inflight.get(path);
   if (!pending) {
     pending = request(path, maxWaitMs).finally(() => inflight.delete(path));
@@ -62,7 +79,10 @@ async function request(path: string, maxWaitMs?: number): Promise<unknown> {
       maxWaitMs,
     });
   const res = await ask()
-    .catch(ask) // one retry for a dropped connection
+    .catch((err: unknown) => {
+      if (err instanceof MediuxBusyError) throw err;
+      return ask(); // one retry for a dropped connection
+    })
     .catch((err: unknown) => {
       if (err instanceof PlexError) throw err;
       throw new PlexError(`Couldn't reach MediUX (${err instanceof Error ? err.message : "network error"}).`, 502);
@@ -70,15 +90,15 @@ async function request(path: string, maxWaitMs?: number): Promise<unknown> {
 
   if (res.status === 304 && hit) {
     hit.at = Date.now();
-    return hit.data;
+    return hit.body;
   }
   const gone = res.status === 404 || res.status === 410; // remembered like any other answer
   if (!res.ok && !gone) throw new PlexError(`MediUX returned ${res.status}. Try again later.`, 502);
-  const { data } = gone ? { data: undefined } : ((await res.json()) as { data: unknown });
+  const body: unknown = gone ? undefined : await res.json();
   // shortcut: drops everything when full, use an LRU if 500 paths ever gets tight
   if (cache.size >= 500) cache.clear();
-  cache.set(path, { at: Date.now(), etag: res.headers.get("etag"), data });
-  return data;
+  cache.set(path, { at: Date.now(), etag: res.headers.get("etag"), body });
+  return body;
 }
 
 interface ApiImage {
@@ -99,12 +119,13 @@ interface ApiTitle {
   movies?: ApiTitle[];
 }
 
-interface ApiSet {
+export interface ApiSet {
   id: number;
   title: string;
   creator: { username: string };
   language: string;
   downloadCount: number;
+  updatedAt: string;
   show?: ApiTitle | null;
   movie?: ApiTitle | null;
   collection?: ApiTitle | null;
