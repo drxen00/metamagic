@@ -78,8 +78,15 @@ export async function fetchRemoteImage(
       400,
     );
   }
-  const buffer = Buffer.from(await res.arrayBuffer());
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  // Counted while it comes in: a host could keep sending until the memory is full.
+  for await (const chunk of res.body ?? []) {
+    size += chunk.length;
+    if (size > MAX_BYTES) throw new PlexError("That image is larger than 25 MB.", 400);
+    chunks.push(chunk);
+  }
+  const buffer = Buffer.concat(chunks);
   if (buffer.length === 0) throw new PlexError("The image host returned an empty file.", 502);
-  if (buffer.length > MAX_BYTES) throw new PlexError("That image is larger than 25 MB.", 400);
   return { buffer, contentType };
 }

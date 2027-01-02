@@ -148,6 +148,7 @@ export function PosterPicker({
 
   const upload = useMutation({
     mutationFn: async (file: File) => {
+      if (file.size > 20 * 1024 * 1024) throw new Error("Images can be up to 20 MB.");
       const res = await apiFetch(`/api/items/${ratingKey}/artwork/upload?kind=${kind}`, {
         method: "POST",
         headers: { "Content-Type": file.type || "image/jpeg" },

@@ -140,6 +140,8 @@ const MAX_ARTWORK_BYTES = 10_000_000;
 
 /** Artwork Plex would refuse, as a JPEG of at most 4K. Anything smaller is left as it is. */
 export async function fitArtwork(image: Buffer, contentType: string): Promise<{ body: Buffer; contentType: string }> {
+  const { format } = await sharp(image).metadata().catch(() => ({ format: undefined }));
+  if (!format || format === "svg") throw new PlexError("That file isn't a picture MetaMagic can use. Try a JPEG or PNG.", 400);
   if (image.length <= MAX_ARTWORK_BYTES) return { body: image, contentType };
   const small = sharp(image).rotate().resize(3840, 3840, { fit: "inside", withoutEnlargement: true });
   for (const quality of [95, 80, 60]) {
@@ -187,6 +189,8 @@ export class PlexClient {
     if (/\/[0-9a-f]{32}(\/|$)/i.test(pathname)) {
       throw new PlexError("That was saved from Jellyfin, not from this Plex server.", 400);
     }
+    // Ids also come from request bodies. None may climb out of the path it's put in.
+    if (/\.\.|%2e|[\\#]/i.test(pathname.split("?")[0])) throw new PlexError("Invalid id.", 400);
     const url = new URL(pathname, this.baseUrl);
     for (const [k, v] of Object.entries(params)) {
       if (v !== undefined) url.searchParams.set(k, String(v));
@@ -707,9 +711,9 @@ export class PlexClient {
     }));
   }
 
-  /** The key of the poster an item shows now. */
-  async selectedPoster(ratingKey: string): Promise<string | undefined> {
-    return (await this.listArtwork(ratingKey, "poster")).find((p) => p.selected)?.key;
+  /** The key of the poster (or background) an item shows now. */
+  async selectedPoster(ratingKey: string, kind: "poster" | "art" = "poster"): Promise<string | undefined> {
+    return (await this.listArtwork(ratingKey, kind)).find((p) => p.selected)?.key;
   }
 
   /** Apply artwork: `url` is either a key from listArtwork or a remote http(s) URL. */

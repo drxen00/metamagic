@@ -13,6 +13,23 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.3.2",
+    title: "Checked from top to bottom",
+    date: "2027-01-01",
+    added: [
+      "MediUX artwork that is already in place isn't downloaded again, so syncs are quicker and go easier on MediUX.",
+    ],
+    fixed: [
+      "Trying many passwords at the same moment no longer gets around the sign-in limit.",
+      "Requests from other websites are refused everywhere, and links to artwork can no longer reach other parts of your server.",
+      "A file that isn't a picture is refused as artwork, instead of ending up as a broken poster.",
+      "Uploads between 10 and 20 MB work. Bigger ones say why they don't.",
+      "Activity only shows what happened on the server you're on. Older entries stay visible on both.",
+      "Syncing MediUX no longer adds the same background to Jellyfin again and again.",
+      "The MediUX token setting is gone. It was never used.",
+    ],
+  },
+  {
     version: "1.3.1",
     title: "Scan and automations agree",
     date: "2026-12-27",

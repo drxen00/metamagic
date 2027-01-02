@@ -24,7 +24,7 @@ function KeyField({
   label,
   saved,
 }: {
-  field: "tmdbApiKey" | "mdblistApiKey" | "mediuxToken";
+  field: "tmdbApiKey" | "mdblistApiKey";
   label: string;
   saved: boolean;
 }) {
@@ -136,17 +136,14 @@ export function MdblistTile(panel: Panel) {
 }
 
 export function MediuxTile(panel: Panel) {
-  const { data, error } = useIntegrations();
-  const saved = !!data?.mediuxTokenConfigured;
   return (
     <AutomationTile
       {...panel}
       icon={Layers}
       title="MediUX"
       short="Matching artwork sets, and importing one from its YAML"
-      status={saved ? "Token saved" : "Works without a token"}
+      status="Nothing to set up"
       on
-      error={error}
       about={
         <>
           <B>You don’t need to set anything up.</B> To browse and apply sets, open a title, choose
@@ -163,12 +160,6 @@ export function MediuxTile(panel: Panel) {
           </p>
         </div>
         <MediuxImportPanel />
-      </section>
-      <section className="space-y-3 border-t border-border pt-6">
-        <h3 className="font-medium">
-          Your own token <span className="font-normal text-muted-foreground">(optional)</span>
-        </h3>
-        <KeyField field="mediuxToken" label="MediUX API token" saved={saved} />
       </section>
     </AutomationTile>
   );

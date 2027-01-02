@@ -34,6 +34,9 @@ const kept = db.getConnection();
 assert.deepEqual([kept?.kind, kept?.url, kept?.token], ["jellyfin", "http://old", "old token"]);
 // Each server has its own switches, and 1.0's belonged to the server it had
 assert.deepEqual((["jellyfin", "plex"] as const).map((k) => db.onServer(k, mediuxAutoSyncEnabled)), [true, false]);
+// and its own Activity
+db.onServer("plex", () => db.recordActivityEvent({ kind: "overlay-apply", title: "on Plex", status: "ok" }));
+assert.deepEqual((["jellyfin", "plex"] as const).map((k) => db.onServer(k, () => db.listActivityEvents().length)), [0, 1]);
 db.deleteConnection("jellyfin");
 assert.equal(db.getConnection(), null);
 
@@ -162,8 +165,38 @@ await overlays.restoreAll(client, [film]);
 assert.ok(poster().body.equals(await plain("maroon")));
 assert.equal(await pick("teal"), true);
 
-// The scores Jellyfin doesn't have come from MDBList, once per title and only with a key
 const realFetch = globalThis.fetch;
+
+// A MediUX image that is already in place isn't downloaded again
+const { applyMediux } = await import("../src/mediux.js");
+const downloads: string[] = [];
+const art: Record<string, Buffer> = { a: await plain("gold"), b: await color("green"), c: await plain("purple") };
+globalThis.fetch = (async (input: any, init?: any) => {
+  const url = String(input);
+  if (!/mediux|elsewhere/.test(url)) return realFetch(input, init);
+  downloads.push(url.replace(/.*\/(\w).*/, "$1"));
+  return new Response(new Uint8Array(art[downloads.at(-1)!]), { headers: { "content-type": "image/jpeg" } });
+}) as typeof fetch;
+const image = (n: string, host = "img.mediux.io") => `https://${host}/assets/original/${n}aaaaaaa-0000-4000-8000-000000000000.jpg`;
+const applied = async (posterUrl: string, name = "movie-1000") => {
+  downloads.length = 0;
+  const [match] = await applyMediux(client, `# https://mediux.io/sets/1\n${name}:\n  url_poster: ${posterUrl}\n  url_background: ${image("b")}\n`);
+  assert.deepEqual([match.applied, match.error], [true, undefined]);
+  return downloads.join("");
+};
+assert.deepEqual([await applied(image("a")), await applied(image("a"))], ["ab", ""]);
+assert.equal(fake.pictures.get(`${film}/Backdrop`)!.length, 3, "a background isn't added twice");
+assert.equal(await applied(image("a").replace("img.mediux.io/assets/original", "api.mediux.pro/assets")), "", "an old link to the same image");
+await run();
+assert.deepEqual([await applied(image("a")), await shows("gold"), poster().body.equals(art.a)], ["", true, false], "nor when it has badges");
+assert.deepEqual([await applied(image("c")), await shows("purple"), await applied(image("c"))], ["c", true, ""], "another image is");
+await client.uploadArtwork(film, "poster", await plain("gray"), "image/jpeg");
+assert.deepEqual([await applied(image("c")), await shows("purple")], ["c", true], "and one that was replaced on the server");
+assert.deepEqual([await applied(image("a", "elsewhere.example")), await applied(image("a", "elsewhere.example"))], ["a", "a"], "other sites can change what is behind a link");
+await overlays.restoreAll(client, [film]);
+globalThis.fetch = realFetch;
+
+// The scores Jellyfin doesn't have come from MDBList, once per title and only with a key
 const sent: { url: string; body: any }[] = [];
 let limit = false;
 globalThis.fetch = (async (input: any, init?: any) => {

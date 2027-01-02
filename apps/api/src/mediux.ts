@@ -9,7 +9,7 @@ import {
 import type { MediaServer } from "./media-server.js";
 import { fetchRemoteImage } from "./remote-image.js";
 import { BACKGROUND_WAIT_MS } from "./mediux-api.js";
-import { getArtworkSources, recordArtworkSource } from "./db.js";
+import { getArtworkSources, getOriginalArtwork, getOverlayState, recordArtworkSource } from "./db.js";
 import { resolveTitleById } from "./tmdb.js";
 import { replacePoster } from "./overlays.js";
 
@@ -426,6 +426,18 @@ function findCollection(all: PlexCollection[], name: string) {
   return all.find((c) => normalizeName(c.title) === target);
 }
 
+/** A MediUX image never changes at its id. Undefined for links to anywhere else. */
+const mediuxImageId = (url: string) =>
+  url.match(/^https?:\/\/(?:api|img)\.mediux\.(?:pro|io)\/assets\/(?:[^?#]*\/)?([0-9a-f-]{36})/i)?.[1].toLowerCase();
+
+/** What the title shows, looking under MetaMagic's own badges. */
+async function shownArtwork(client: MediaServer, ratingKey: string, kind: "poster" | "art") {
+  const key = await client.selectedPoster(ratingKey, kind);
+  return kind === "poster" && key && key === getOverlayState(ratingKey)?.poster
+    ? getOriginalArtwork(ratingKey)?.posterKey
+    : key;
+}
+
 async function applyImage(
   client: MediaServer,
   ratingKey: string,
@@ -433,11 +445,22 @@ async function applyImage(
   url: string,
   sectionId: string | undefined,
   itemType: string,
+  origin: { url?: string; label: string },
 ): Promise<void> {
-  const img = await fetchRemoteImage(url, BACKGROUND_WAIT_MS);
-  const upload = () => client.uploadArtwork(ratingKey, kind, img.buffer, img.contentType);
-  await (kind === "poster" ? replacePoster(client, ratingKey, upload) : upload());
-  if (sectionId) await client.lockArtwork(sectionId, itemType, ratingKey, kind);
+  const image = mediuxImageId(url);
+  const before = getArtworkSources(ratingKey)[kind];
+  let shown = before?.shown;
+  // MediUX asks not to download what is already in place.
+  if (!image || !shown || before?.image !== image || (await shownArtwork(client, ratingKey, kind)) !== shown) {
+    const img = await fetchRemoteImage(url, BACKGROUND_WAIT_MS);
+    const upload = async () => {
+      await client.uploadArtwork(ratingKey, kind, img.buffer, img.contentType);
+      shown = await client.selectedPoster(ratingKey, kind).catch(() => undefined);
+    };
+    await (kind === "poster" ? replacePoster(client, ratingKey, upload) : upload());
+    if (sectionId) await client.lockArtwork(sectionId, itemType, ratingKey, kind);
+  }
+  recordArtworkSource(ratingKey, kind, "mediux", origin.label, origin.url, image, shown);
 }
 
 export async function previewMediux(
@@ -537,13 +560,11 @@ export async function applyMediux(
     if (hit) {
       try {
         if (c.urlPoster) {
-          await applyImage(client, hit.ratingKey, "poster", c.urlPoster, hit.sectionId, "collection");
-          recordArtworkSource(hit.ratingKey, "poster", "mediux", origin.label, origin.url);
+          await applyImage(client, hit.ratingKey, "poster", c.urlPoster, hit.sectionId, "collection", origin);
           result.applied = true;
         }
         if (c.urlBackground) {
-          await applyImage(client, hit.ratingKey, "art", c.urlBackground, hit.sectionId, "collection");
-          recordArtworkSource(hit.ratingKey, "art", "mediux", origin.label, origin.url);
+          await applyImage(client, hit.ratingKey, "art", c.urlBackground, hit.sectionId, "collection", origin);
         }
         result.applied = true;
         report?.log(`✓ ${result.title} — collection artwork applied`);
@@ -589,14 +610,12 @@ export async function applyMediux(
     const failures: string[] = [];
     try {
       if (e.urlPoster) {
-        await applyImage(client, hit.ratingKey, "poster", e.urlPoster, hit.sectionId, hit.type);
-        recordArtworkSource(hit.ratingKey, "poster", "mediux", origin.label, origin.url);
+        await applyImage(client, hit.ratingKey, "poster", e.urlPoster, hit.sectionId, hit.type, origin);
         result.applied = true;
         report?.log(`✓ ${hit.title} — poster applied`);
       }
       if (e.urlBackground) {
-        await applyImage(client, hit.ratingKey, "art", e.urlBackground, hit.sectionId, hit.type);
-        recordArtworkSource(hit.ratingKey, "art", "mediux", origin.label, origin.url);
+        await applyImage(client, hit.ratingKey, "art", e.urlBackground, hit.sectionId, hit.type, origin);
         report?.log(`✓ ${hit.title} — background applied`);
       }
       result.applied = true;
@@ -625,8 +644,8 @@ export async function applyMediux(
                 sd.urlPoster,
                 hit.sectionId,
                 "season",
+                origin,
               );
-              recordArtworkSource(season.ratingKey, "poster", "mediux", origin.label, origin.url);
               result.appliedSeasons = (result.appliedSeasons ?? 0) + 1;
               result.applied = true;
               report?.log(`✓ ${hit.title} — season ${num} poster applied`);
@@ -659,8 +678,8 @@ export async function applyMediux(
                   url,
                   hit.sectionId,
                   "episode",
+                  origin,
                 );
-                recordArtworkSource(episode.ratingKey, "poster", "mediux", origin.label, origin.url);
                 result.appliedEpisodes = (result.appliedEpisodes ?? 0) + 1;
                 result.applied = true;
                 report?.log(`✓ ${hit.title} — s${num}e${eNum} card applied`);
